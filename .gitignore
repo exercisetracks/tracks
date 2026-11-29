@@ -54,3 +54,8 @@ spec/fixtures/personal/
 
 # Other tools' local config (may hold API keys)
 .continue/
+
+# The map harness's own place and results (frontend/perf/README.md): a
+# scenario centre and installed areas are where someone lives and trains.
+frontend/perf/local.json
+frontend/perf/results/

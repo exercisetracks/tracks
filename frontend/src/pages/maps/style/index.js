@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { buildSources, buildDemSources } from "./sources";
+import { buildSources, buildDemSources, buildPublicLandLabelSources } from "./sources";
 import { buildBackground } from "./layers/background";
 // Included only under `includeDem` — in the browser the DEM sources are added
 // at runtime once master_dem.pmtiles is confirmed present. See buildStyle.
@@ -168,11 +168,18 @@ function withStablePlacement(layers) {
  *   on disk along with their layers, which is the same decision made earlier and
  *   with better information. A native client cannot patch its own style after
  *   load, so for the phone this is the only way relief arrives at all.
+ * @param merged  the web map's style: every vector archive in one source
+ *   (mergeSources), and the ranked public-land names on a GeoJSON source of
+ *   their own (buildPublicLandLabels). The served style leaves it off.
  */
 export function buildStyle(version = "", { includeDem = false, merged = false } = {}) {
-  const built = includeDem
-    ? { ...buildSources(version), ...buildDemSources(version) }
-    : buildSources(version);
+  const built = {
+    ...buildSources(version),
+    ...(includeDem ? buildDemSources(version) : {}),
+    // The web map's ranked public-land names (publiclands.js), kept off the
+    // merged source so re-ranking them never reloads it.
+    ...(merged ? buildPublicLandLabelSources() : {}),
+  };
   const layers = [
     ...buildBackground(),
     // Nature reserves under the water, so a reserve's lakes stay blue (landuse.js).
@@ -230,7 +237,8 @@ export function buildStyle(version = "", { includeDem = false, merged = false } 
     ...buildPublicLandBoundaryLabels(),
     ...buildLabels(),
     // Public-land area names — after the main labels so place/POI names win.
-    ...buildPublicLandLabels(),
+    // On the web map they come from a GeoJSON source of their own (`ranked`).
+    ...buildPublicLandLabels({ ranked: merged }),
     // Past-activity tracks (heatmap) under the user's custom tracks.
     ...buildActivityTracks(),
     // User custom tracks (courses) above labels so the coloured line + selection
@@ -291,12 +299,12 @@ export function underLabels(layers, moved) {
 
 /**
  * The vector archives joined into one source, `tiles`, served one tile per
- * z/x/y by the backend (app.services.merged_tiles). The web map only: four
+ * z/x/y by the Go tile server (go-pmtiles/merged). The web map only: four
  * sources were four requests per tile on screen, and a reverse proxy with
  * request limits banned the person panning. The phone keeps the separate
  * sources, which its offline packs answer archive by archive.
  *
- * The backend renames every layer but the basemap's with its archive's prefix
+ * The tile server renames every layer but the basemap's with its archive's prefix
  * (two archives both have `water` and `landuse`), so each layer here moves to
  * the merged source under the prefixed name. The basemap's z0-7 overview
  * source reads the same URLs, which the browser has already cached.

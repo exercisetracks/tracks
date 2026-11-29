@@ -8,7 +8,46 @@ import {
   formatBytes,
   waitForTilesHealthy,
   refreshTiles, // internally lazily calls ensureDemSource once tiles are healthy
+  staleMergedTile,
+  retryErroredTiles,
 } from "./regionDownloadUtils";
+import { createStaleTileRecheck } from "./staleTileRecheck";
+import { currentTileVersions, parseTileVersions, sameTileVersions } from "../tileVersions";
+
+// Whether a /api/tiles/version answer differs from the last one. `cells` is
+// the per-cell manifest, a fresh object on every answer, so it is compared by
+// what it holds: compared by identity, every poll read as a change and paid
+// for a health check and a refresh that found nothing to do.
+export function tileVersionChanged(prev, next) {
+  return Object.keys(next).some((k) => (k === "cells"
+    ? !sameTileVersions(parseTileVersions(prev.cells), parseTileVersions(next.cells))
+    : next[k] !== prev[k]));
+}
+
+// Filters compared by what they say. Both sides are plain JSON (a style
+// expression and MapLibre's clone of one), so their serialisations match
+// exactly when the filters do.
+const sameFilter = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// The regions list, one request at a time. The map's first style waits for it
+// (useMapInit, to carry the trail mask) at the moment this hook's first load
+// asks for it too; sharing the request keeps the mask from costing the page
+// a second one.
+let regionsInFlight = null;
+export function fetchRegions() {
+  if (!regionsInFlight) {
+    regionsInFlight = Promise.resolve()
+      .then(() => api.getRegions())
+      .finally(() => { regionsInFlight = null; });
+  }
+  return regionsInFlight;
+}
+
+// How long after an area disappears from the list to look at the tile
+// versions a second time. The server rewrites the manifest just after it
+// marks the area removed (map_builds.teardown), so the first look, made as
+// soon as the list shows it gone, can land in between.
+const REMOVAL_RECHECK_MS = 3000;
 
 // ===========================================================================
 // useRegionDownload — the region-data download orchestrator for the map page.
@@ -29,7 +68,7 @@ import {
 //   2. Region list loading + adaptive poll
 //   3. Download-size estimate (debounced)
 //   4. Region outline overlays on the map
-//   5. Tile-version watcher (post-merge refresh)
+//   5. Tile-version watcher (post-merge refresh), and the 409 recheck
 //   6. Bbox drawing: cleanup / rect rendering / draw interaction
 //   7. Public actions: download / delete / highlight / zoom
 // ===========================================================================
@@ -51,12 +90,21 @@ export function useRegionDownload(map) {
   const handlersRef = useRef({});
   const lastVersionRef = useRef(null);
   const versionPollRef = useRef(null);
+  // The tile-version watcher's check, for the outline effect to call when an
+  // area is removed (section 4).
+  const checkVersionRef = useRef(null);
   const highlightedRef = useRef(null);
+  // Whether the server's list has arrived. Until then `regions` is the empty
+  // initial state, which reads as "no areas installed": masking the trails by
+  // it would unmask a first style that was built masked (useMapInit), a
+  // reload of the merged source for nothing, and another when the list came.
+  const listedRef = useRef(false);
 
   // --- 2. Region list loading + adaptive poll ----------------------------
   const loadRegions = useCallback(async () => {
     try {
-      const r = await api.getRegions();
+      const r = await fetchRegions();
+      listedRef.current = true;
       setRegions(r);
     } catch {}
   }, []);
@@ -116,15 +164,25 @@ export function useRegionDownload(map) {
     const installed = regions.filter((r) => r.status === "installed");
 
     // An area removed since the last look: what the browser holds for it must
-    // go too. The close-up basemap is never reloaded by the tile-version
-    // watcher (so it does not flash on every download), and the map engine
-    // keeps its tiles in memory — so a removed area went on showing its detail
-    // until the page was reloaded. Its places of interest are fetched again
-    // as well (the server has removed them).
+    // go too, now rather than at the tile-version watcher's next poll, which
+    // can be five minutes away. The map engine keeps its tiles in memory, so
+    // until then a removed area went on showing its detail. Its places of
+    // interest are fetched again as well (the server has removed them).
+    //
+    // With a per-cell manifest, the removal moved the versions of the cells
+    // the area was near, so the watcher is asked to look now (and once more,
+    // REMOVAL_RECHECK_MS later), and reloads just those cells. Without one,
+    // the source is re-pointed at a fresh URL, which reloads all of it: a
+    // cache-busting stamp changes every tile's URL, the planet's included
+    // (docs/map-performance-audit.md, F5), so it is the fallback only.
     const nowIds = new Set(installed.map((r) => r.id));
     const removed = [...installedIdsRef.current].some((id) => !nowIds.has(id));
     installedIdsRef.current = nowIds;
-    if (removed) {
+    if (removed && currentTileVersions()) {
+      checkVersionRef.current?.();
+      setTimeout(() => checkVersionRef.current?.(), REMOVAL_RECHECK_MS);
+      try { map.fire("moveend"); } catch {}
+    } else if (removed) {
       try {
         const src = map.getSource("basemap") || map.getSource("tiles");
         const tiles = src?.tiles || src?._options?.tiles;
@@ -161,8 +219,19 @@ export function useRegionDownload(map) {
     // An area's own box shows only while it is highlighted from the list.
     const union = unionOutline(installed.flatMap(areaPolygons));
     // No basemap trail under the overlay's own (style/layers/trails.js).
-    for (const [id, filter] of Object.entries(maskedTrailFilters(union.cells))) {
-      try { if (map.getLayer(id)) map.setFilter(id, filter); } catch { /* style reloading */ }
+    // Written only where it differs from what the layer already has. The
+    // trails_* layers read the merged `tiles` source, and in MapLibre 6 a
+    // setFilter on one reloads that whole source: the out-of-view cache
+    // emptied and every tile on screen parsed again. The first style already
+    // carries the mask for the areas installed when the map was made
+    // (useMapInit, firstStyle), so on a normal start nothing is written here;
+    // a real change of areas (one installed or removed) still reloads, once.
+    // MapLibre also skips a filter equal to the current one, but the rule is
+    // kept here, where the cost is, rather than left to an engine detail.
+    for (const [id, filter] of Object.entries(listedRef.current ? maskedTrailFilters(union.cells) : {})) {
+      try {
+        if (map.getLayer(id) && !sameFilter(map.getFilter(id), filter)) map.setFilter(id, filter);
+      } catch { /* style reloading */ }
     }
     const combined = {
       type: "FeatureCollection",
@@ -220,33 +289,43 @@ export function useRegionDownload(map) {
     if (!map) return;
     let active = true;
 
+    // Resolves to whether it refreshed the tiles, which the 409 recheck
+    // (below) uses to tell a check that settled something from one that did
+    // not. Callers that only want the refresh ignore it.
     async function checkVersion() {
-      if (!active) return;
+      if (!active) return false;
       try {
         const version = await api.getTileVersion();
         const prev = lastVersionRef.current;
         if (!prev) {
           lastVersionRef.current = version;
-          if (!map.isMoving()) await refreshTiles(map);
-          return;
+          if (map.isMoving()) return false;
+          await refreshTiles(map);
+          return true;
         }
-        const changed = Object.keys(version).some((k) => version[k] !== prev[k]);
-        if (!changed) return;
+        if (!tileVersionChanged(prev, version)) return false;
         // Don't refresh mid-gesture; retry on moveend. lastVersionRef isn't
-        // advanced until a refresh succeeds, so the poll also retries.
+        // advanced until a refresh succeeds, so the poll also retries. This
+        // waits for the moveend rather than returning, so the 409 recheck
+        // retries its tiles after the refresh, not before it.
         if (map.isMoving()) {
-          map.once("moveend", () => { if (active) checkVersion(); });
-          return;
+          await new Promise((resolve) => map.once("moveend", resolve));
+          return active ? checkVersion() : false;
         }
         // A merge swapped small archives and restarted go-pmtiles. Wait until it
         // is serving again (instead of a fixed sleep that can race the restart),
-        // then refresh ONLY the changed sources (overlay / contours / dem). The
-        // basemap is not in TILESET_NAMES, so it never reloads / flashes.
+        // then refresh what changed. For the merged `tiles` source that is the
+        // tiles of the cells whose version moved, when the server has a per-cell
+        // manifest, and the whole source, basemap and all, when it has none
+        // (see refreshTiles).
         await waitForTilesHealthy(() => active);
-        if (!active || map.isMoving()) return;
+        if (!active || map.isMoving()) return false;
         await refreshTiles(map);
         lastVersionRef.current = version;
-      } catch {}
+        return true;
+      } catch {
+        return false;
+      }
     }
 
     // Refresh immediately on map load. Also call regardless of map.loaded()
@@ -262,6 +341,7 @@ export function useRegionDownload(map) {
       setTimeout(() => { if (active && !map.loaded()) refreshTiles(map); }, 9000);
     }
 
+    checkVersionRef.current = checkVersion;
     checkVersion();
     // Every 10 s while an area is being built, so its tiles appear within
     // about 15 s of the merge; otherwise every 5 minutes and when the tab comes
@@ -273,11 +353,35 @@ export function useRegionDownload(map) {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      if (checkVersionRef.current === checkVersion) checkVersionRef.current = null;
       clearInterval(versionPollRef.current);
       document.removeEventListener("visibilitychange", onVisible);
       map.off("load", onLoad);
     };
   }, [map, hasActive]);
+
+  // A merged tile refused as stale (a 409 from the Go tile server) asks the
+  // watcher above to look at the versions now, rather than at its next poll,
+  // and the refused tiles are retried once it has (staleTileRecheck explains
+  // the throttle and why the retry is needed even when nothing changed). Its
+  // own effect, keyed on the map alone, so the throttle survives a change of
+  // poll rate; it reaches the watcher through checkVersionRef.
+  useEffect(() => {
+    if (!map) return;
+    const recheck = createStaleTileRecheck({
+      check: async () => (checkVersionRef.current ? checkVersionRef.current() : false),
+      retry: (tiles) => retryErroredTiles(map, tiles),
+    });
+    const onError = (e) => {
+      const tile = staleMergedTile(e);
+      if (tile) recheck.poke(tile);
+    };
+    map.on("error", onError);
+    return () => {
+      map.off("error", onError);
+      recheck.dispose();
+    };
+  }, [map]);
 
   // --- 6. Bbox drawing: cleanup / rect rendering / draw interaction ------
   // Draw a rectangle by drag; corners are draggable handles for resizing. The

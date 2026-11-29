@@ -1,0 +1,152 @@
+<!--
+SPDX-FileCopyrightText: 2026 Hawk Fugagli
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+# Map harness
+
+A development tool for measuring the web planning map in a real browser: how
+long each camera move takes to draw, how much tile work it causes, and what it
+asks of the network. It is how the numbers in
+[docs/map-performance-audit.md](../../docs/map-performance-audit.md) (section 3)
+were made, and it is here so they can be made again after a map change or a
+MapLibre upgrade.
+
+It is not part of the app. The production build bundles `index.html` only,
+vitest collects `*.test.*` files only (there are none here), and both
+`.dockerignore` files leave this directory out of every image.
+
+## What it measures
+
+- **`perf.html` / `perf.jsx`**, the page. It mounts the planning map's hooks
+  (`useMapInit`, `useLayerToggles` with `applyInitial`, `useRegionDownload`,
+  `usePublicLandLabelRank`, `use3D`, `useTilePrefetch`) the way `MapView`
+  wires them, imported
+  from `src/`, so it measures the map as shipped. It wraps four MapLibre
+  internals on every tile manager to count source reloads, out-of-view cache
+  resets (and the tiles each one drops), tiles taken back from that cache, and
+  tile jobs with their durations; and `Style._updateLayer`, to name the layer
+  behind a reload. These are internals of MapLibre 6.12: after an upgrade,
+  check that the counters still move before trusting a zero.
+- **`proxy.cjs`**, a logging proxy on port 4090 in front of the dev stack. Every
+  request the browser does not answer from its own cache is logged with its
+  status, time and size. After a warm-up it answers repeated tile URLs from
+  memory, so runs compare the browser rather than the server's caches.
+- **`run.cjs`**, the 31-step scenario of the audit's section 3.1: zoom in from
+  z10 to z15, pan three screens, zoom out, return to the start, tilt to 60°
+  and pan three times, wander eight screens at z14 and come back, then a tab
+  switch. Each step is timed twice from the camera move: *screen* (every tile
+  in view drawn) and *done* (the last tile job it started has finished,
+  re-parses included). The first row, the initial load, also records whether
+  any tile was requested twice and how often the first screen was parsed.
+- **`frames.cjs`**: frame times during three tilted drags (section 3.4), and
+  whole-browser memory by tile-cache depth (section 3.5).
+- **`cold.cjs`**: zooming in on ground nothing has fetched, with the proxy
+  passing everything through, so the server's time per merged tile shows
+  (section 3.6).
+- **`report.cjs`**, **`report-frames.cjs`**: medians over runs, as plain tables
+  or as the audit's markdown tables.
+
+## Before you run it
+
+1. **The dev stack is up** (`docker compose up -d`, see AGENTS.md) and serving
+   at `http://localhost:4080`, with at least one map area installed. Vite
+   serves this page from the bind-mounted source at `/perf/perf.html`.
+2. **Playwright's Chromium**, once: `cd frontend && npx playwright install chromium`.
+3. **A GPU the browser can use headless.** The drivers pass
+   `--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist --enable-gpu`.
+   Without them headless Chromium draws in software and every frame time is
+   meaningless. On a new machine, check `chrome://gpu` in a headed run, or
+   compare a frame-time run against the audit's: software rendering shows as
+   frames of 50 ms and more on a flat map. Memory figures (`frames.cjs mem`)
+   read `/proc`, and GPU memory reads amdgpu's DRM fdinfo; elsewhere VRAM and
+   GTT come out as 0.
+4. **Nothing else on port 4090**, and nothing else heavy on the machine: the
+   numbers are only comparable between quiet runs.
+
+## Where the scenario runs
+
+The scenario is offsets from a centre. The harness looks the centre up when it
+starts, first match wins:
+
+1. `TRACKS_PERF_CENTER=lon,lat` in the environment;
+2. `frontend/perf/local.json`, which is gitignored:
+
+   ```json
+   { "center": [lon, lat], "regions": [{ "id": 1, "name": "…", "status": "installed", "bbox": [w, s, e, n] }] }
+   ```
+
+   Either key may be left out. `regions` is what the page draws as installed
+   areas; without it they are read from the server;
+3. the server's installed areas (`GET /api/maps/regions`): the centre of the
+   first one's bbox. Once setup is done this needs a sign-in:
+   `TRACKS_PERF_TOKEN` (a bearer token), or `TRACKS_PERF_USER` and
+   `TRACKS_PERF_PASSWORD`. The token stays in the driver; the page runs signed
+   out and is handed the list.
+
+Pick somewhere with roads, towns and public land, and keep it: numbers from two
+centres are not comparable. **A centre is usually where someone lives.** Keep it
+in `local.json` or the environment, never in a tracked file, a commit message
+or a pasted result. The files in `results/` (gitignored too) carry no
+coordinates, but step names and timings can still be shared; the centre
+cannot.
+
+`TRACKS_PERF_APP` points the harness at another stack than
+`http://localhost:4080`, and `TRACKS_PERF_PORT` moves the proxy off 4090.
+
+## Running it
+
+From `frontend/perf/`:
+
+```bash
+node run.cjs shipped reps=3        # warm-up, then three runs  (~5 min)
+node report.cjs shipped            # per-step medians and the summary
+node report.cjs --md shipped=Now   # the audit's section 3.2 tables
+```
+
+`run.cjs` takes several variants and interleaves their repeats (each once,
+then each again), so a slow minute does not land on one of them. Options:
+`reps=N`, `delay=MS` (add MS to every tile response, section 3.7), `rate=KB`
+(tile responses share one link of KB kB/s; with `delay=150 rate=1250`, about
+150 ms RTT and 10 Mbit/s down), `tag=…`
+(kept apart in `results/`, compared with `report.cjs shipped<tag>`), `nowarm`
+(skip the warm-up: the first run then meets a cold server), `nomemo` (the
+proxy passes every request through instead of answering repeats from memory;
+with `nowarm`, a fully cold run: empty browser cache, nothing warmed), `print` (each
+run's full table as it finishes), `log` (keep every step's raw request log in
+the result: URL, status, whether it carried `If-None-Match`, whether the proxy
+answered it from memory; the logs carry tile URLs, hence places, so keep
+those files to yourself).
+
+Variants, all off by default; `shipped` is the map exactly as built:
+
+| Variant | What changes |
+|---|---|
+| `shipped` | Nothing. |
+| `noov` | `basemap_overview` and its layer removed (audit F9, not acted on). |
+| `nolabels` | `usePublicLandLabelRank` not mounted, so no public-land names: the most that baking label ranks into the tiles at build (section 4.2) could gain. |
+| `noprefetch` | `useTilePrefetch` not mounted: no idle fetches around the view, to see whether they contend with the next step's own tiles. |
+| `w1` … `w8` | `setWorkerCount(N)` in place of `lib/maplibre.js`'s choice, for the worker sweep of section 3.3. |
+| `c5` … `c40` | `maxTileCacheZoomLevels` N in place of `useMapInit`'s choice by `deviceMemory`, for section 3.5. |
+
+The fixes the audit once simulated this way (labels on their own source, the
+render-only 3D gate, the worker count, the cache depth, the versioned first
+style, DEM maxzoom 12) are the real code now and have no knob. To measure the
+map before a change, check out the commit before it and run `shipped` there.
+
+```bash
+node frames.cjs frames reps=3      # tilted drags, then: node report-frames.cjs
+node frames.cjs mem                # memory at cache depths 5, 10, 20, 40 and as shipped
+node cold.cjs                      # cold tiles; a re-run needs slot=1, 2, … (each point is cold once)
+```
+
+## Reading the numbers
+
+- Between runs the same step typically differs by a factor of 1.4. Gaps under
+  about 25% between two variants on one step are noise.
+- *Reloads* that wipe the `tiles` source are the expensive ones: each re-parses
+  the whole screen. Reloads of small GeoJSON sources (`publicland_labels` after
+  it is given new names, for instance) are expected and cheap.
+- The first row's `startup.loads.tiles` above the number of tiles on screen
+  means the first screen was parsed twice. The proxy cannot see that: the
+  second parse is answered from the browser's own cache.

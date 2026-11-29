@@ -11,7 +11,8 @@
 # component images rather than defining anything a second time, so what an
 # install runs is exactly what the suites tested, plus a supervisor:
 #
-#   postgres  redis  backend  worker  tiles  brouter  web  [garmin-sync]
+#   postgres  redis  backend  worker  tiles  tiles-merged  brouter  web
+#   [garmin-sync]
 #
 # One container instead of eight because the alternative asked every operator
 # to fetch a compose file, a .env template and a setup script, and run the
@@ -72,6 +73,9 @@ COPY --from=web /srv /srv
 COPY --from=web /etc/caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=brouter /opt/brouter /opt/brouter
 COPY --from=tiles /usr/local/bin/reload-wrapper.sh /usr/local/bin/reload-wrapper.sh
+# The merged-tile server is a static Go binary (go-pmtiles/Dockerfile), so the
+# one built on alpine runs here on Debian as it is.
+COPY --from=tiles /usr/local/bin/tracks-merged /usr/local/bin/tracks-merged
 COPY --from=garminsync /usr/local/bin/sync.py /opt/garmin-sync/sync.py
 # The tile server is the same go-pmtiles build the backend already carries for
 # extracts (both pinned to one version), so it is linked rather than copied.
@@ -85,6 +89,7 @@ RUN chmod 755 /usr/local/bin/tracks-*
 ENV TRACKS_FRONTEND=static \
     TRACKS_BACKEND=127.0.0.1:8000 \
     TRACKS_TILES=127.0.0.1:8080 \
+    TRACKS_MERGED=127.0.0.1:8081 \
     REDIS_URL=redis://127.0.0.1:6379/0 \
     BROUTER_URL=http://127.0.0.1:17777 \
     FIT_FILES_DIR=/data/fit-files \

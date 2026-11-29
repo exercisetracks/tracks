@@ -94,13 +94,14 @@ def _clipper(owned):
     return clip
 
 
-def _ndjson_feature_line(geom, props: dict, mz: int, max_zoom: int = 15) -> str:
-    """One tippecanoe NDJSON Feature line (per-feature minzoom = appearance zoom)."""
+def _ndjson_feature_line(geom, props: dict, mz: int, layer: str, max_zoom: int = 15) -> str:
+    """One tippecanoe NDJSON Feature line (per-feature minzoom = appearance zoom),
+    with only the attributes `layer` keeps (tippecanoe_writer.OVERLAY_ATTRIBUTES)."""
     from shapely.geometry import mapping
     feat = {
         "type": "Feature",
         "tippecanoe": {"minzoom": max(0, min(int(mz), max_zoom))},
-        "properties": props,
+        "properties": tippecanoe_writer.overlay_properties(layer, props),
         "geometry": mapping(geom),
     }
     return json.dumps(feat, separators=(",", ":"))
@@ -200,12 +201,12 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
                         res = classify(tags, geom)
                         if res:
                             props, mz = res
-                            fhs[layer].write(_ndjson_feature_line(geom, props, mz) + "\n")
+                            fhs[layer].write(_ndjson_feature_line(geom, props, mz, layer) + "\n")
                 elif gt in ("Polygon", "MultiPolygon"):
                     res = area_builder.classify_feature(tags, geom)
                     if res:
                         props, mz = res
-                        fhs["areas"].write(_ndjson_feature_line(geom, props, mz) + "\n")
+                        fhs["areas"].write(_ndjson_feature_line(geom, props, mz, "areas") + "\n")
                     landuse_builder.collect_feature(tags, geom, landuse_groups)
                 if n_feat % 50000 == 0:
                     if cancel is not None:
@@ -219,7 +220,7 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
                     for ls, props, mz in trail_builder._route_features([rel]):
                         ls = clip(ls)
                         if ls is not None:
-                            fhs["trails"].write(_ndjson_feature_line(ls, props, mz) + "\n")
+                            fhs["trails"].write(_ndjson_feature_line(ls, props, mz, "trails") + "\n")
             except Exception:
                 logger.exception("Route relation pass failed (non-fatal)")
         finally:
@@ -230,7 +231,7 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
         try:
             landuse_feats = _clip_all(landuse_builder.dissolve_groups(landuse_groups), clip)
             if landuse_feats:
-                tippecanoe_writer.features_to_ndjson(landuse_feats, ndjson["landuse"])
+                tippecanoe_writer.features_to_ndjson(landuse_feats, ndjson["landuse"], layer="landuse")
         except Exception:
             logger.exception("Landuse dissolve failed (non-fatal)")
 
@@ -273,7 +274,8 @@ def _tile_part(ndjson: dict, out_path, bbox, progress, cancel) -> None:
             cancel=cancel,
             # Features are already cut to the owned ground; the box keeps
             # tippecanoe's tile buffers from reaching past it.
-            clip_bbox=bbox)
+            clip_bbox=bbox,
+            coarse_detail=tippecanoe_writer.OVERLAY_COARSE_DETAIL)
     finally:
         for p in ndjson.values():
             p.unlink(missing_ok=True)
@@ -327,7 +329,7 @@ def _build_thematic_legacy(owned, out_path, progress, cancel=None) -> bool:
                     feats = [f for f in feats if _rep_in_bbox(f[0], core_bbox)]
                 feats = _clip_all(feats, clip)
                 if feats:
-                    tippecanoe_writer.features_to_ndjson(feats, ndjson[name])
+                    tippecanoe_writer.features_to_ndjson(feats, ndjson[name], layer=name)
         finally:
             osm_source.clear_cache(ext_bbox)   # free this cell before the next
         if n_cells > 1:

@@ -110,7 +110,8 @@ services:
 
   # ── Map tile server ────────────────────────────────────────────────────────
   # go-pmtiles serve — fetches tiles from PMTiles archives via byte-range reads.
-  # Caddy routes /api/tiles/* directly here (no Python middleman). The image
+  # Caddy routes /api/tiles/* directly here (no Python middleman), all but the
+  # merged tile (tiles-merged, below) and /api/tiles/version. The image
   # wraps the upstream binary in reload-wrapper.sh, which restarts the serve
   # process when region_merger.py writes /map-data/.reload-trigger (clears the
   # tile cache and re-opens the atomically-replaced archives). Serve args live
@@ -126,6 +127,42 @@ services:
     ports:
       - "127.0.0.1:8077:8080"   # DEV: local tile debugging (curl ignores CORS)
     # No --cors=*: tiles are only ever fetched same-origin via Caddy (/api/tiles/*).
+
+  # ── Merged tile server ─────────────────────────────────────────────────────
+  # The web map's one vector tile per z/x/y (/api/tiles/merged/*), joined from
+  # the same archives in Go (go-pmtiles/merged/main.go). Built from the same
+  # Dockerfile as go-pmtiles: the tiles image carries both binaries, and this
+  # service runs the other one.
+  #
+  # Its own service rather than a second process in go-pmtiles: that container
+  # runs reload-wrapper.sh, which restarts everything under it on every region
+  # merge, and this server must not lose its caches to that — it re-stats the
+  # archives itself and reopens only a replaced one. Its own container also
+  # gets its own healthcheck, logs and restart, as it has its own supervisor
+  # program in the all-in-one image.
+  #
+  # /map-data is read-only here, unlike go-pmtiles (whose wrapper deletes the
+  # reload trigger): this server never writes there. It runs as HOST_UID, the
+  # user every file in /map-data belongs to, so it holds no root.
+  tiles-merged:
+    container_name: tiles-merged
+    build: ./go-pmtiles
+    restart: unless-stopped
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    # Replacing the entrypoint also drops the image's go-pmtiles CMD.
+    entrypoint: ["/usr/local/bin/tracks-merged"]
+    environment:
+      MERGED_ADDR: ":8081"
+      MERGED_DATA_DIR: /map-data
+    volumes:
+      - ${HOST_MAPDATA_DIR:-./map-data}:/map-data:ro
+    ports:
+      - "127.0.0.1:8078:8081"   # DEV: local merged-tile debugging (loopback only)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # ── BRouter trail-snapping routing engine ──────────────────────────────────
   # Standalone Java JAR that serves trail-aware route snapping via HTTP.

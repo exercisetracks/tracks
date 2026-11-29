@@ -4,10 +4,19 @@
 // after region merges without requiring a full page reload.
 
 export const TILESET_NAMES = {
-  // basemap is intentionally absent: it's served as one source split by zoom in
-  // Caddy (static z0-12 planet + small z13-15 detail) and is NOT cache-busted on
-  // a region download — so it never visibly reloads. New z13-15 detail in a
-  // freshly-downloaded area is fetched fresh on the next zoom-in.
+  // basemap is intentionally absent. Where it is a source of its own (a style
+  // built without mergeSources, as the phone's is), it is served split by zoom
+  // in Caddy (static z0-12 planet + small z13-15 detail) and is NOT
+  // cache-busted on a region download, so it never visibly reloads; new z13-15
+  // detail in a freshly-downloaded area is fetched fresh on the next zoom-in.
+  // The web map has no such source: its basemap rides in the merged `tiles`
+  // source below. That source is versioned per z8 cell where the server has a
+  // manifest (docs/merged-tiles-versions.md): each tile's version is applied
+  // per request by the map's transformRequest (pages/maps/tileVersions.js),
+  // and a merge reloads only the tiles of the cells it changed, so the
+  // basemap elsewhere stays cached. Only without a manifest does the merged
+  // version move for the whole source, and a merge reload the basemap with it
+  // (docs/map-performance-audit.md, F5).
   // Single multi-layer OSM overlay (trails/water/areas/infra/landuse). Listed
   // here so _refreshTiles live-updates it (?v=mtime) when a new region merges.
   overlay: "master_overlay",
@@ -18,7 +27,9 @@ export const TILESET_NAMES = {
   contours: "master_contours",
   pois: "master_pois",
   // The web map's merged vector source (style mergeSources), one request per
-  // tile for every vector archive.
+  // tile for every vector archive. Its `merged` version is the template's and
+  // the fallback; refreshTiles re-points it only when there is no per-cell
+  // manifest to version the tiles one by one.
   tiles: "merged",
 };
 
@@ -43,6 +54,25 @@ export function buildSourceUrl(key, version) {
 const EMPTY_FC = { type: "FeatureCollection", features: [] };
 
 /**
+ * The public-land names the web map ranks, as a GeoJSON source of their own,
+ * fed by usePublicLandLabelRank with one point per granted name.
+ *
+ * They used to be a filter on the merged `tiles` layer, and in MapLibre 6 a
+ * setFilter reloads the layer's whole source: every in-view tile re-parsed and
+ * the out-of-view cache emptied, after almost every zoom. With every archive in
+ * that one source, that is why a city zoomed back into loaded again
+ * (docs/map-performance-audit.md, F1). A write here reloads only these few
+ * hundred points, and after the first only the tiles a new name falls in
+ * (usePublicLandLabelRank). Web only (buildStyle `merged`): the phone ranks against its
+ * own tile layer (PublicLandLabelRank.kt), and the served style stays as it is.
+ */
+export const PUBLICLAND_LABEL_SOURCE = "publicland_labels";
+
+export function buildPublicLandLabelSources() {
+  return { [PUBLICLAND_LABEL_SOURCE]: { type: "geojson", data: EMPTY_FC } };
+}
+
+/**
  * The two elevation sources, kept apart from `buildSources` on purpose.
  *
  * In the browser these are added at runtime once the version endpoint reports a
@@ -57,13 +87,23 @@ const EMPTY_FC = { type: "FeatureCollection", features: [] };
 export function buildDemSources(version = "", overviewVersion = "") {
   return {
     // Regional relief: only exists where a region has been downloaded. minzoom 8
-    // keeps MapLibre off the z0-7 levels this archive never carries.
+    // and maxzoom 12 are the archive's own range (master_dem is z8-12), so
+    // MapLibre stretches the z12 tile above that, as it does for contours.
+    // Declared to z16, every z13+ terrain tile was a 404 -- 12-20 a screen,
+    // never cached (go-pmtiles 404s past an archive's maxzoom, and MapLibre
+    // keeps no errored tile), so asked for again on every visit: 332 of 708
+    // requests in the audit's scenario, queued ahead of the real tiles on a
+    // plain-HTTP install's six connections and counted against a proxy's
+    // request limits (docs/map-performance-audit.md, F4). What was drawn was
+    // the overzoomed z12 tile all along. The phone's served style is clamped
+    // to the archive by the backend (_fit_to_available_tiles) and already had
+    // 12; this is the browser's runtime style, which nothing clamps.
     dem: {
       type: "raster-dem",
       tiles: [buildSourceUrl("dem", version)],
       tileSize: 512,
       minzoom: 8,
-      maxzoom: 16,
+      maxzoom: 12,
       encoding: "terrarium",
       attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>',
     },

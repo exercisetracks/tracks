@@ -389,6 +389,7 @@ assembled from those same images, with a supervisor running them side by side:
 | `db` | PostgreSQL 16. |
 | `redis` | Session key cache (in memory only, by design). |
 | `go-pmtiles` | Serves map tiles from PMTiles archives. |
+| `tiles-merged` | Joins the web map's one vector tile per z/x/y from those archives (Go, `go-pmtiles/merged/`). |
 | `brouter` | Trail-aware routing (BRouter, the same version the phone uses). |
 | `garmin-sync` | USB bridge to a Garmin watch (opt-in). |
 

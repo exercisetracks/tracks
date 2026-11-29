@@ -1,0 +1,1737 @@
+{
+ "about": "Golden merged tiles: see spec/merged-tiles/README.md and docs/merged-tiles-spec.md.",
+ "cases": [
+  {
+   "name": "z0 planet only",
+   "request": {
+    "z": 0,
+    "x": 0,
+    "y": 0,
+    "v": null,
+    "path": "/tiles/merged/0/0/0.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "5426a5fa0b961159a66d706a81493aff0671f6141eb993bb35be48369217708e",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "ecbcdfc324a163b75a48654bce99d0d6959bb1bf3bf63c8b3d43d3372782421d",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[0, 0], [4096, 0], [4096, 4096], [0, 4096]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "32eb7c7ba048c3bbeddc222e72125e18537cffc6a000907d2353090bf58282bb",
+     "features": [
+      {"id": 1, "type": "Point", "geometry": [[2048, 2048]], "properties": {"name": "Null", "population": 0}, "property_types": {"name": "string_value", "population": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    }
+   ]
+  },
+  {
+   "name": "z3 routes only (their first zoom)",
+   "request": {
+    "z": 3,
+    "x": 4,
+    "y": 4,
+    "v": null,
+    "path": "/tiles/merged/3/4/4.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "3f257e822569737f4dfb34363a3219d9eefd2de5445cefa571ea24f9ea89a63f",
+   "layers": [
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "f5b7dcc68e08b3f5ece14c097311ce429e1d9b9d55a97498634da129c9a532a0",
+     "features": [
+      {"id": 301, "type": "LineString", "geometry": [[[0, 0], [4096, 4096]]], "properties": {"feat_key": "ncn:1", "network": "ncn"}, "property_types": {"feat_key": "string_value", "network": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_routes"
+    }
+   ]
+  },
+  {
+   "name": "z4 pois only (their first zoom)",
+   "request": {
+    "z": 4,
+    "x": 8,
+    "y": 8,
+    "v": "1",
+    "path": "/tiles/merged/4/8/8.mvt?v=1"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "public, max-age=31536000, immutable",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "f6fa826d6ad26ecf2fb0400cb2f91ab4528176a991a64f7e526b82460641a92e",
+   "layers": [
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "93d02693211534b9df730dd46b6337aee64ff38fede4cd54b5279e928f493800",
+     "features": [
+      {"id": 501, "type": "Point", "geometry": [[2048, 2048]], "properties": {"kind": "peak", "name": "Pico"}, "property_types": {"kind": "string_value", "name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_pois"
+    }
+   ]
+  },
+  {
+   "name": "z5 overlay tile out of band, nothing else: 204",
+   "request": {
+    "z": 5,
+    "x": 16,
+    "y": 16,
+    "v": null,
+    "path": "/tiles/merged/5/16/16.mvt"
+   },
+   "status": 204,
+   "headers": {
+    "cache-control": "no-cache",
+    "vary": "Origin"
+   }
+  },
+  {
+   "name": "z6 overlay only (its first zoom)",
+   "request": {
+    "z": 6,
+    "x": 32,
+    "y": 32,
+    "v": null,
+    "path": "/tiles/merged/6/32/32.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "9ee395165c9ac90d2475fdccdc4388cf0b4c64d618fead71423664d0d5227089",
+   "layers": [
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "26241a40d34ed4e01301a8ec7ba7bade4e6aafbba0ffee8808477d2775dc4717",
+     "features": [
+      {"id": 201, "type": "LineString", "geometry": [[[0, 0], [4096, 100]]], "properties": {"name": "Trilha"}, "property_types": {"name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "ov_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "99df626a3a5d0140dfe58bff0f96a7322695adb11bdee30dcf5510f3f8d2beb8",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[10, 10], [300, 10], [300, 300], [10, 300]]], "properties": {"kind": "park"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    }
+   ]
+  },
+  {
+   "name": "z7 planet and routes",
+   "request": {
+    "z": 7,
+    "x": 64,
+    "y": 64,
+    "v": null,
+    "path": "/tiles/merged/7/64/64.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "ae8c80e520b3ec674fd7c167d476c18e8359ba3c087abd3d5c5c47a4ae9f9ac0",
+   "layers": [
+    {
+     "name": "water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "763331c08c9f9448cc55319e78f32f9042fbb84e6069adfc44bec04a00899724",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[100, 100], [2000, 100], [2000, 2000], [100, 2000]], [[500, 500], [500, 900], [900, 900], [900, 500]]], "properties": {"kind": "ocean"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "80872395ae231c48f41c5c3f293fd17516899073faa28480f0c7fddcffdba360",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[0, 0], [4096, 4096]]], "properties": {"kind": "highway", "lanes": 4}, "property_types": {"kind": "string_value", "lanes": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "4651fd80cd738829506977d3f974f8491a76006b80e84c93f20839847f18dc5d",
+     "features": [
+      {"id": 311, "type": "LineString", "geometry": [[[0, 100], [4096, 100]]], "properties": {"feat_key": "ncn:1"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_routes"
+    }
+   ]
+  },
+  {
+   "name": "z8 planet, overlay and routes, both with water",
+   "request": {
+    "z": 8,
+    "x": 128,
+    "y": 128,
+    "v": "1",
+    "path": "/tiles/merged/8/128/128.mvt?v=1"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "public, max-age=31536000, immutable",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "3e28a67bb17da04921c1d38f8cbd58eeab9d75938ed45d667c1ecbd64da3b695",
+   "layers": [
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "212610e03b0f7f00d5fa0ff6d85b93b0922b9e9986ef108769d44749e4e293b3",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[0, 2048], [4096, 2048]]], "properties": {"kind": "major_road", "oneway": true}, "property_types": {"kind": "string_value", "oneway": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "5884900a8fc8cc9f78b54770a365444c098edc2988b378953df585ec3f3a1fa7",
+     "features": [
+      {"id": null, "type": "Point", "geometry": [[1000, 1000]], "properties": {"name": "Ilha Nula", "population": 1200}, "property_types": {"name": "string_value", "population": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "ov_water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "6335bd3bed35840dc86190105dec0e485c962b5d838ecee47672e1ef1dd05b4b",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[0, 0], [500, 0], [500, 500], [0, 500]]], "properties": {"kind": "river"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "efba1bfe4750f87abedab6469aaa9196157b8dbbfe23ce7af8a928576e327e15",
+     "features": [
+      {"id": 321, "type": "LineString", "geometry": [[[0, 200], [4096, 200]]], "properties": {"feat_key": "ncn:1"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_routes"
+    }
+   ]
+  },
+  {
+   "name": "z9 contours only (their first zoom)",
+   "request": {
+    "z": 9,
+    "x": 256,
+    "y": 256,
+    "v": null,
+    "path": "/tiles/merged/9/256/256.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "d62216c5a81128b83ed970c7655d0e74923daf72455a76e5503c823173a23ace",
+   "layers": [
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "a5309cafd22247cd8a7fe91c592b4a0f1cf23b8842930e7b364927c10727e649",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[0, 1000], [4096, 1200]]], "properties": {"ele": 100, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_contours"
+    }
+   ]
+  },
+  {
+   "name": "z12 every archive, detail z12 ignored",
+   "request": {
+    "z": 12,
+    "x": 2048,
+    "y": 2048,
+    "v": null,
+    "path": "/tiles/merged/12/2048/2048.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "663bc88717e17e164d8d60ddd4964e7ef908ac70620d8303d47f2174e60d3a78",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "d7dbd55857f335651e08c93c748120651d7f0b1fc0f22d4ec276fe3a0d81c2d0",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[-64, -64], [4160, -64], [4160, 4160], [-64, 4160]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "46954f3cbc1f11e6cb438af5ba45a3fcef7ee452d03369fa646b69555e02c63b",
+     "features": [
+      {"id": 11, "type": "Polygon", "geometry": [[[1000, 500], [3000, 500], [3000, 1500], [1000, 1500]], [[1800, 800], [1800, 1200], [2200, 1200], [2200, 800]]], "properties": {"kind": "lake", "name": "Lago"}, "property_types": {"kind": "string_value", "name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "909d547da09f2dcbab833a3e37f29d58d085e00fcfe066f81d115de1ed79ba69",
+     "features": [
+      {"id": 21, "type": "LineString", "geometry": [[[-50, 1024], [4150, 1024]]], "properties": {"kind": "major_road", "name": "Rua Um"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 22, "type": "LineString", "geometry": [[[100, 100], [2000, 2100], [3900, 3900]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[3000, 3000], [3500, 3200]]], "properties": {"kind": "path"}, "property_types": {"kind": "string_value"}},
+      {"id": 24, "type": "LineString", "geometry": [[[200, 200], [600, 300]], [[300, 2500], [900, 3500]]], "properties": {"kind": "track"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "ff5b6eec25789a83a6466ddc6ba4058dd10c5fb2a27db069510e5ea61c60a1a3",
+     "features": [
+      {"id": 31, "type": "Point", "geometry": [[500, 500]], "properties": {"name": "Ponto", "population": 12, "elevation": 3.25}, "property_types": {"name": "string_value", "population": "int_value", "elevation": "double_value"}},
+      {"id": 32, "type": "Point", "geometry": [[2100, 1000]], "properties": {"name": "Beira", "capital": false}, "property_types": {"name": "string_value", "capital": "bool_value"}},
+      {"id": 33, "type": "Point", "geometry": [[4000, 4000]], "properties": {"name": "Canto"}, "property_types": {"name": "string_value"}},
+      {"id": 34, "type": "Point", "geometry": [[100, 100], [3000, 100]], "properties": {"kind": "islets"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "da6e49b2a71b304d5b414f2b34b3acad8e0fd0759b89886aa3c3717411c78d46",
+     "features": [
+      {"id": 211, "type": "LineString", "geometry": [[[0, 0], [4096, 4096]]], "properties": {"name": "Trilha Longa", "sac_scale": 2}, "property_types": {"name": "string_value", "sac_scale": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "ov_water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "9895326a4dbd3feb0832c93cb9c69602c2469b98d60c5295fce3faf2c4f39188",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[2000, 0], [2000, 4096]]], "properties": {"kind": "stream", "intermittent": true}, "property_types": {"kind": "string_value", "intermittent": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "13b30ff8c2faedcaba81dcbbe59c481c92aed6622adee52fd07806542f007009",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[-200, 2048], [2048, 1900], [4300, 2200]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "float_value", "rank": "sint_value", "segments": "uint_value"}},
+      {"id": 332, "type": "LineString", "geometry": [[[1000, 3000], [3000, 3100]], [[100, 3900], [300, 4000]]], "properties": {"feat_key": "ncn:9", "network": "ncn"}, "property_types": {"feat_key": "string_value", "network": "string_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[2500, 2500], [2600, 3600]]], "properties": {"feat_key": "lcn:3", "ref": "3"}, "property_types": {"feat_key": "string_value", "ref": "string_value"}},
+      {"id": 333, "type": "LineString", "geometry": [[[50, 50], [900, 700]]], "properties": {"feat_key": "lcn:4"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_routes"
+    },
+    {
+     "name": "rt_route_labels",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c55e181145eb685baa0bbced082eb8df72e1ce48bb3c5f49380bc986bfe0e53d",
+     "features": [],
+     "how": "passthrough",
+     "archive": "master_routes"
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 1024,
+     "layer_sha256": "b20b157fb0ea2147929a2ec38825f1785e6ceadb2bc884b23715532b43a62aa3",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[-10, 300], [500, 260], [1040, 320]]], "properties": {"ele": 120, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[100, 900], [900, 100]]], "properties": {"ele": 140, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[800, 800], [900, 800], [900, 900], [800, 900], [800, 800]]], "properties": {"ele": 160, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[10, 10], [200, 150]]], "properties": {"ele": 180, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_contours"
+    },
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "0b214f1b8335aab8effbd6127cae998d12a0a472925dfe6a01f3e29774b71538",
+     "features": [
+      {"id": 511, "type": "Point", "geometry": [[1500, 1500]], "properties": {"kind": "spring", "name": "Fonte"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 512, "type": "Point", "geometry": [[3800, 600]], "properties": {"kind": "campsite", "name": "Campo", "icon_zoom": 12}, "property_types": {"kind": "string_value", "name": "string_value", "icon_zoom": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_pois"
+    }
+   ]
+  },
+  {
+   "name": "z12 every archive, versioned",
+   "request": {
+    "z": 12,
+    "x": 2048,
+    "y": 2048,
+    "v": "1700000000-0-1700000001-0-0-0",
+    "path": "/tiles/merged/12/2048/2048.mvt?v=1700000000-0-1700000001-0-0-0"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "public, max-age=31536000, immutable",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "663bc88717e17e164d8d60ddd4964e7ef908ac70620d8303d47f2174e60d3a78",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "d7dbd55857f335651e08c93c748120651d7f0b1fc0f22d4ec276fe3a0d81c2d0",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[-64, -64], [4160, -64], [4160, 4160], [-64, 4160]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "46954f3cbc1f11e6cb438af5ba45a3fcef7ee452d03369fa646b69555e02c63b",
+     "features": [
+      {"id": 11, "type": "Polygon", "geometry": [[[1000, 500], [3000, 500], [3000, 1500], [1000, 1500]], [[1800, 800], [1800, 1200], [2200, 1200], [2200, 800]]], "properties": {"kind": "lake", "name": "Lago"}, "property_types": {"kind": "string_value", "name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "909d547da09f2dcbab833a3e37f29d58d085e00fcfe066f81d115de1ed79ba69",
+     "features": [
+      {"id": 21, "type": "LineString", "geometry": [[[-50, 1024], [4150, 1024]]], "properties": {"kind": "major_road", "name": "Rua Um"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 22, "type": "LineString", "geometry": [[[100, 100], [2000, 2100], [3900, 3900]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[3000, 3000], [3500, 3200]]], "properties": {"kind": "path"}, "property_types": {"kind": "string_value"}},
+      {"id": 24, "type": "LineString", "geometry": [[[200, 200], [600, 300]], [[300, 2500], [900, 3500]]], "properties": {"kind": "track"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "ff5b6eec25789a83a6466ddc6ba4058dd10c5fb2a27db069510e5ea61c60a1a3",
+     "features": [
+      {"id": 31, "type": "Point", "geometry": [[500, 500]], "properties": {"name": "Ponto", "population": 12, "elevation": 3.25}, "property_types": {"name": "string_value", "population": "int_value", "elevation": "double_value"}},
+      {"id": 32, "type": "Point", "geometry": [[2100, 1000]], "properties": {"name": "Beira", "capital": false}, "property_types": {"name": "string_value", "capital": "bool_value"}},
+      {"id": 33, "type": "Point", "geometry": [[4000, 4000]], "properties": {"name": "Canto"}, "property_types": {"name": "string_value"}},
+      {"id": 34, "type": "Point", "geometry": [[100, 100], [3000, 100]], "properties": {"kind": "islets"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "da6e49b2a71b304d5b414f2b34b3acad8e0fd0759b89886aa3c3717411c78d46",
+     "features": [
+      {"id": 211, "type": "LineString", "geometry": [[[0, 0], [4096, 4096]]], "properties": {"name": "Trilha Longa", "sac_scale": 2}, "property_types": {"name": "string_value", "sac_scale": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "ov_water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "9895326a4dbd3feb0832c93cb9c69602c2469b98d60c5295fce3faf2c4f39188",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[2000, 0], [2000, 4096]]], "properties": {"kind": "stream", "intermittent": true}, "property_types": {"kind": "string_value", "intermittent": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "13b30ff8c2faedcaba81dcbbe59c481c92aed6622adee52fd07806542f007009",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[-200, 2048], [2048, 1900], [4300, 2200]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "float_value", "rank": "sint_value", "segments": "uint_value"}},
+      {"id": 332, "type": "LineString", "geometry": [[[1000, 3000], [3000, 3100]], [[100, 3900], [300, 4000]]], "properties": {"feat_key": "ncn:9", "network": "ncn"}, "property_types": {"feat_key": "string_value", "network": "string_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[2500, 2500], [2600, 3600]]], "properties": {"feat_key": "lcn:3", "ref": "3"}, "property_types": {"feat_key": "string_value", "ref": "string_value"}},
+      {"id": 333, "type": "LineString", "geometry": [[[50, 50], [900, 700]]], "properties": {"feat_key": "lcn:4"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_routes"
+    },
+    {
+     "name": "rt_route_labels",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c55e181145eb685baa0bbced082eb8df72e1ce48bb3c5f49380bc986bfe0e53d",
+     "features": [],
+     "how": "passthrough",
+     "archive": "master_routes"
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 1024,
+     "layer_sha256": "b20b157fb0ea2147929a2ec38825f1785e6ceadb2bc884b23715532b43a62aa3",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[-10, 300], [500, 260], [1040, 320]]], "properties": {"ele": 120, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[100, 900], [900, 100]]], "properties": {"ele": 140, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[800, 800], [900, 800], [900, 900], [800, 900], [800, 800]]], "properties": {"ele": 160, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[10, 10], [200, 150]]], "properties": {"ele": 180, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_contours"
+    },
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "0b214f1b8335aab8effbd6127cae998d12a0a472925dfe6a01f3e29774b71538",
+     "features": [
+      {"id": 511, "type": "Point", "geometry": [[1500, 1500]], "properties": {"kind": "spring", "name": "Fonte"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 512, "type": "Point", "geometry": [[3800, 600]], "properties": {"kind": "campsite", "name": "Campo", "icon_zoom": 12}, "property_types": {"kind": "string_value", "name": "string_value", "icon_zoom": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_pois"
+    }
+   ]
+  },
+  {
+   "name": "z12 every archive, stale version still served and cached for good",
+   "request": {
+    "z": 12,
+    "x": 2048,
+    "y": 2048,
+    "v": "0-0-0-0-0-0",
+    "path": "/tiles/merged/12/2048/2048.mvt?v=0-0-0-0-0-0"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "public, max-age=31536000, immutable",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "663bc88717e17e164d8d60ddd4964e7ef908ac70620d8303d47f2174e60d3a78",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "d7dbd55857f335651e08c93c748120651d7f0b1fc0f22d4ec276fe3a0d81c2d0",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[-64, -64], [4160, -64], [4160, 4160], [-64, 4160]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "46954f3cbc1f11e6cb438af5ba45a3fcef7ee452d03369fa646b69555e02c63b",
+     "features": [
+      {"id": 11, "type": "Polygon", "geometry": [[[1000, 500], [3000, 500], [3000, 1500], [1000, 1500]], [[1800, 800], [1800, 1200], [2200, 1200], [2200, 800]]], "properties": {"kind": "lake", "name": "Lago"}, "property_types": {"kind": "string_value", "name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "909d547da09f2dcbab833a3e37f29d58d085e00fcfe066f81d115de1ed79ba69",
+     "features": [
+      {"id": 21, "type": "LineString", "geometry": [[[-50, 1024], [4150, 1024]]], "properties": {"kind": "major_road", "name": "Rua Um"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 22, "type": "LineString", "geometry": [[[100, 100], [2000, 2100], [3900, 3900]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[3000, 3000], [3500, 3200]]], "properties": {"kind": "path"}, "property_types": {"kind": "string_value"}},
+      {"id": 24, "type": "LineString", "geometry": [[[200, 200], [600, 300]], [[300, 2500], [900, 3500]]], "properties": {"kind": "track"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "ff5b6eec25789a83a6466ddc6ba4058dd10c5fb2a27db069510e5ea61c60a1a3",
+     "features": [
+      {"id": 31, "type": "Point", "geometry": [[500, 500]], "properties": {"name": "Ponto", "population": 12, "elevation": 3.25}, "property_types": {"name": "string_value", "population": "int_value", "elevation": "double_value"}},
+      {"id": 32, "type": "Point", "geometry": [[2100, 1000]], "properties": {"name": "Beira", "capital": false}, "property_types": {"name": "string_value", "capital": "bool_value"}},
+      {"id": 33, "type": "Point", "geometry": [[4000, 4000]], "properties": {"name": "Canto"}, "property_types": {"name": "string_value"}},
+      {"id": 34, "type": "Point", "geometry": [[100, 100], [3000, 100]], "properties": {"kind": "islets"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "da6e49b2a71b304d5b414f2b34b3acad8e0fd0759b89886aa3c3717411c78d46",
+     "features": [
+      {"id": 211, "type": "LineString", "geometry": [[[0, 0], [4096, 4096]]], "properties": {"name": "Trilha Longa", "sac_scale": 2}, "property_types": {"name": "string_value", "sac_scale": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "ov_water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "9895326a4dbd3feb0832c93cb9c69602c2469b98d60c5295fce3faf2c4f39188",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[2000, 0], [2000, 4096]]], "properties": {"kind": "stream", "intermittent": true}, "property_types": {"kind": "string_value", "intermittent": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "13b30ff8c2faedcaba81dcbbe59c481c92aed6622adee52fd07806542f007009",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[-200, 2048], [2048, 1900], [4300, 2200]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "float_value", "rank": "sint_value", "segments": "uint_value"}},
+      {"id": 332, "type": "LineString", "geometry": [[[1000, 3000], [3000, 3100]], [[100, 3900], [300, 4000]]], "properties": {"feat_key": "ncn:9", "network": "ncn"}, "property_types": {"feat_key": "string_value", "network": "string_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[2500, 2500], [2600, 3600]]], "properties": {"feat_key": "lcn:3", "ref": "3"}, "property_types": {"feat_key": "string_value", "ref": "string_value"}},
+      {"id": 333, "type": "LineString", "geometry": [[[50, 50], [900, 700]]], "properties": {"feat_key": "lcn:4"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_routes"
+    },
+    {
+     "name": "rt_route_labels",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c55e181145eb685baa0bbced082eb8df72e1ce48bb3c5f49380bc986bfe0e53d",
+     "features": [],
+     "how": "passthrough",
+     "archive": "master_routes"
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 1024,
+     "layer_sha256": "b20b157fb0ea2147929a2ec38825f1785e6ceadb2bc884b23715532b43a62aa3",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[-10, 300], [500, 260], [1040, 320]]], "properties": {"ele": 120, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[100, 900], [900, 100]]], "properties": {"ele": 140, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[800, 800], [900, 800], [900, 900], [800, 900], [800, 800]]], "properties": {"ele": 160, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[10, 10], [200, 150]]], "properties": {"ele": 180, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_contours"
+    },
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "0b214f1b8335aab8effbd6127cae998d12a0a472925dfe6a01f3e29774b71538",
+     "features": [
+      {"id": 511, "type": "Point", "geometry": [[1500, 1500]], "properties": {"kind": "spring", "name": "Fonte"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 512, "type": "Point", "geometry": [[3800, 600]], "properties": {"kind": "campsite", "name": "Campo", "icon_zoom": 12}, "property_types": {"kind": "string_value", "name": "string_value", "icon_zoom": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_pois"
+    }
+   ]
+  },
+  {
+   "name": "z12 every archive, empty v is unversioned",
+   "request": {
+    "z": 12,
+    "x": 2048,
+    "y": 2048,
+    "v": "",
+    "path": "/tiles/merged/12/2048/2048.mvt?v="
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "663bc88717e17e164d8d60ddd4964e7ef908ac70620d8303d47f2174e60d3a78",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "d7dbd55857f335651e08c93c748120651d7f0b1fc0f22d4ec276fe3a0d81c2d0",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[-64, -64], [4160, -64], [4160, 4160], [-64, 4160]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "46954f3cbc1f11e6cb438af5ba45a3fcef7ee452d03369fa646b69555e02c63b",
+     "features": [
+      {"id": 11, "type": "Polygon", "geometry": [[[1000, 500], [3000, 500], [3000, 1500], [1000, 1500]], [[1800, 800], [1800, 1200], [2200, 1200], [2200, 800]]], "properties": {"kind": "lake", "name": "Lago"}, "property_types": {"kind": "string_value", "name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "909d547da09f2dcbab833a3e37f29d58d085e00fcfe066f81d115de1ed79ba69",
+     "features": [
+      {"id": 21, "type": "LineString", "geometry": [[[-50, 1024], [4150, 1024]]], "properties": {"kind": "major_road", "name": "Rua Um"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 22, "type": "LineString", "geometry": [[[100, 100], [2000, 2100], [3900, 3900]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[3000, 3000], [3500, 3200]]], "properties": {"kind": "path"}, "property_types": {"kind": "string_value"}},
+      {"id": 24, "type": "LineString", "geometry": [[[200, 200], [600, 300]], [[300, 2500], [900, 3500]]], "properties": {"kind": "track"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "ff5b6eec25789a83a6466ddc6ba4058dd10c5fb2a27db069510e5ea61c60a1a3",
+     "features": [
+      {"id": 31, "type": "Point", "geometry": [[500, 500]], "properties": {"name": "Ponto", "population": 12, "elevation": 3.25}, "property_types": {"name": "string_value", "population": "int_value", "elevation": "double_value"}},
+      {"id": 32, "type": "Point", "geometry": [[2100, 1000]], "properties": {"name": "Beira", "capital": false}, "property_types": {"name": "string_value", "capital": "bool_value"}},
+      {"id": 33, "type": "Point", "geometry": [[4000, 4000]], "properties": {"name": "Canto"}, "property_types": {"name": "string_value"}},
+      {"id": 34, "type": "Point", "geometry": [[100, 100], [3000, 100]], "properties": {"kind": "islets"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "da6e49b2a71b304d5b414f2b34b3acad8e0fd0759b89886aa3c3717411c78d46",
+     "features": [
+      {"id": 211, "type": "LineString", "geometry": [[[0, 0], [4096, 4096]]], "properties": {"name": "Trilha Longa", "sac_scale": 2}, "property_types": {"name": "string_value", "sac_scale": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "ov_water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "9895326a4dbd3feb0832c93cb9c69602c2469b98d60c5295fce3faf2c4f39188",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[2000, 0], [2000, 4096]]], "properties": {"kind": "stream", "intermittent": true}, "property_types": {"kind": "string_value", "intermittent": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "13b30ff8c2faedcaba81dcbbe59c481c92aed6622adee52fd07806542f007009",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[-200, 2048], [2048, 1900], [4300, 2200]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "float_value", "rank": "sint_value", "segments": "uint_value"}},
+      {"id": 332, "type": "LineString", "geometry": [[[1000, 3000], [3000, 3100]], [[100, 3900], [300, 4000]]], "properties": {"feat_key": "ncn:9", "network": "ncn"}, "property_types": {"feat_key": "string_value", "network": "string_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[2500, 2500], [2600, 3600]]], "properties": {"feat_key": "lcn:3", "ref": "3"}, "property_types": {"feat_key": "string_value", "ref": "string_value"}},
+      {"id": 333, "type": "LineString", "geometry": [[[50, 50], [900, 700]]], "properties": {"feat_key": "lcn:4"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_routes"
+    },
+    {
+     "name": "rt_route_labels",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c55e181145eb685baa0bbced082eb8df72e1ce48bb3c5f49380bc986bfe0e53d",
+     "features": [],
+     "how": "passthrough",
+     "archive": "master_routes"
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 1024,
+     "layer_sha256": "b20b157fb0ea2147929a2ec38825f1785e6ceadb2bc884b23715532b43a62aa3",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[-10, 300], [500, 260], [1040, 320]]], "properties": {"ele": 120, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[100, 900], [900, 100]]], "properties": {"ele": 140, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[800, 800], [900, 800], [900, 900], [800, 900], [800, 800]]], "properties": {"ele": 160, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": null, "type": "LineString", "geometry": [[[10, 10], [200, 150]]], "properties": {"ele": 180, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_contours"
+    },
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "0b214f1b8335aab8effbd6127cae998d12a0a472925dfe6a01f3e29774b71538",
+     "features": [
+      {"id": 511, "type": "Point", "geometry": [[1500, 1500]], "properties": {"kind": "spring", "name": "Fonte"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 512, "type": "Point", "geometry": [[3800, 600]], "properties": {"kind": "campsite", "name": "Campo", "icon_zoom": 12}, "property_types": {"kind": "string_value", "name": "string_value", "icon_zoom": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_pois"
+    }
+   ]
+  },
+  {
+   "name": "z12 planet only",
+   "request": {
+    "z": 12,
+    "x": 2049,
+    "y": 2048,
+    "v": null,
+    "path": "/tiles/merged/12/2049/2048.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "beb5ebc92f101ac58418ccce2df97d459ca0bb685448c5bc5fe2ec6fae15825c",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "ecbcdfc324a163b75a48654bce99d0d6959bb1bf3bf63c8b3d43d3372782421d",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[0, 0], [4096, 0], [4096, 4096], [0, 4096]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "58b34f47aa9c335f82e732207dee7b5cab9e7bdb974f4be00cda3c9633ef0eb4",
+     "features": [
+      {"id": 41, "type": "Polygon", "geometry": [[[-200, 0], [50, 0], [50, 50], [-128, 50], [-128, 150], [-200, 150]]], "properties": {"kind": "forest"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "71e88196d341b49c13eefbce531efd9ab12182e9e24a42bea6f9b3a77d96aa2b",
+     "features": [
+      {"id": 42, "type": "LineString", "geometry": [[[0, 3000], [4096, 3100]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "planet_basemap"
+    }
+   ]
+  },
+  {
+   "name": "z12 nothing anywhere: 204",
+   "request": {
+    "z": 12,
+    "x": 100,
+    "y": 100,
+    "v": null,
+    "path": "/tiles/merged/12/100/100.mvt"
+   },
+   "status": 204,
+   "headers": {
+    "cache-control": "no-cache",
+    "vary": "Origin"
+   }
+  },
+  {
+   "name": "z12 nothing anywhere, versioned: 204 cached for good",
+   "request": {
+    "z": 12,
+    "x": 100,
+    "y": 100,
+    "v": "1",
+    "path": "/tiles/merged/12/100/100.mvt?v=1"
+   },
+   "status": 204,
+   "headers": {
+    "cache-control": "public, max-age=31536000, immutable",
+    "vary": "Origin"
+   }
+  },
+  {
+   "name": "z13 detail, overlay, pois native; routes and contours cut from z12",
+   "request": {
+    "z": 13,
+    "x": 4096,
+    "y": 4096,
+    "v": null,
+    "path": "/tiles/merged/13/4096/4096.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "b02866af1ee3e436d1c391a54ff7fe73e41233d78ea4a3e356e7062c69164d31",
+   "layers": [
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "64b3aa041ed6704cd510ccb4dfa8220932896be051f0090815b0f2d91a1053ab",
+     "features": [
+      {"id": 101, "type": "LineString", "geometry": [[[0, 2048], [4096, 2048]]], "properties": {"kind": "major_road", "name": "Rua Um"}, "property_types": {"kind": "string_value", "name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_basemap_detail"
+    },
+    {
+     "name": "buildings",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "4307b4f6951d9a496fa3dbdb5487f89cea7bea2a89f21cacbf84c6a363a7f15a",
+     "features": [
+      {"id": 102, "type": "Polygon", "geometry": [[[1000, 1000], [1200, 1000], [1200, 1300], [1000, 1300]]], "properties": {"height": 6.5}, "property_types": {"height": "double_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_basemap_detail"
+    },
+    {
+     "name": "water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "6c0df323bfa556489a9b473c3f8a1d5c9fde3ef1bf79ffd08db1a54223a9df6d",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[2000, 1000], [4096, 1000], [4096, 3000], [2000, 3000]]], "properties": {"kind": "lake"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_basemap_detail"
+    },
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "4ff8980fd9f0a537f7d9395ea8aa5ad23013bdbc42665b412585ca0e88a11f1f",
+     "features": [
+      {"id": 221, "type": "LineString", "geometry": [[[0, 0], [4096, 4096]]], "properties": {"name": "Trilha Longa"}, "property_types": {"name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "ov_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c26b9a92e67e27cbb25d44b04b28d4e0b11d061ba0cc77520319037c8736e051",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[0, 0], [4096, 0], [4096, 1000], [0, 1000]]], "properties": {"kind": "park"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "ce65dcac8ea2f98a059941895f6655c5f1087e271875cd7246b6c372a387abf3",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[-256, 4087], [4096, 3800], [4352, 3834]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "double_value", "rank": "int_value", "segments": "int_value"}},
+      {"id": 333, "type": "LineString", "geometry": [[[100, 100], [1800, 1400]]], "properties": {"feat_key": "lcn:4"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "36e9cb444e5f8d23cecb900e76a205469d22374fd03796b05e8251a9630340d7",
+     "features": [
+      {"id": 0, "type": "LineString", "geometry": [[[-80, 2400], [4000, 2080], [4352, 2119]]], "properties": {"ele": 120, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": 0, "type": "LineString", "geometry": [[[3648, 4352], [4352, 3648]]], "properties": {"ele": 140, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": 0, "type": "LineString", "geometry": [[[80, 80], [1600, 1200]]], "properties": {"ele": 180, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "8d8715237b8c26f7f94adc0afabffeedb5a7b2ee75c32310ded4b133fa554acb",
+     "features": [
+      {"id": 521, "type": "Point", "geometry": [[10, 10]], "properties": {"kind": "peak", "name": "Pico Norte", "label_zoom": 13}, "property_types": {"kind": "string_value", "name": "string_value", "label_zoom": "int_value"}},
+      {"id": 522, "type": "Point", "geometry": [[4090, 2000]], "properties": {"kind": "spring"}, "property_types": {"kind": "string_value"}},
+      {"id": 523, "type": "Point", "geometry": [[2000, 4095]], "properties": {"kind": "trailhead"}, "property_types": {"kind": "string_value"}},
+      {"id": 524, "type": "Point", "geometry": [[2100, 50]], "properties": {"kind": "viewpoint"}, "property_types": {"kind": "string_value"}},
+      {"id": 525, "type": "Point", "geometry": [[4200, 100]], "properties": {"kind": "shelter"}, "property_types": {"kind": "string_value"}},
+      {"id": 526, "type": "Point", "geometry": [[300, 300], [3000, 300], [300, 3000]], "properties": {"kind": "cairns"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_pois"
+    }
+   ]
+  },
+  {
+   "name": "z13 no detail: planet cut from z12 (top-right child)",
+   "request": {
+    "z": 13,
+    "x": 4097,
+    "y": 4096,
+    "v": null,
+    "path": "/tiles/merged/13/4097/4096.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "819be1c379d06bde5df605f07b66b18f763bd9f2e80eccc788cf017215bef246",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "2a2810c443adec800161621258c6a389cc4b9b2347aa40ab3e2ea424d5a4d0a5",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[4224, -128], [4224, 4352], [-256, 4352], [-256, -128]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c13e5793f451087f8d2ecdffc93a86c74fa6f8db3561f9d6c7b3bc26c40e0138",
+     "features": [
+      {"id": 11, "type": "Polygon", "geometry": [[[1904, 3000], [-256, 3000], [-256, 2400], [304, 2400], [304, 1600], [-256, 1600], [-256, 1000], [1904, 1000]]], "properties": {"kind": "lake", "name": "Lago"}, "property_types": {"kind": "string_value", "name": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "1463708b4af2a7acddf9285c13d5e83269cdf9119917b2c0d6bfc083069531db",
+     "features": [
+      {"id": 21, "type": "LineString", "geometry": [[[-256, 2048], [4204, 2048]]], "properties": {"kind": "major_road", "name": "Rua Um"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 22, "type": "LineString", "geometry": [[[-256, 4032], [-96, 4200], [64, 4352]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "3dd2066f1150670b3fc81685dc6d6ce771cb4cb0445d2f7de4a1c7e256c179cc",
+     "features": [
+      {"id": 32, "type": "Point", "geometry": [[104, 2000]], "properties": {"name": "Beira", "capital": false}, "property_types": {"name": "string_value", "capital": "bool_value"}},
+      {"id": 34, "type": "Point", "geometry": [[1904, 200]], "properties": {"kind": "islets"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "11589858ca38ceecf1ac746c960c084c4d8eb9a5715fb473872ace27fe23c066",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[-256, 3817], [0, 3800], [4144, 4352]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "double_value", "rank": "int_value", "segments": "int_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "914c7fbcabeb6559c4c64c8bc65e5a4b2bed5b30ba86fd86c44cadfa91645d97",
+     "features": [
+      {"id": 0, "type": "LineString", "geometry": [[[-256, 2093], [-96, 2080], [4224, 2560]]], "properties": {"ele": 120, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": 0, "type": "LineString", "geometry": [[[-256, 4160], [3104, 800]]], "properties": {"ele": 140, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z13 no detail: planet cut from z12 (bottom-left child)",
+   "request": {
+    "z": 13,
+    "x": 4096,
+    "y": 4097,
+    "v": null,
+    "path": "/tiles/merged/13/4096/4097.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "cea450f488067decfd48af467402d9ca491b20cef22526f7a2309813676aaf27",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "5aafb57524339ed7d4567603f82b74c689ecc3ead7c9d5693db4908a20a23962",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[-128, 4224], [-128, -256], [4352, -256], [4352, 4224]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "61036fe0812c9bcf92380596b324f762aa3072d22b69426c4236616a46d505e0",
+     "features": [
+      {"id": 22, "type": "LineString", "geometry": [[[3658, -256], [4000, 104], [4352, 437]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}},
+      {"id": 24, "type": "LineString", "geometry": [[[600, 904], [1800, 2904]]], "properties": {"kind": "track"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "e41f8dfb8e2268638d8445adf57e2f4b8cf08bd2c027f4b74a249b97b03f2e38",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[-256, -9], [3488, -256]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "double_value", "rank": "int_value", "segments": "int_value"}},
+      {"id": 332, "type": "LineString", "geometry": [[[2000, 1904], [4352, 2022]], [[200, 3704], [600, 3904]]], "properties": {"feat_key": "ncn:9", "network": "ncn"}, "property_types": {"feat_key": "string_value", "network": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "f528cd3b57623f71556497ec9615d09faf923b27baf460057f6040bda3b7faea",
+     "features": [
+      {"id": 0, "type": "LineString", "geometry": [[[800, 3104], [4160, -256]]], "properties": {"ele": 140, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z13 empty detail tile counts as none: planet cut from z12",
+   "request": {
+    "z": 13,
+    "x": 4097,
+    "y": 4097,
+    "v": null,
+    "path": "/tiles/merged/13/4097/4097.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "ab3239916d6b07aef7b8e009fc0768cae2c0ef2ae622d8faddde045e337cf814",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "5eb1d430a74d5e5ccd88fc84362891df07878384ee2857b96aa22434ece3eff4",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[4224, 4224], [-256, 4224], [-256, -256], [4224, -256]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "59111b0ee9cce6108d65e085a399a46ddeb290993643517354fb7a7c073ec103",
+     "features": [
+      {"id": 22, "type": "LineString", "geometry": [[[-256, -64], [-96, 104], [3704, 3704]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}},
+      {"id": 0, "type": "LineString", "geometry": [[[1904, 1904], [2904, 2304]]], "properties": {"kind": "path"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "a844513b02dcb44fa4393cd6efe18234bc73a8a097a276b31443a3d895a0b73d",
+     "features": [
+      {"id": 33, "type": "Point", "geometry": [[3904, 3904]], "properties": {"name": "Canto"}, "property_types": {"name": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "606cccba81b3b1d5a777def5b064f46a2ef0b89c749e66085f5b0cb0532f8abd",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[300, -256], [4352, 284]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "double_value", "rank": "int_value", "segments": "int_value"}},
+      {"id": 332, "type": "LineString", "geometry": [[[-256, 1996], [1904, 2104]]], "properties": {"feat_key": "ncn:9", "network": "ncn"}, "property_types": {"feat_key": "string_value", "network": "string_value"}},
+      {"id": 0, "type": "LineString", "geometry": [[[904, 904], [1104, 3104]]], "properties": {"feat_key": "lcn:3", "ref": "3"}, "property_types": {"feat_key": "string_value", "ref": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "a444570b1a81069e63307d81702f04eb25fa82ef1de3087419ed0febcf500ae8",
+     "features": [
+      {"id": 0, "type": "LineString", "geometry": [[[-256, 64], [64, -256]]], "properties": {"ele": 140, "idx": true}, "property_types": {"ele": "int_value", "idx": "bool_value"}},
+      {"id": 0, "type": "LineString", "geometry": [[[2304, 2304], [3104, 2304], [3104, 3104], [2304, 3104], [2304, 2304]]], "properties": {"ele": 160, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z13 planet cut leaves a polygon and a stray line: only the area kept",
+   "request": {
+    "z": 13,
+    "x": 4098,
+    "y": 4096,
+    "v": null,
+    "path": "/tiles/merged/13/4098/4096.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "dfd7da4586367c2efda25fb0240b05a82bddd4891d920d955c7a247796013d87",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "becd444a4a30f4a079a925b41b0d54c767e0ca96a1811defd2239ea1546d85aa",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[0, 0], [4352, 0], [4352, 4352], [0, 4352]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "956fb283bd947924f0ab39ebb54833fa7d19cd42d90c0a5e2562b1cadc95e758",
+     "features": [
+      {"id": 41, "type": "Polygon", "geometry": [[[100, 100], [-256, 100], [-256, 0], [100, 0]]], "properties": {"kind": "forest"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z13 nothing anywhere: 204",
+   "request": {
+    "z": 13,
+    "x": 0,
+    "y": 0,
+    "v": null,
+    "path": "/tiles/merged/13/0/0.mvt"
+   },
+   "status": 204,
+   "headers": {
+    "cache-control": "no-cache",
+    "vary": "Origin"
+   }
+  },
+  {
+   "name": "z14 detail native; routes, contours from z12, pois from z13",
+   "request": {
+    "z": 14,
+    "x": 8192,
+    "y": 8192,
+    "v": null,
+    "path": "/tiles/merged/14/8192/8192.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "ff70c8c64ec261a15a3e42a2b159f70868382ae2998020cfb3885328a0e0a06f",
+   "layers": [
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "68377c3fa9d92d9eda3a32b52a4bd487fcdb24d9296b045d992818348cb4158f",
+     "features": [
+      {"id": 111, "type": "LineString", "geometry": [[[0, 4096], [4096, 4096]]], "properties": {"kind": "major_road"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_basemap_detail"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "2e77d2ef01ecade4348d0c570ffe0d33206fc31fa25128633d4786f4660f1997",
+     "features": [
+      {"id": 333, "type": "LineString", "geometry": [[[200, 200], [3600, 2800]]], "properties": {"feat_key": "lcn:4"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "4d4c261569a3fd5bbfdabcab4001d921cbf2d69f64d1d1159bfa59f6d98cde3e",
+     "features": [
+      {"id": 0, "type": "LineString", "geometry": [[[160, 160], [3200, 2400]]], "properties": {"ele": 180, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "8b717fa795055fd1de9d59ecf8f3297e3b7809429990c705e11cd38ce070c10b",
+     "features": [
+      {"id": 521, "type": "Point", "geometry": [[20, 20]], "properties": {"kind": "peak", "name": "Pico Norte", "label_zoom": 13}, "property_types": {"kind": "string_value", "name": "string_value", "label_zoom": "int_value"}},
+      {"id": 524, "type": "Point", "geometry": [[4200, 100]], "properties": {"kind": "viewpoint"}, "property_types": {"kind": "string_value"}},
+      {"id": 526, "type": "Point", "geometry": [[600, 600]], "properties": {"kind": "cairns"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z14 no detail: planet from z12; pois from z13 (right child)",
+   "request": {
+    "z": 14,
+    "x": 8193,
+    "y": 8192,
+    "v": null,
+    "path": "/tiles/merged/14/8193/8192.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "f31ed85ef688ea30b96f82b45fd063c8357525f25b13b9453c878e3c0de387d3",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "212d7bf5453d08bb46af34dfe907eae7b2c22c1af2363b3da3fb92205efbb377",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[-256, -256], [4352, -256], [4352, 4352], [-256, 4352]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "water",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "481df78d8aee977bfff01844d032746f8adcf8fe3a881fa684ff26b75af7920f",
+     "features": [
+      {"id": 11, "type": "Polygon", "geometry": [[[-96, 2000], [4352, 2000], [4352, 3200], [3104, 3200], [3104, 4352], [-96, 4352]]], "properties": {"kind": "lake", "name": "Lago"}, "property_types": {"kind": "string_value", "name": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "155ee085d0d812ea7dbeedd7eefa69f9ed5d8be6899aee762a9137d82923a95e",
+     "features": [
+      {"id": 21, "type": "LineString", "geometry": [[[-256, 4096], [4352, 4096]]], "properties": {"kind": "major_road", "name": "Rua Um"}, "property_types": {"kind": "string_value", "name": "string_value"}},
+      {"id": 22, "type": "LineString", "geometry": [[[-256, 4021], [58, 4352]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "e5ef92378570e7bce3dd43fc0428d2a6774dabbf53eb7619f1bcc1ff3b52f4b7",
+     "features": [
+      {"id": 32, "type": "Point", "geometry": [[4304, 4000]], "properties": {"name": "Beira", "capital": false}, "property_types": {"name": "string_value", "capital": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "d3ce77324a5c75ce8c8bd4d8953c5043d8f3cad85a2704b255ff26827de74268",
+     "features": [
+      {"id": 0, "type": "LineString", "geometry": [[[1456, 4352], [3904, 4160], [4352, 4210]]], "properties": {"ele": 120, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "56f3ad47f1c8150a9bd0dcf2d0b8601451da326d93a2132da1ca517a1fa0b4d5",
+     "features": [
+      {"id": 522, "type": "Point", "geometry": [[4084, 4000]], "properties": {"kind": "spring"}, "property_types": {"kind": "string_value"}},
+      {"id": 524, "type": "Point", "geometry": [[104, 100]], "properties": {"kind": "viewpoint"}, "property_types": {"kind": "string_value"}},
+      {"id": 525, "type": "Point", "geometry": [[4304, 200]], "properties": {"kind": "shelter"}, "property_types": {"kind": "string_value"}},
+      {"id": 526, "type": "Point", "geometry": [[1904, 600]], "properties": {"kind": "cairns"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z14 no detail: planet from z12, bottom-right corner",
+   "request": {
+    "z": 14,
+    "x": 8195,
+    "y": 8195,
+    "v": null,
+    "path": "/tiles/merged/14/8195/8195.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "a08167177a4e30ffd4ca214995d0c27f81c1a39e547add212aefe3315588a583",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "9a44d930c7e0c5846e6842d19a564e70a9a9f4368bc03f7521dd6ccd6947bcd6",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[4352, -256], [4352, 4352], [-256, 4352], [-256, -256]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "roads",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "204de5d547167e456fba944052270514ffb86eb6f86bc349deda2bb06e849158",
+     "features": [
+      {"id": 22, "type": "LineString", "geometry": [[[-256, -68], [3312, 3312]]], "properties": {"kind": "minor_road"}, "property_types": {"kind": "string_value"}},
+      {"id": 0, "type": "LineString", "geometry": [[[-208, -256], [1712, 512]]], "properties": {"kind": "path"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "places",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "68c36b4794b8e37f2437a363f02377bcce4424a054ed2a13089b6acb2bfa9db1",
+     "features": [
+      {"id": 33, "type": "Point", "geometry": [[3712, 3712]], "properties": {"name": "Canto"}, "property_types": {"name": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "4603bdb421d4a1bddb0efdec4e9cf989e5e17b05b3d608d7cc17c481ecb9a108",
+     "features": [
+      {"id": 0, "type": "LineString", "geometry": [[[512, 512], [2112, 512], [2112, 2112], [512, 2112], [512, 512]]], "properties": {"ele": 160, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z15 detail and overlay native; the rest cut, pois from z13",
+   "request": {
+    "z": 15,
+    "x": 16384,
+    "y": 16384,
+    "v": null,
+    "path": "/tiles/merged/15/16384/16384.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "0293219b9a4bf59ceac6c7bb7f59dc7c29ff9b2b5c30770d35710b18be5cd1fb",
+   "layers": [
+    {
+     "name": "buildings",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "9cbb0873883f5da7d80cae79bebd4d5df50c1c61bc4d76c031cfdde79daff87b",
+     "features": [
+      {"id": 121, "type": "Polygon", "geometry": [[[100, 100], [900, 100], [900, 700], [100, 700]]], "properties": {"height": 12}, "property_types": {"height": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_basemap_detail"
+    },
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "5730ddd72d624c6d2d9803caaa155eb396ac2aa8c4df1fecae87e38e778622d3",
+     "features": [
+      {"id": 231, "type": "LineString", "geometry": [[[0, 0], [4096, 4096]]], "properties": {"name": "Trilha Longa"}, "property_types": {"name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "3e3f0070eeb0b5efb48086342668fd1ef1f97da84c5a82d46988908a94c748f7",
+     "features": [
+      {"id": 333, "type": "LineString", "geometry": [[[400, 400], [4352, 3422]]], "properties": {"feat_key": "lcn:4"}, "property_types": {"feat_key": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "dedd19b692b490f9c331dfd0861e7f16ca5f3b0f0f3dbdf6aeed2dc95b52227c",
+     "features": [
+      {"id": 0, "type": "LineString", "geometry": [[[320, 320], [4352, 3291]]], "properties": {"ele": 180, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "po_pois",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "bb219cfbaa18fc02c97b4e768ecedd08b9f6d6d37557631a7c92431d95025cb2",
+     "features": [
+      {"id": 521, "type": "Point", "geometry": [[40, 40]], "properties": {"kind": "peak", "name": "Pico Norte", "label_zoom": 13}, "property_types": {"kind": "string_value", "name": "string_value", "label_zoom": "int_value"}},
+      {"id": 526, "type": "Point", "geometry": [[1200, 1200]], "properties": {"kind": "cairns"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z15 no detail: planet cut three zooms down",
+   "request": {
+    "z": 15,
+    "x": 16391,
+    "y": 16388,
+    "v": null,
+    "path": "/tiles/merged/15/16391/16388.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "7e8d21dd1dd3ba4f615b77053614f37591192a21b76fbec9dcfa577ccac87efa",
+   "layers": [
+    {
+     "name": "earth",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "212d7bf5453d08bb46af34dfe907eae7b2c22c1af2363b3da3fb92205efbb377",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[-256, -256], [4352, -256], [4352, 4352], [-256, 4352]]], "properties": {"kind": "earth"}, "property_types": {"kind": "string_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    },
+    {
+     "name": "rt_routes",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "b2d13c6f1bc68977a54e250788fe028fbba982ceef9f55c0c17c6106ae7923b8",
+     "features": [
+      {"id": 331, "type": "LineString", "geometry": [[[-256, 419], [4352, 1033]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "double_value", "rank": "int_value", "segments": "int_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z16 past MAX_ZOOM: 204",
+   "request": {
+    "z": 16,
+    "x": 32768,
+    "y": 32768,
+    "v": null,
+    "path": "/tiles/merged/16/32768/32768.mvt"
+   },
+   "status": 204,
+   "headers": {
+    "cache-control": "no-cache",
+    "vary": "Origin"
+   }
+  },
+  {
+   "name": "negative zoom: 204",
+   "request": {
+    "z": -1,
+    "x": 0,
+    "y": 0,
+    "v": null,
+    "path": "/tiles/merged/-1/0/0.mvt"
+   },
+   "status": 204,
+   "headers": {
+    "cache-control": "no-cache",
+    "vary": "Origin"
+   }
+  }
+ ]
+}

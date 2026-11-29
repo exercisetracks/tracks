@@ -5,6 +5,16 @@
 Returns the mtime (Unix timestamp) of each PMTiles archive so the frontend
 can append ?v={mtime} to tile URLs.  When the underlying file changes
 (after a region merge), the mtime changes → new URL → cache miss.
+
+For the web map's merged tiles it also returns `cells`: the per-z8-cell
+versions manifest map_store writes (docs/merged-tiles-versions.md), so an
+install invalidates only the cells it touched. The per-archive fields and the
+single `merged` version stay, for the phone and for clients from before the
+manifest, and as the fallback when `cells` is null.
+
+The merged tiles are not served here: /api/tiles/merged/* is the Go tile
+server's (go-pmtiles/merged, the tiles-merged service; Caddy routes it), which
+reads the same manifest and reproduces `merged` as its fallback version.
 """
 
 from pathlib import Path
@@ -25,32 +35,6 @@ TILESETS = ["master_dem", "master_contours", "master_overlay", "master_routes", 
             "master_pois"]
 
 
-@router.get("/merged/{z}/{x}/{y}.mvt")
-def merged_tile(z: int, x: int, y: int, v: str | None = None):
-    """One tile with every vector archive's layers in it: the web map's single
-    vector source (app.services.merged_tiles explains why). Versioned URLs are
-    the same bytes forever, so they are cached forever; an unversioned one is
-    revalidated.
-
-    No sign-in, like every other /api/tiles path (Caddy serves those straight
-    from go-pmtiles): the archives are OpenStreetMap and public-domain data the
-    map shows anyone who can open the page. A tile not yet joined costs some
-    tens of milliseconds of decoding, which is why joined tiles are cached and
-    the zoom is bounded (merged_tiles.MAX_ZOOM)."""
-    from fastapi.responses import Response
-    from app.services import merged_tiles
-
-    body = merged_tiles.merged_tile(z, x, y)
-    cache = "public, max-age=31536000, immutable" if v else "no-cache"
-    if body is None:
-        return Response(status_code=204, headers={"Cache-Control": cache})
-    return Response(
-        content=body,
-        media_type="application/vnd.mapbox-vector-tile",
-        headers={"Content-Encoding": "gzip", "Cache-Control": cache},
-    )
-
-
 @router.get("/version")
 def tiles_version():
     data_dir = Path(settings.map_data_dir)
@@ -61,7 +45,16 @@ def tiles_version():
             versions[name] = int(p.stat().st_mtime)
         else:
             versions[name] = 0
-    # The web map's merged source (merged_tiles.version): all its archives' mtimes.
-    from app.services import merged_tiles
-    versions["merged"] = merged_tiles.version()
+    # The web map's merged source (map_store.merged_version): all its archives'
+    # mtimes. The tiles themselves come from the Go server (tiles-merged).
+    from app.services import map_store
+    versions["merged"] = map_store.merged_version()
+    # Per-cell versions, read from the file the tile server reads too, so the
+    # two cannot disagree. An install from before the manifest has none until
+    # its first map change; it is written here once rather than waiting.
+    manifest = map_store.read_tile_versions()
+    if manifest is None and not map_store.tile_versions_path().exists() and data_dir.is_dir():
+        map_store.write_tile_versions()
+        manifest = map_store.read_tile_versions()
+    versions["cells"] = manifest
     return versions

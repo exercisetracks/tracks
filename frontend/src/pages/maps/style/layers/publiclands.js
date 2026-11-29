@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { COLORS } from "../palette";
+import { PUBLICLAND_LABEL_SOURCE } from "../sources";
 
 // Public-land / ownership overlay from the OSM landuse_builder (`landuse` layer,
 // in the unified `overlay` source). Default-on: it is the single source for
@@ -151,22 +152,36 @@ export function buildPublicLands() {
 // along-line boundary tags below so the whole public-land system reads as one
 // piece. This is the low/mid-zoom name (boundary tags only kick in at z12); it
 // carries the area before you're close enough for the along-the-edge repeats.
-export function buildPublicLandLabels() {
+//
+// With collision disabled style-wide (withStablePlacement), density is owned by
+// a grid ranking (importance-first, town names as blockers) — the baked
+// min_zoom grade alone can't thin same-grade adjacent areas. Where the ranked
+// names come from depends on the map:
+//   • `ranked` (the web map): the layer reads PUBLICLAND_LABEL_SOURCE, a GeoJSON
+//     source that usePublicLandLabelRank fills with one point per granted name,
+//     each carrying the center point's own properties plus `gz`, the integer
+//     zoom it was granted at. The filter is static: a filter may read `zoom`,
+//     and the worker evaluates it at the tile's integer zoom, which is the
+//     hook's rule (granted at gz → shown from floor(zoom) >= gz). The hook
+//     never sets a filter, because on the merged `tiles` source that reloads
+//     the whole map and empties its tile cache (see sources.js).
+//   • otherwise (the served style, on the phone): the layer reads the overlay's
+//     center points and starts filtered to NOTHING; PublicLandLabelRank.kt
+//     swaps in a granted-name filter per integer zoom.
+// Both draw the same points with the same layout and paint.
+export function buildPublicLandLabels({ ranked = false } = {}) {
   return [
     {
       id: "publiclands_labels",
-      ...SRC,
+      ...(ranked ? { source: PUBLICLAND_LABEL_SOURCE } : SRC),
       type: "symbol",
       // Matches publiclands_fill's z6 floor so a big area's name can appear
       // as soon as its wash does; symbol-sort-key (min_zoom) keeps only the
       // few huge z6-graded areas contending for space at that zoom.
       minzoom: 6,
-      // Starts filtered to NOTHING: with collision disabled style-wide
-      // (withStablePlacement), density is owned by usePublicLandLabelRank,
-      // which grid-ranks the loaded areas (importance-first, town names as
-      // blockers) and swaps in a granted-name filter per integer zoom — the
-      // baked min_zoom grade alone can't thin same-grade adjacent areas.
-      filter: ["all", IS_CENTER_LABEL, false],
+      filter: ranked
+        ? [">=", ["zoom"], ["get", "gz"]]
+        : ["all", IS_CENTER_LABEL, false],
       layout: {
         "symbol-placement": "point",
         "text-field": ["coalesce", ["get", "name"], ["get", "land_type"]],

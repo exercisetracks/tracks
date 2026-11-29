@@ -1,2 +1,4 @@
 node_modules
 dist
+# The map harness (perf/README.md) is a development tool; no image needs it.
+perf

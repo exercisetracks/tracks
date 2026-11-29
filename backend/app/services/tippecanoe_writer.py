@@ -13,6 +13,8 @@ archives. This module instead:
   2. Runs ONE ``tippecanoe`` over all the layer files (``build_overlay``) to
      produce a single multi-layer ``overlay.pmtiles`` — far faster (C++, all
      cores) and one source instead of five (no per-source zoom-boundary pop).
+     With coarse coordinates below z13 (off; see "Coordinate precision") it
+     takes two runs instead, concatenated into one archive.
   3. Stitches every region's ``overlay.pmtiles`` into ``master_overlay.pmtiles``
      with ``tile-join`` (``merge_overlays``).
 
@@ -43,12 +45,114 @@ logger = logging.getLogger(__name__)
 OVERLAY_MIN_ZOOM = 6
 OVERLAY_MAX_ZOOM = 15
 
+# ── Coordinate precision ─────────────────────────────────────────────────────
+#
+# The overlay can be built with fewer bits per coordinate below z13 (audit
+# §4.2 item 5: its trails are 65% of a z10 tile). An MVT tile of detail d has
+# 2^d units across; MapLibre draws a vector tile 512 CSS px wide at its own
+# zoom and up to 1024 px just before the next zoom's tile replaces it, so one
+# unit is 512/2^d to 1024/2^d px and rounding moves a vertex by at most half:
+#
+#   detail 12 (4096, tippecanoe's default): 0.06-0.13 px
+#   detail 10 (1024):                        0.25-0.50 px   <- COARSE_DETAIL
+#   detail  9 (512):                         0.50-1.00 px   (a visible wobble)
+#
+# Detail 10 is the coarsest that stays within half a pixel at any size the tile
+# is shown. z13-15, where a trail is followed closely, would keep the full 4096.
+#
+# It is OFF (OVERLAY_COARSE_DETAIL is None) because it is not lossless in one
+# respect, and the overlay's slimming was to be lossless only. A way shorter
+# than one unit (~26 m at z10) collapses to a point and tippecanoe drops it;
+# there is no option to keep it. Measured on one area's build (2026-11-29):
+# z9-12 tiles 12-17% smaller (z8 8%, z13-15 unchanged, the archive 2.4%), but
+# 4.4% of the z10 trail features gone, 1.3% at z11, 0.8% at z12, and more of
+# the few at z6-9. They are short stubs, median 0.4 px at 512 px. Whether that is invisible enough is the maintainer's
+# call; setting OVERLAY_COARSE_DETAIL = COARSE_DETAIL turns it on.
+#
+# tippecanoe has one detail for its top zoom (--full-detail) and one for all
+# the zooms below (--low-detail), so a single run cannot coarsen z6-12 and
+# keep z13-14: the overlay is built in two runs and their tiles concatenated
+# (`overlay_passes`, `_concat_zoom_ranges`). Simplification is in tile units,
+# so the coarse run divides it by the same factor as the units grew, and the
+# lines are simplified exactly as far as before (simplifying 10 units at
+# detail 10 instead made z10 tiles 27% smaller, by dropping shape); --base-zoom
+# keeps the point thinning that of a z15 build.
+#
+# A tile two areas share is tile-joined (merge_overlays), and tile-join scales
+# a coarse part's layer up to the finer one's extent, so parts built before and
+# after a change of detail still join correctly (checked 2026-11-29).
+COARSE_MAX_ZOOM = 12
+COARSE_DETAIL = 10
+FULL_DETAIL = 12
+SIMPLIFICATION = 10
+OVERLAY_COARSE_DETAIL: int | None = None
+
+# ── Attributes ───────────────────────────────────────────────────────────────
+#
+# What each overlay layer keeps of the properties its builder emits. Everything
+# else is dropped as the NDJSON is written: an attribute is paid for in every
+# tile at every zoom it appears in, read by nothing. The lists are what the
+# styles (`app/static/map_style.json`, the backdrops, the web map's own) and the
+# code that reads tapped or ranked features use, as listed by
+# `python3 backend/app/scripts/overlay_attributes.py`; the test beside this
+# module fails when a style starts reading one that is not here.
+#
+# An allow-list rather than a list of drops, so a property a builder adds later
+# is not shipped by default; tests/test_services/test_overlay_attributes.py
+# fails until it is put in one list or the other.
+OVERLAY_ATTRIBUTES: dict[str, frozenset[str]] = {
+    "trails": frozenset({
+        "kind", "use", "name", "paved", "sac_scale", "trail_visibility", "bridge",
+        "oneway", "min_zoom", "piste_type", "piste_difficulty",
+        # Long-distance route members (trail_builder._route_features).
+        "route",
+        # Copied into the tapped-trail chip by the web's usePointInfo, which
+        # never shows it. Kept: a reader exists, and it is on route members only.
+        "network",
+        # Read by no overlay layer — the long-trail colours come from the routes
+        # archive. Kept because the inventory cannot tell the phone's
+        # `Expression.get("color")` (on its own GeoJSON layers) from a read of
+        # this one; on route members only.
+        "color",
+    }),
+    "water": frozenset({"kind", "name", "intermittent", "min_zoom"}),
+    "areas": frozenset({"kind", "name", "min_zoom"}),
+    "infra": frozenset({"kind", "name", "min_zoom"}),
+    "landuse": frozenset({
+        "cat", "land_type", "ownership", "name", "min_zoom",
+        # The baked public-land label points (landuse_builder.dissolve_groups).
+        "label", "edge_label", "side", "bearing",
+    }),
+}
+
+#: The properties the builders emit that are dropped, and why — kept beside the
+#: allow-list so a later reader can see each was a decision, not an oversight.
+OVERLAY_DROPPED: dict[str, dict[str, str]] = {
+    "trails": {
+        "surface": "only `paved`, derived from it, is drawn",
+        "tracktype": "only `kind` (track or service), graded from it, is drawn",
+        "piste_grooming": "no piste layer styles grooming",
+        "abbr": "the long-trail badges read the routes archive's own `abbr`",
+    },
+    "infra": {"bridge": "no infrastructure layer styles bridges"},
+    "landuse": {"boundary_host": "the label side is already baked into `side`"},
+}
+
+
+def overlay_properties(layer: str, props: dict) -> dict:
+    """`props` with only the attributes the overlay `layer` keeps."""
+    keep = OVERLAY_ATTRIBUTES.get(layer)
+    if keep is None:
+        return props
+    return {k: v for k, v in props.items() if k in keep}
+
 # tippecanoe progress is printed to stderr as a "NN.N%" bar (carriage-returns,
 # not newlines) — scrape the latest percentage to drive the download progress UI.
 _PCT_RE = re.compile(r"(\d+(?:\.\d+)?)%")
 
 
-def features_to_ndjson(feats, path: str | Path, max_zoom: int = OVERLAY_MAX_ZOOM) -> int:
+def features_to_ndjson(feats, path: str | Path, max_zoom: int = OVERLAY_MAX_ZOOM,
+                       layer: str | None = None) -> int:
     """Append ``[(geom, props, min_zoom), …]`` to a newline-delimited GeoJSON file.
 
     One GeoJSON Feature per line (the form tippecanoe reads fastest, in parallel
@@ -57,7 +161,9 @@ def features_to_ndjson(feats, path: str | Path, max_zoom: int = OVERLAY_MAX_ZOOM
     first appears at that zoom; it stays in ``properties`` too (builders already
     include it) so existing zoom-based style filters keep working. Appends so a
     chunked (continent-scale) build can stream each cell's features into the same
-    per-layer file. Returns the number of features written.
+    per-layer file. Returns the number of features written. An overlay
+    ``layer`` name trims each feature to the attributes that layer keeps
+    (``OVERLAY_ATTRIBUTES``).
     """
     path = Path(path)
     n = 0
@@ -68,7 +174,7 @@ def features_to_ndjson(feats, path: str | Path, max_zoom: int = OVERLAY_MAX_ZOOM
             feat = {
                 "type": "Feature",
                 "tippecanoe": {"minzoom": max(0, min(int(mz), max_zoom))},
-                "properties": props,
+                "properties": overlay_properties(layer, props) if layer else props,
                 "geometry": mapping(geom),
             }
             fh.write(json.dumps(feat, separators=(",", ":")))
@@ -81,7 +187,8 @@ def build_overlay(layer_files: dict[str, str | Path], output_path: str | Path,
                   min_zoom: int = OVERLAY_MIN_ZOOM, max_zoom: int = OVERLAY_MAX_ZOOM,
                   progress_cb=None, cancel=None,
                   clip_bbox: "Sequence[float] | None" = None,
-                  extra_args: "Sequence[str]" = ()) -> int:
+                  extra_args: "Sequence[str]" = (),
+                  coarse_detail: int | None = None) -> int:
     """Run tippecanoe over per-layer NDJSON files → one multi-layer pmtiles.
 
     ``layer_files`` maps layer name → its NDJSON path; empty/missing files are
@@ -89,6 +196,10 @@ def build_overlay(layer_files: dict[str, str | Path], output_path: str | Path,
     so fidelity matches the old tiler — per-feature ``minzoom`` controls density.
     Returns the number of layers built (0 if nothing to do). ``progress_cb(pct)``
     receives tippecanoe's 0-100 progress.
+
+    ``coarse_detail`` builds the zooms up to ``COARSE_MAX_ZOOM`` at that detail
+    and the rest at full detail, in two runs (``overlay_passes``); the overlay
+    passes ``OVERLAY_COARSE_DETAIL``. None is one run at full detail.
 
     ``clip_bbox`` (w, s, e, n) cuts every feature to the region's own box, and is
     what makes two regions' archives *partition* space rather than overlap.
@@ -112,26 +223,115 @@ def build_overlay(layer_files: dict[str, str | Path], output_path: str | Path,
     # format from the extension, so writing to "*.tmp" silently emits MBTiles.
     tmp = output_path.with_suffix(".building" + output_path.suffix)
     tmp.unlink(missing_ok=True)
-    cmd = [
-        "tippecanoe", "-o", str(tmp), "--force",
-        "-Z", str(min_zoom), "-z", str(max_zoom), "-P",
-        "--simplification=10",
-        "--no-tile-size-limit", "--no-feature-limit", "--no-tile-stats",
-    ]
+    passes = overlay_passes(min_zoom, max_zoom, coarse_detail)
+    common = ["--no-tile-size-limit", "--no-feature-limit", "--no-tile-stats"]
     if clip_bbox is not None:
         w, s, e, n = clip_bbox
-        cmd.append(f"--clip-bounding-box={w},{s},{e},{n}")
-    cmd += list(extra_args)
+        common.append(f"--clip-bounding-box={w},{s},{e},{n}")
+    common += list(extra_args)
     for name, p in layers.items():
-        cmd += ["-L", f"{name}:{p}"]
+        common += ["-L", f"{name}:{p}"]
+    # Each pass writes its own archive; one pass writes the output directly.
+    # The temp paths keep the .pmtiles suffix (see above).
+    outs = [tmp] if len(passes) == 1 else [
+        output_path.with_suffix(f".z{lo}-{hi}.building{output_path.suffix}")
+        for lo, hi, _ in passes]
     try:
-        _run(cmd, "tippecanoe overlay", progress_cb=progress_cb, cancel=cancel)
+        # Progress shared by tile count, which quadruples with every zoom: the
+        # coarse pass over z6-12 is a small fraction of the work.
+        weight = [sum(4 ** z for z in range(lo, hi + 1)) for lo, hi, _ in passes]
+        for i, ((lo, hi, flags), out) in enumerate(zip(passes, outs)):
+            out.unlink(missing_ok=True)
+            cmd = ["tippecanoe", "-o", str(out), "--force",
+                   "-Z", str(lo), "-z", str(hi), "-P", *flags, *common]
+            done, share = sum(weight[:i]) / sum(weight), weight[i] / sum(weight)
+            cb = progress_cb if progress_cb is None or len(passes) == 1 else (
+                lambda pct, done=done, share=share: progress_cb(100.0 * done + pct * share))
+            _run(cmd, "tippecanoe overlay", progress_cb=cb, cancel=cancel)
+        if len(passes) > 1:
+            _concat_zoom_ranges(outs, tmp)
         os.replace(str(tmp), str(output_path))
     finally:
         tmp.unlink(missing_ok=True)
+        for out in outs:
+            out.unlink(missing_ok=True)
     logger.info("Built overlay %s (%d layers: %s)", output_path.name,
                 len(layers), ", ".join(layers))
     return len(layers)
+
+
+def overlay_passes(min_zoom: int, max_zoom: int,
+                   coarse_detail: int | None) -> list[tuple[int, int, list[str]]]:
+    """The tippecanoe runs that build ``min_zoom``-``max_zoom``: [(lo, hi, flags)].
+
+    With ``coarse_detail``, zooms up to ``COARSE_MAX_ZOOM`` are one run at that
+    detail and the zooms above another at full detail (see the precision note at
+    the top of this module). The coarse run's simplification is scaled by the
+    change in unit size, so a line keeps the same tolerance on the ground, and
+    its ``--base-zoom`` is the whole build's top zoom, which a single run would
+    have used.
+    """
+    full = [f"--simplification={SIMPLIFICATION:g}"]
+    if coarse_detail is None or coarse_detail >= FULL_DETAIL or min_zoom > COARSE_MAX_ZOOM:
+        return [(min_zoom, max_zoom, full)]
+    coarse = [
+        f"--full-detail={coarse_detail}", f"--low-detail={coarse_detail}",
+        f"--simplification={SIMPLIFICATION * 2.0 ** (coarse_detail - FULL_DETAIL):g}",
+        f"--base-zoom={max_zoom}",
+    ]
+    top = min(max_zoom, COARSE_MAX_ZOOM)
+    passes = [(min_zoom, top, coarse)]
+    if max_zoom > top:
+        passes.append((top + 1, max_zoom, full))
+    return passes
+
+
+def _concat_zoom_ranges(parts: list[Path], output: Path) -> None:
+    """One archive from archives that cover disjoint zoom ranges, lowest first.
+
+    PMTiles numbers tiles zoom by zoom, so every tile of a lower range has a
+    smaller id than any of a higher one: the parts' tiles are copied byte for
+    byte, in order, with no merge. The header is the top part's with the zoom
+    range and bounds widened, and the metadata's per-layer zoom range and
+    fields are the union, so the archive describes itself as one build would.
+    """
+    from pmtiles.reader import MmapSource, Reader
+    from pmtiles.writer import write as pmtiles_write
+
+    from app.services import tile_archives
+
+    opened = []
+    try:
+        for p in parts:
+            fh = open(p, "rb")
+            opened.append((fh, MmapSource(fh), Reader(MmapSource(fh))))
+        header = dict(opened[-1][2].header())
+        metadata = dict(opened[-1][2].metadata())
+        layers: dict[str, dict] = {}
+        for _, _, reader in opened:
+            h = reader.header()
+            for key, pick in (("min_zoom", min), ("min_lon_e7", min), ("min_lat_e7", min),
+                              ("max_zoom", max), ("max_lon_e7", max), ("max_lat_e7", max)):
+                header[key] = pick(header[key], h[key])
+            for vl in reader.metadata().get("vector_layers", []):
+                have = layers.setdefault(vl["id"], dict(vl, fields=dict(vl.get("fields", {}))))
+                have["minzoom"] = min(have.get("minzoom", vl.get("minzoom", 0)), vl.get("minzoom", 0))
+                have["maxzoom"] = max(have.get("maxzoom", 0), vl.get("maxzoom", 0))
+                have["fields"].update(vl.get("fields", {}))
+        metadata["vector_layers"] = list(layers.values())
+        metadata["minzoom"], metadata["maxzoom"] = str(header["min_zoom"]), str(header["max_zoom"])
+        last = -1
+        with pmtiles_write(str(output)) as writer:
+            for _, get, reader in opened:
+                for tid, off, length in tile_archives.iter_entries(get, reader.header()):
+                    if tid <= last:
+                        raise ValueError("overlay passes overlap or are out of order")
+                    last = tid
+                    writer.write_tile(tid, get(off, length))
+            writer.finalize(header, metadata)
+    finally:
+        for fh, _, _ in opened:
+            fh.close()
 
 
 def merge_overlays(sources: list[str], output_path: str | Path, progress_cb=None,

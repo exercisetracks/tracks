@@ -1,16 +1,19 @@
 # Single entry point for the whole Tracks stack.
 #
-# Routing: /api/tiles/* -> go-pmtiles (map tiles); /api/* -> backend; /* -> frontend SPA.
+# Routing: /api/tiles/merged/* -> tiles-merged (the web map's joined tile);
+# /api/tiles/version -> backend; the rest of /api/tiles/* -> go-pmtiles (map
+# tiles); /api/* -> backend; /* -> frontend SPA.
 #
 # Basemap is ONE logical source split by zoom across two physical files so the
 # giant z0-12 overview is never rewritten on a region download:
 #   z13-15 (@bm_detail) -> master_basemap_detail.pmtiles  (small region detail)
 #   z0-12  (@bm_over)   -> planet_basemap.pmtiles          (static, never rewritten)
 # The split is server-side, so MapLibre sees one continuous source (no z12/z13 seam).
-# Matchers are mutually exclusive (the @other_tiles wildcard excludes basemap) so
-# routing doesn't depend on Caddy's directive-specificity ordering. NOTE: blocks
-# must be multi-line and rewrites use `uri replace` (a `{placeholder}` directly
-# after text is mis-parsed as a block opener by the Caddyfile lexer).
+# Matchers are mutually exclusive (the @other_tiles wildcard excludes basemap,
+# merged and version) so routing doesn't depend on Caddy's directive-specificity
+# ordering. NOTE: blocks must be multi-line and rewrites use `uri replace` (a
+# `{placeholder}` directly after text is mis-parsed as a block opener by the
+# Caddyfile lexer).
 
 # No admin API. Caddy otherwise listens on localhost:2019 for live
 # reconfiguration, and in the all-in-one image every service shares that
@@ -23,7 +26,7 @@
 
 # Upstreams are the compose service names by default. The all-in-one image
 # (deploy/Dockerfile) runs every service in one container and points these at
-# 127.0.0.1 through TRACKS_BACKEND / TRACKS_TILES instead.
+# 127.0.0.1 through TRACKS_BACKEND / TRACKS_TILES / TRACKS_MERGED instead.
 
 # Content-Security-Policy, one per way of serving the app.
 #
@@ -70,8 +73,9 @@
 :80 {
 	# Compress everything compressible (JS/CSS/HTML/JSON/SVG). Tiles already
 	# arrive gzip-encoded from go-pmtiles (tippecanoe pre-compresses inside the
-	# archive), so encode sees an existing Content-Encoding there and skips
-	# re-compressing them — this only picks up the app bundle/HTML/API JSON.
+	# archive) and from tiles-merged (which gzips what it joins), so encode
+	# sees an existing Content-Encoding there and skips re-compressing them —
+	# this only picks up the app bundle/HTML/API JSON.
 	encode zstd gzip
 
 	# ── Security headers ────────────────────────────────────────────────────
@@ -136,30 +140,25 @@
 	}
 	header @staticAssets Cache-Control "public, max-age=31536000, immutable"
 
-	# The web map's merged vector tile (backend app.services.merged_tiles):
-	# joined in the backend from the archives, and cached by the URL's version
-	# there, so it goes to the backend rather than go-pmtiles.
+	# The web map's merged vector tile: every vector archive's layers in one
+	# tile, joined per request by the Go server in go-pmtiles/merged (its own
+	# service, tiles-merged), which replaced the backend's Python join. It
+	# serves the path the backend did, so /api/ becomes / here as for the API.
+	#
+	# No Cache-Control here, deliberately: the server sets its own (immutable
+	# for a current ?v=, no-cache without one), with an ETag, and answers a
+	# stale ?v= with 409 and no-store. A header set here would overwrite those,
+	# and an immutable 409 would keep a blank tile in the browser for a year.
 	handle /api/tiles/merged/* {
 		uri replace /api/ /
-		reverse_proxy {$TRACKS_BACKEND:backend:8000}
+		reverse_proxy {$TRACKS_MERGED:tiles-merged:8081}
 	}
 
+	# The tile versions the web map puts on its URLs, merged included, are the
+	# backend's to say: it is what rewrites the archives.
 	handle /api/tiles/version {
 		uri replace /api/ /
 		reverse_proxy {$TRACKS_BACKEND:backend:8000}
-	}
-
-	handle_path /api/tiles/master_dem/*.webp {
-		# master_dem URLs carry ?v=mtime (see sources.js/ensureDemSource) — any
-		# region merge that changes this tile bumps the URL, so caching the old
-		# URL forever is safe and never goes stale.
-		header Cache-Control "public, max-age=31536000, immutable"
-		reverse_proxy {$TRACKS_TILES:go-pmtiles:8080} {
-			@d204 status 204
-			handle_response @d204 {
-				respond "" 404
-			}
-		}
 	}
 
 	@bm_detail path_regexp ^/api/tiles/basemap/1[3-5]/
@@ -197,7 +196,7 @@
 
 	@other_tiles {
 		path /api/tiles/*
-		not path /api/tiles/basemap/*
+		not path /api/tiles/basemap/* /api/tiles/merged/* /api/tiles/version
 	}
 	handle @other_tiles {
 		# Everything here (master_overlay/master_contours/master_routes) is
@@ -217,6 +216,12 @@
 		# style has none (see map_style._serve: a moving version orphaned every
 		# tile it had saved offline), so its tiles are revalidated every time —
 		# cheap, go-pmtiles answers 304 by ETag — and a rebuilt region shows.
+		#
+		# master_dem lands here too. Outside any downloaded area its tiles are
+		# 204s, and they are cached like any other tile: MapLibre takes a 204
+		# as a tile loaded with no data. Do not rewrite them to 404 (an older
+		# block here meant to, but its mid-path wildcard never matched): an
+		# errored tile is never cached, so every view would fetch it again.
 		@versioned_tile query v=*
 		header @versioned_tile Cache-Control "public, max-age=31536000, immutable" {
 			match status 2xx

@@ -61,6 +61,14 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Hawk Fugagli"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
+# Golden merged tiles (spec/merged-tiles/README.md): binary PMTiles and JSON,
+# neither of which can carry a header. Synthetic, written by make_fixtures.py.
+[[annotations]]
+path = ["spec/merged-tiles/archives/*.pmtiles", "spec/merged-tiles/goldens.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Hawk Fugagli"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
 [[annotations]]
 # The Connect IQ launcher icon is a binary that cannot carry a header. It is
 # generated, not vendored -- see the script in the commit that added it.
@@ -89,6 +97,15 @@ SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
 path = "mobile/app/src/test/resources/pmtiles/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Hawk Fugagli"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+# go.sum is written by the go tool and cannot hold a comment (go.mod carries
+# its own header). It lists checksums of the merged tile server's
+# dependencies, not their code.
+path = "go-pmtiles/merged/go.sum"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Hawk Fugagli"
 SPDX-License-Identifier = "AGPL-3.0-or-later"

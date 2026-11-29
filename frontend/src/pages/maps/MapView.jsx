@@ -13,6 +13,7 @@ import { usePoiSearch } from "./hooks/usePoiSearch";
 import { usePublicLandLabelRank } from "./hooks/usePublicLandLabelRank";
 import { useGridOverlay } from "./hooks/useGridOverlay";
 import { use3D } from "./hooks/use3D";
+import { useTilePrefetch } from "./hooks/useTilePrefetch";
 import { usePointInfo } from "./hooks/usePointInfo";
 import { useRouteHover } from "./hooks/useRouteHover";
 import { useActivityTracks } from "./hooks/useActivityTracks";
@@ -137,6 +138,9 @@ export default function MapView() {
   // 3D camera/terrain state, lifted here so the toolbar, the grid overlay, and the
   // layer panel all share one is3D truth (the grid is force-hidden in 3D).
   const { is3D, toggle: toggle3D, orbitTo } = use3D(map, ready);
+  // On each settle, warm the HTTP cache with the next zoom and the ring around
+  // the view, so the next move draws from it (Phase 4A of the map plan).
+  useTilePrefetch(map, ready);
   useGridOverlay(map, ready, toggles.grid && !is3D, gridCanvasRef);
   // Click-anywhere info panel — suppressed while building a route or drawing a region.
   // Clicking a long-trail segment also auto-opens its elevation/section detail panel.

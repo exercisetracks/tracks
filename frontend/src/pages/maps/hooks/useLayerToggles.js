@@ -203,9 +203,11 @@ export const LAYER_GROUPS = [
 // it OFF they wait for the real trail network at z9, so a shield never floats
 // over terrain with no rendered trail under it.
 const BADGE_LAYER = "osm_trails_route_icons";
+const badgeZoom = (longTrailsOn) => ({ minzoom: longTrailsOn ? 4 : 9, maxzoom: 24 });
 function setBadgeZoom(m, longTrailsOn) {
+  const { minzoom, maxzoom } = badgeZoom(longTrailsOn);
   try {
-    m.setLayerZoomRange(BADGE_LAYER, longTrailsOn ? 4 : 9, 24);
+    m.setLayerZoomRange(BADGE_LAYER, minzoom, maxzoom);
   } catch { /* layer not added yet */ }
 }
 
@@ -241,6 +243,34 @@ export function initialToggles() {
   return state;
 }
 
+/**
+ * A style with the layer choices already in it: every toggled layer's
+ * visibility written out (both ways, so a later "visible" matches it), and
+ * the long-trail badges' zoom range as setBadgeZoom would set it.
+ *
+ * For the map's first style (useMapInit). Applied after load instead, as
+ * applyInitial alone once did, each choice was a setLayoutProperty or
+ * setLayerZoomRange, and MapLibre 6 answers either by reloading the layer's
+ * source. Nearly every toggled layer reads the merged `tiles` source, so the
+ * first screen was parsed twice, on every page load, even with no choice
+ * changed from the defaults: a style layer with no `visibility` is not equal
+ * to "visible" in MapLibre's check, nor a missing maxzoom to 24
+ * (docs/map-performance-audit.md, F2).
+ */
+export function withLayerToggles(style, toggles = initialToggles()) {
+  const visibility = new Map();
+  for (const g of LAYER_GROUPS) {
+    for (const id of g.layers) visibility.set(id, toggles[g.id] ? "visible" : "none");
+  }
+  const layers = style.layers.map((l) => {
+    let out = l;
+    if (visibility.has(l.id)) out = { ...out, layout: { ...out.layout, visibility: visibility.get(l.id) } };
+    if (l.id === BADGE_LAYER) out = { ...out, ...badgeZoom(toggles.long_trails) };
+    return out;
+  });
+  return { ...style, layers };
+}
+
 export function useLayerToggles(map) {
   const [toggles, setToggles] = useState(initialToggles);
 
@@ -262,6 +292,11 @@ export function useLayerToggles(map) {
     [map]
   );
 
+  // The choices on a map that has just loaded. The first style already
+  // carries them (withLayerToggles), so on a normal start this writes nothing:
+  // it only corrects a layer that differs, such as one added after the style
+  // was built, and every write it skips is a source reload saved. A layer the
+  // map does not have is skipped too; it has nothing to show or hide yet.
   const applyInitial = useCallback(
     (m) => {
       if (!m) return;
@@ -270,10 +305,17 @@ export function useLayerToggles(map) {
         const value = start[g.id] ? "visible" : "none";
         g.layers.forEach((layerId) => {
           try {
+            if (!m.getLayer(layerId)) return;
+            // No `visibility` at all draws the layer, so it already matches "visible".
+            if ((m.getLayoutProperty(layerId, "visibility") ?? "visible") === value) return;
             m.setLayoutProperty(layerId, "visibility", value);
           } catch {}
         });
-        if (g.id === "long_trails") setBadgeZoom(m, start[g.id]);
+        if (g.id === "long_trails") {
+          const want = badgeZoom(start[g.id]);
+          const badge = m.getLayer(BADGE_LAYER);
+          if (badge && (badge.minzoom !== want.minzoom || badge.maxzoom !== want.maxzoom)) setBadgeZoom(m, start[g.id]);
+        }
       });
     },
     []

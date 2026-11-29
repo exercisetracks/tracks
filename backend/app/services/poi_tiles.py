@@ -15,8 +15,8 @@ That had three costs:
   POIs at all, online or off.
 
 As tiles they are fetched and cached like the rest of the map (and joined into
-the web map's one tile, merged_tiles), carried into the phone's offline packs,
-and uncapped.
+the web map's one tile by the Go tile server, go-pmtiles/merged), carried into
+the phone's offline packs, and uncapped.
 
 ## Ranking, baked in
 
@@ -33,13 +33,28 @@ the highest summit around takes the cell, which is the hiker's idea of which
 peak matters. GNIS records no elevations, so a peak's height for ranking is
 read from the terrain (elevation_sampler); it is never shown, because the
 overview terrain is far too coarse to print as a summit's height.
+
+## A digest per cell
+
+The archive is rebuilt whole whenever the index changes anywhere, which is
+every area install. Its file identity therefore moves on every install, and a
+tile version built from it would send every browser back for every tile in
+the country. So each build also writes, beside the archive, a digest per z8
+cell of the features that land in that cell's tiles (`master_pois.cells.json`,
+read by map_packs.cell_version and through it map_store.tile_versions). A
+rebuild that leaves a cell's places as they were leaves its digest as it was,
+and its tiles stay cached; only the cells whose places changed move. The
+digest is a hash of what was written, not a time: rebuilding the same data
+invalidates nothing.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
+import os
 import tempfile
 import threading
 import time
@@ -80,6 +95,115 @@ def path() -> Path:
     return map_store.data_dir() / f"{NAME}.pmtiles"
 
 
+# ── Per-cell digests ────────────────────────────────────────────────────────
+
+#: The zoom whose tiles the digests are per: map_packs.CELL_ZOOM, the grain of
+#: the phone's packs and of the web map's tile versions. Not imported, because
+#: map_packs imports this module.
+DIGEST_ZOOM = 8
+#: tippecanoe's default buffer (-b 5), in 1/256ths of a tile: a point this
+#: close to a tile's edge is in the neighbouring tile too. At z8 it is widest
+#: in degrees, and every deeper tile lies inside its z8 cell, so a point counts
+#: toward every cell within this much of it at z8.
+_BUFFER_FRACTION = 5 / 256
+#: Bump when a change to how tiles are made (tippecanoe's flags, the zoom
+#: range) would make different tiles from the same lines: the digests hash the
+#: lines, so without this the cells' versions would not move.
+TILES_VERSION = 1
+
+
+def digests_path(archive: Path | None = None) -> Path:
+    archive = archive or path()
+    return archive.with_name(archive.stem + ".cells.json")
+
+
+def _cells_of(lng: float, lat: float) -> list[tuple[int, int]]:
+    """The z8 cells whose tiles hold a point: its own, and the neighbours
+    whose buffer reaches it."""
+    n = 2 ** DIGEST_ZOOM
+    s = min(max(math.sin(math.radians(lat)), -0.9999999), 0.9999999)
+    fx = (lng + 180.0) / 360.0 * n
+    fy = (0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * n
+    b = _BUFFER_FRACTION
+    xs = range(max(int(math.floor(fx - b)), 0), min(int(math.floor(fx + b)), n - 1) + 1)
+    ys = range(max(int(math.floor(fy - b)), 0), min(int(math.floor(fy + b)), n - 1) + 1)
+    return [(x, y) for x in xs for y in ys]
+
+
+class _Digests:
+    """Running per-cell hashes of the lines written to the build's input."""
+
+    def __init__(self):
+        self._h: dict[str, object] = {}
+
+    def add(self, lng: float, lat: float, line: str) -> None:
+        for x, y in _cells_of(lng, lat):
+            key = f"{x}/{y}"
+            h = self._h.get(key)
+            if h is None:
+                h = self._h[key] = hashlib.sha256(
+                    f"pois|{TILES_VERSION}|{MIN_ZOOM}|{MAX_ZOOM}|".encode())
+            h.update(line.encode("utf-8"))
+
+    def result(self) -> dict[str, str]:
+        return {k: h.hexdigest()[:16] for k, h in sorted(self._h.items())}
+
+
+def _archive_identity(archive: Path) -> str:
+    st = archive.stat()
+    return f"{st.st_size}:{st.st_mtime_ns}"
+
+
+def write_digests(archive: Path, cells: dict[str, str]) -> None:
+    """The sidecar for `archive`, written to a temp file and renamed into place.
+
+    It names the archive it describes (size and mtime), so a sidecar left
+    beside a different archive -- one built by a version without digests, or
+    a build that died between the two renames -- is ignored rather than
+    believed (`cell_digests`)."""
+    doc = {"schema": 1, "cell_zoom": DIGEST_ZOOM, "archive": _archive_identity(archive),
+           "cells": cells}
+    target = digests_path(archive)
+    fd, tmp = tempfile.mkstemp(prefix=".poi-digests-", suffix=".json", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, separators=(",", ":"), sort_keys=True)
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+_digest_memo: tuple[tuple, dict | None] | None = None
+
+
+def cell_digests() -> dict[str, str] | None:
+    """{"x/y": digest} for the served archive, or None when there is no
+    sidecar that describes it (then callers fall back to the archive's own
+    identity, which moves on every rebuild -- coarse, but never stale).
+
+    A cell with no entry holds no places. Read once per change of either file:
+    a manifest asks for every installed cell's digest in turn."""
+    global _digest_memo
+    archive, side = path(), digests_path()
+    try:
+        a, d = archive.stat(), side.stat()
+    except FileNotFoundError:
+        return None
+    key = (str(archive), a.st_size, a.st_mtime_ns, d.st_size, d.st_mtime_ns)
+    if _digest_memo is not None and _digest_memo[0] == key:
+        return _digest_memo[1]
+    try:
+        doc = json.loads(side.read_text())
+        ok = (doc.get("schema") == 1 and doc.get("cell_zoom") == DIGEST_ZOOM
+              and doc.get("archive") == f"{a.st_size}:{a.st_mtime_ns}")
+        cells = dict(doc["cells"]) if ok else None
+    except (OSError, ValueError, KeyError, TypeError):
+        cells = None
+    _digest_memo = (key, cells)
+    return cells
+
+
 def _cells(lng, lat, z: int, cell_px: int):
     """Grid cells (one int each) of points at zoom z (labelRank.cellKey), vectorised."""
     import numpy as np
@@ -88,6 +212,23 @@ def _cells(lng, lat, z: int, cell_px: int):
     s = np.clip(np.sin(np.radians(lat)), -0.9999999, 0.9999999)
     y = np.floor((0.5 - np.log((1 + s) / (1 - s)) / (4 * np.pi)) * cells).astype(np.int64)
     return (x << 32) | (y & 0xFFFFFFFF)
+
+
+def _importance(f: dict) -> tuple:
+    """Most important first: grade, then (peaks) height, then name and place.
+
+    The rest only breaks ties, so that two places at one spot with one name
+    come out in the same order whatever order the index returned them in:
+    otherwise a rebuild of the same data could rank them differently, and
+    would write them in a different order (see _lines)."""
+    p = f["properties"]
+    ele = f.get("rank_ele")
+    return (p.get("min_zoom") if p.get("min_zoom") is not None else 13,
+            0 if ele is not None else 1, -(ele or 0.0),
+            str(p.get("name") or ""), f["lng"], f["lat"],
+            str(p.get("kind") or ""), str(p.get("kind_detail") or ""),
+            p.get("ele_ft") if p.get("ele_ft") is not None else float("-inf"),
+            str(p.get("source") or ""))
 
 
 def rank(features: list[dict]) -> None:
@@ -107,14 +248,7 @@ def rank(features: list[dict]) -> None:
     """
     import numpy as np
 
-    def key(f):
-        p = f["properties"]
-        ele = f.get("rank_ele")
-        return (p.get("min_zoom") if p.get("min_zoom") is not None else 13,
-                0 if ele is not None else 1, -(ele or 0.0),
-                str(p.get("name") or ""), f["lng"], f["lat"])
-
-    ordered = sorted(features, key=key)
+    ordered = sorted(features, key=_importance)
     if not ordered:
         return
     lng = np.array([f["lng"] for f in ordered], dtype=np.float64)
@@ -218,6 +352,39 @@ def _peak_heights(features: list[dict]) -> None:
             arc["f"].close()
 
 
+def _lines(features: list[dict]):
+    """(ndjson line, lng, lat) for each feature that shows at some zoom.
+
+    In importance order, not the index's: the database returns rows in no
+    fixed order, and the same places written in a different order would make
+    different tiles -- and different digests -- for the same data."""
+    for f in sorted(features, key=_importance):
+        mz = _tile_min_zoom(f["properties"])
+        if mz is None:
+            continue
+        p = f["properties"]
+        # Only what the map and the point panel read: no `source`, and
+        # no detail that only repeats the kind.
+        props = {k: v for k, v in p.items()
+                 if v not in (None, "") and k != "source"
+                 and not (k == "kind_detail" and v == p.get("kind"))}
+        line = json.dumps({
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [round(f["lng"], 6), round(f["lat"], 6)]},
+            "properties": props,
+            "tippecanoe": {"minzoom": mz},
+        }, separators=(",", ":")) + "\n"
+        yield line, f["lng"], f["lat"]
+
+
+def digest_cells(features: list[dict]) -> dict[str, str]:
+    """The per-cell digests a build of these (ranked) features would write."""
+    d = _Digests()
+    for line, lng, lat in _lines(features):
+        d.add(lng, lat, line)
+    return d.result()
+
+
 def build(output: Path | None = None) -> int:
     """Build the archive from the POI index. Returns the features written."""
     from app.services import tippecanoe_writer
@@ -235,35 +402,27 @@ def build(output: Path | None = None) -> int:
     import shutil
     for stale in map_store.data_dir().glob(".poi-build-*"):
         shutil.rmtree(stale, ignore_errors=True)
+    digests = _Digests()
     with tempfile.TemporaryDirectory(prefix=".poi-build-", dir=map_store.data_dir()) as tmp:
         nd = Path(tmp) / f"{LAYER}.ndjson"
         n = 0
         with open(nd, "w", encoding="utf-8") as fh:
-            for f in features:
-                mz = _tile_min_zoom(f["properties"])
-                if mz is None:
-                    continue
-                p = f["properties"]
-                # Only what the map and the point panel read: no `source`, and
-                # no detail that only repeats the kind.
-                props = {k: v for k, v in p.items()
-                         if v not in (None, "") and k != "source"
-                         and not (k == "kind_detail" and v == p.get("kind"))}
-                fh.write(json.dumps({
-                    "type": "Feature",
-                    "geometry": {"type": "Point", "coordinates": [round(f["lng"], 6), round(f["lat"], 6)]},
-                    "properties": props,
-                    "tippecanoe": {"minzoom": mz},
-                }, separators=(",", ":")) + "\n")
+            for line, lng, lat in _lines(features):
+                fh.write(line)
+                digests.add(lng, lat, line)
                 n += 1
         if n == 0:
             output.unlink(missing_ok=True)
+            digests_path(output).unlink(missing_ok=True)
             return 0
         # -r1: keep every point at every zoom it is placed at. tippecanoe thins
         # points below its base zoom by default, which would undo the ranking
         # above at random.
         tippecanoe_writer.build_overlay({LAYER: nd}, output, min_zoom=MIN_ZOOM, max_zoom=MAX_ZOOM,
                                         extra_args=["-r1"])
+    # After the archive is in place, so the sidecar can name it. Until it is
+    # renamed in, the old sidecar names the old archive and is ignored.
+    write_digests(output, digests.result())
     logger.info("Built %s: %d of %d places in %.0fs", output.name, n, len(features),
                 time.monotonic() - started)
     return n

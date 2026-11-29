@@ -294,6 +294,27 @@ def _recover_map_data() -> None:
     # worker takes its lock, from the last phase that finished.
 
 
+def _write_tile_versions_at_start() -> None:
+    """Recompute the web map's tile versions manifest once per start
+    (map_store.write_tile_versions; docs/merged-tiles-versions.md).
+
+    The tile server caches a tile for good only while the manifest records
+    the very archive files it reads. A manifest from a backend before that
+    record has none, and one restored alongside a restored /map-data records
+    files that are no longer there, and either way every tile is served
+    no-cache until some map change rewrites it. Writing it at start replaces
+    both. It also brings the file's mtime past the entrypoint's chown of
+    /map-data, for a tile server that still compares times. Like every other
+    writer it takes the manifest lock and never raises; a failure here costs
+    revalidations, not a start.
+    """
+    try:
+        from app.services import map_store
+        map_store.write_tile_versions()
+    except Exception:
+        logger.exception("Could not write the tile versions manifest at startup")
+
+
 def _ensure_map_dirs() -> None:
     """Create map-data subdirectories if missing (e.g. volume was wiped).
 
@@ -420,6 +441,7 @@ async def lifespan(app: FastAPI):
         map_builds.start()
     if seeding:
         _ensure_map_dirs()
+        _write_tile_versions_at_start()
         get_exercise_library_cache()
         warm_training_load_cache()
         warm_dashboard_cache()

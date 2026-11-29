@@ -215,7 +215,7 @@ describe('buildStyle', () => {
 });
 
 // The web map draws every vector archive from one source, so a tile on screen
-// is one request rather than four (backend app.services.merged_tiles). A layer
+// is one request rather than four (the Go tile server, go-pmtiles/merged). A layer
 // left pointing at a source the merge removed would draw nothing, silently.
 describe('buildStyle merged (the web map)', () => {
   it('reads every vector archive from one source', () => {
@@ -235,9 +235,12 @@ describe('buildStyle merged (the web map)', () => {
     const merged = buildStyle('', { merged: true });
     const byId = Object.fromEntries(merged.layers.map((l) => [l.id, l]));
     const expectPrefix = { basemap: '', overlay: 'ov_', routes_osm: 'rt_', contours: 'ct_' };
+    // The one exception: the ranked public-land names leave the merged source
+    // for a GeoJSON source of their own (PublicLandLabelRank.test.js).
+    const ownSource = new Set(['publiclands_labels']);
     let checked = 0;
     for (const layer of plain.layers) {
-      if (!(layer.source in expectPrefix)) continue;
+      if (!(layer.source in expectPrefix) || ownSource.has(layer.id)) continue;
       expect(byId[layer.id].source).toBe('tiles');
       expect(byId[layer.id]['source-layer']).toBe(expectPrefix[layer.source] + layer['source-layer']);
       checked++;

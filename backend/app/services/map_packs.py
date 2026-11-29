@@ -33,7 +33,8 @@ of each per phone: `world` (basemap z0-7), `world-dem` (terrain z0-5),
 ## Versions and the cache
 
 A pack's version is a hash of what went into it: for the cell layers, the
-installed areas near the cell (id and last change); for the static ones, the
+installed areas near the cell (id and last change), and for places the POI
+build's digest of the cell's own places (poi_tiles); for the static ones, the
 source file. A rebuild somewhere else does not invalidate a phone's packs for
 the rest of the country. Packs are cut with `pmtiles extract` on first request
 — seconds each — and kept in a size-capped cache (`/map-data/packs`, least
@@ -128,10 +129,25 @@ def cell_version(layer: str, x: int, y: int, areas: list[dict]) -> str:
     if layer == "dem":
         parts.append(_file_identity(_planet("planet_dem_z7")))
     if layer == "pois":
-        # Rebuilt whole when the index changes anywhere (poi_tiles), so its
-        # own identity is what moves.
-        parts.append(_file_identity(_planet("master_pois")))
+        parts.append(_poi_identity(x, y))
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
+def _poi_identity(x: int, y: int) -> str:
+    """What the cell's places depend on.
+
+    The archive is rebuilt whole when the index changes anywhere (poi_tiles),
+    so its file identity moves on every install in the country. The build's
+    per-cell digest moves only when this cell's places do, which keeps a
+    phone's POI packs, and the web map's cached tiles (map_store.tile_versions),
+    across rebuilds that changed nothing here. Without a digest that describes
+    the served archive, the archive's identity it is: it always moves when the
+    archive does, so it is never stale, only coarse."""
+    from app.services import poi_tiles
+    digests = poi_tiles.cell_digests()
+    if digests is None:
+        return _file_identity(_planet("master_pois"))
+    return "digest:" + digests.get(f"{x}/{y}", "none")
 
 
 def shared_version(name: str) -> str:

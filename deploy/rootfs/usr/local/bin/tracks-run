@@ -55,6 +55,13 @@ case "${1:?service}" in
     tiles)
         exec "${as_user[@]}" /usr/local/bin/reload-wrapper.sh serve /map-data --cache-size=128
         ;;
+    tiles-merged)
+        # The web map's merged tile (go-pmtiles/merged). Loopback only, like
+        # every service here: Caddy reaches it through TRACKS_MERGED. It needs
+        # no reload wrapper — it re-stats the archives and reopens a replaced
+        # one itself — and only reads /map-data.
+        exec "${as_user[@]}" /usr/local/bin/tracks-merged -addr 127.0.0.1:8081 -dir /map-data
+        ;;
     brouter)
         mkdir -p /map-data/brouter/segments4
         exec "${as_user[@]}" /opt/brouter/jre/bin/java -Djava.awt.headless=true \

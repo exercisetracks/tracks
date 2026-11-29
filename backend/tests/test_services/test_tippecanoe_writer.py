@@ -180,3 +180,53 @@ def test_joining_only_shared_tiles_matches_a_full_tile_join(tmp_path):
     assert any(len(v) > 1 for v in expected.values()), "the areas should share a tile"
     for zxy in expected:
         assert got[zxy] == expected[zxy], zxy
+
+
+def test_the_overlay_is_one_full_detail_run_unless_coarse_detail_is_asked_for():
+    """The POI and long-trail archives build through build_overlay too, and
+    must come out as they always have: one run, tippecanoe's full detail."""
+    assert tw.overlay_passes(6, 15, None) == [(6, 15, ["--simplification=10"])]
+    assert tw.overlay_passes(13, 15, 10) == [(13, 15, ["--simplification=10"])]
+
+
+def test_coarse_detail_builds_the_zooms_below_13_in_a_run_of_their_own():
+    """tippecanoe has one detail for its top zoom and one for all below it, so
+    coarsening z6-12 alone takes a second run. That run's simplification is
+    in tile units: it has to shrink with the units, or lines lose shape on
+    the ground. Its base zoom stays the whole build's, so points are thinned
+    as one z15 build would thin them."""
+    coarse, full = tw.overlay_passes(6, 15, 10)
+    assert coarse == (6, 12, ["--full-detail=10", "--low-detail=10",
+                              "--simplification=2.5", "--base-zoom=15"])
+    assert full == (13, 15, ["--simplification=10"])
+
+
+@pytest.mark.skipif(not HAS_TIPPECANOE, reason="tippecanoe not installed")
+def test_a_coarse_build_is_one_archive_with_full_detail_from_z13(tmp_path):
+    """The two runs must come out as one archive that describes itself as one
+    build would: every zoom present, coarse tiles only below z13, and the
+    layer's zoom range spanning both runs."""
+    import gzip
+
+    import mapbox_vector_tile
+    from pmtiles.reader import MmapSource, Reader, all_tiles
+
+    nd = tmp_path / "trails.ndjson"
+    tw.features_to_ndjson([(LineString([(-122.4, 37.7), (-122.39, 37.71)]), {"kind": "path"}, 11)], nd)
+    out = tmp_path / "overlay.pmtiles"
+    seen = []
+    assert tw.build_overlay({"trails": nd}, out, min_zoom=11, max_zoom=14,
+                            coarse_detail=10, progress_cb=seen.append) == 1
+    _assert_is_pmtiles(out)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["overlay.pmtiles", "trails.ndjson"]
+    with open(out, "rb") as f:
+        reader = Reader(MmapSource(f))
+        header, metadata = reader.header(), reader.metadata()
+        extents = {}
+        for (z, _, _), data in all_tiles(reader.get_bytes):
+            extents.setdefault(z, set()).add(mapbox_vector_tile.decode(gzip.decompress(data))["trails"]["extent"])
+    assert (header["min_zoom"], header["max_zoom"]) == (11, 14)
+    assert extents == {11: {1024}, 12: {1024}, 13: {4096}, 14: {4096}}
+    layer = next(vl for vl in metadata["vector_layers"] if vl["id"] == "trails")
+    assert (layer["minzoom"], layer["maxzoom"]) == (11, 14)
+    assert max(seen) <= 100.0

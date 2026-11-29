@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect, useCallback, useRef } from "react";
 import { PITCH_3D, PITCH_THRESHOLD, MAX_PITCH } from "../../../components/map/tilt";
+import { applyRenderGate, restoreRenderGate } from "./renderGate";
 
 // The tilt constants are shared with the heatmap's MapToolbar (components/map/
 // tilt.js); MAX_PITCH is re-exported for useMapInit's maxPitch.
@@ -59,8 +60,9 @@ const LOD_KEEP = new Set([
 ]);
 
 // Collect the heavy (symbol) layers to hide during motion, minus whatever the
-// active gesture wants kept. Hiding only toggles layer visibility (no canvas
-// resize), so it never flashes the terrain.
+// active gesture wants kept. Hiding goes through the render-only gate
+// (renderGate.js): no canvas resize, so it never flashes the terrain, and no
+// tile reload, so the labels are back on the first settled frame.
 function collectHeavyLayers(map, keep) {
   const ids = [];
   let order;
@@ -92,8 +94,9 @@ function pickDemSource(map) {
 export function use3D(map, ready) {
   const [is3D, setIs3D] = useState(false);
   const is3DRef = useRef(false);
-  // Snapshot of each heavy layer's visibility taken when a 3D move begins, so the
-  // restore puts back exactly what the user had (respecting the LayerPanel).
+  // The render gate's saved zoom floors for the layers shed by the current 3D
+  // move, null between moves. The gate never touches visibility, so whatever
+  // the LayerPanel has on or off — even if toggled mid-gesture — is left as is.
   const lodSnapRef = useRef(null);
   const settleTimerRef = useRef(null);
   const movingRef = useRef(false);
@@ -126,16 +129,15 @@ export function use3D(map, ready) {
 
   // Hide the heavy symbol layers on the first move frame; the settle debounce
   // restores them. Snapshot is only taken when there isn't one already, so
-  // repeated frames in one gesture don't clobber the remembered visibilities.
+  // repeated frames in one gesture don't clobber the remembered floors.
+  //
+  // Not setLayoutProperty("visibility"): in MapLibre 6 that reloads the
+  // layer's source, which on the merged `tiles` source re-parses the whole
+  // map — twice per tilted pan, hide and restore (map-performance-audit F2).
   const gateHeavy = useCallback(() => {
     if (!map || lodSnapRef.current) return;
     const snap = {};
-    collectHeavyLayers(map, LOD_KEEP).forEach((id) => {
-      try {
-        snap[id] = map.getLayoutProperty(id, "visibility") ?? "visible";
-        map.setLayoutProperty(id, "visibility", "none");
-      } catch {}
-    });
+    applyRenderGate(map, collectHeavyLayers(map, LOD_KEEP), snap);
     lodSnapRef.current = snap;
   }, [map]);
 
@@ -144,11 +146,7 @@ export function use3D(map, ready) {
     const snap = lodSnapRef.current;
     if (!snap) return;
     lodSnapRef.current = null;
-    Object.entries(snap).forEach(([id, vis]) => {
-      try {
-        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
-      } catch {}
-    });
+    restoreRenderGate(map, snap);
   }, [map]);
 
   useEffect(() => {

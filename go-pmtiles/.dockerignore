@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Hawk Fugagli
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The image needs the reload wrapper and the merged server's source, nothing
+# else. `!merged/` lets the whole module in because Docker's legacy builder
+# (the release machine's) cannot re-include files by a wildcard in a directory
+# part: `!merged/**/*.go` silently dropped every package below merged/.
+# What would be left behind there is ruled out by name instead: the binary a
+# local `go build` writes (34 MB), and the tests, which `go build` ignores and
+# which would otherwise rebuild the binary on every test edit.
+*
+!reload-wrapper.sh
+!merged/
+merged/merged
+merged/tracks-merged
+merged/**/*_test.go

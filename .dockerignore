@@ -6,3 +6,5 @@
 !frontend/
 frontend/node_modules
 frontend/dist
+# The map harness (frontend/perf/README.md) is a development tool; no image needs it.
+frontend/perf

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { COLORS } from "../palette";
+import { areaPolygons, unionOutline } from "../../utils/areaOutline";
 
 // ── Basemap-fallback trails (whole planet, outside downloaded regions) ─────────
 // The Protomaps basemap emits trails in the `roads` layer as kind="path",
@@ -207,4 +208,16 @@ export function maskedTrailFilters(areas) {
       : layer.filter;
   }
   return out;
+}
+
+/**
+ * maskedTrailFilters for the installed areas among [regions] (the list
+ * /api/maps/regions answers), masked by their union (utils/areaOutline) --
+ * exactly what useRegionDownload's outline effect writes for the same list,
+ * so a first style built with these (useMapInit, firstStyle) leaves that
+ * effect nothing to change, and the merged source is not reloaded at start.
+ */
+export function installedTrailFilters(regions) {
+  const installed = (regions || []).filter((r) => r.status === "installed");
+  return maskedTrailFilters(unionOutline(installed.flatMap(areaPolygons)).cells);
 }
