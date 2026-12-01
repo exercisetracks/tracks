@@ -21,11 +21,8 @@ const TRAIL_LAYERS = [
   "trails_path", "trails_footway", "trails_bridleway", "trails_cycleway",
 ];
 const POI_LAYERS = ["poi_db_icons"];
-// The public-land washes, from the pack and from the area overlay
-// (style/layers/publiclands.js). A rendered-feature query passes each layer's
-// filter, so where a pack draws a region, the overlay's copy of it, filtered
-// out, is never what the click finds.
-export const PUBLIC_LAND_FILLS = ["publiclands_pack_fill", "publiclands_overlay_fill"];
+// The public-land wash, from the public-land pack (style/layers/publiclands.js).
+export const PUBLIC_LAND_FILLS = ["publiclands_pack_fill"];
 const QUERY_PX = 14;   // click tolerance box (pixels)
 
 // Normalize a trail name for dedupe: drop "(Segment 9)" parentheticals, the

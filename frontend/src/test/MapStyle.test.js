@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { featureFilter } from '@maplibre/maplibre-gl-style-spec';
+import { featureFilter, createPropertyExpression, latest } from '@maplibre/maplibre-gl-style-spec';
 import { buildSources } from '../pages/maps/style/sources';
 import { buildStyle } from '../pages/maps/style';
 import { buildLabels } from '../pages/maps/style/layers/labels';
-import { overlayPublicLandFilters, packRegions } from '../pages/maps/style/layers/publiclands';
 
 describe('buildSources', () => {
   it('produces standard ZXY tile URLs, not pmtiles:// protocol', () => {
@@ -118,7 +117,7 @@ describe('buildStyle', () => {
       // 55% wash from z8.5 to z13 — which reads as a DEM that never loaded.
       const ids = buildStyle('', { includeDem: true }).layers.map(l => l.id);
       const firstRoad = ids.findIndex(id => id.startsWith('roads'));
-      for (const fill of ['landcover_overview', 'veg_fill', 'publiclands_pack_fill', 'publiclands_overlay_fill']) {
+      for (const fill of ['landcover_overview', 'veg_fill', 'publiclands_pack_fill']) {
         expect(ids.indexOf('hillshade')).toBeGreaterThan(ids.indexOf(fill));
         expect(ids.indexOf('hillshade_overview')).toBeGreaterThan(ids.indexOf(fill));
       }
@@ -308,7 +307,7 @@ describe('green spaces', () => {
     const ids = layers.map((l) => l.id);
     const parks = layers.find((l) => l.id === 'landuse_parks');
     expect(parks.filter[2][1]).toEqual(expect.arrayContaining(['park', 'golf_course', 'pitch', 'grass', 'garden']));
-    for (const wash of ['landcover_overview', 'publiclands_pack_fill', 'publiclands_overlay_fill']) {
+    for (const wash of ['landcover_overview', 'publiclands_pack_fill']) {
       expect(ids, wash).toContain(wash);
       expect(ids.indexOf('landuse_parks'), wash).toBeGreaterThan(ids.indexOf(wash));
     }
@@ -383,40 +382,36 @@ describe("features fade in and labels share space", () => {
   });
 });
 
-// Public lands come from two archives (docs/public-lands-plan.md): a region's
-// pack, unclipped, and each downloaded area's overlay, clipped to its ground.
-// Every feature has to draw from exactly one of them. Drawn from both, each
-// public land inside an area is washed twice as dark and its border banded
-// twice; drawn from neither, it is gone.
-describe('public lands from the pack and from the areas', () => {
+// Public lands come from one archive, the public-land pack
+// (docs/public-lands-plan.md). The downloaded areas' overlays carried their own
+// copy once, filtered out region by region where a pack was installed; that
+// copy and its filter are gone.
+describe('public lands from the pack', () => {
   const NAMES = ['fill', 'outline', 'labels', 'boundary_labels'];
-  // Region codes are ISO 3166-1 alpha-2; these two are from its user-assigned
-  // range, and stand for any region.
-  const PACKED = 'xa';
-  const OTHER = 'xb';
-  // A feature each layer draws, as MapLibre hands it to the filter: type 1 is
-  // a point, 3 a polygon.
-  const SAMPLE = {
-    fill: [{}, { type: 3, zoom: 12 }],
-    outline: [{}, { type: 3, zoom: 12 }],
-    labels: [{ label: 1, label_z: 4 }, { type: 1, zoom: 12 }],
-    boundary_labels: [{ edge_label: 1 }, { type: 1, zoom: 14 }],
-  };
   const layerOf = (style, id) => style.layers.find((l) => l.id === id);
   const passes = (layer, properties, { type, zoom }) =>
     featureFilter(layer.filter, layer.id).filter({ zoom }, { type, properties });
+  // A paint property as MapLibre evaluates it at [zoom] for a feature.
+  const paintAt = (layer, prop, zoom, properties = {}) => {
+    const expr = createPropertyExpression(layer.paint[prop], prop, latest[`paint_${layer.type}`][prop]);
+    expect(expr.result, prop).toBe('success');
+    return expr.value.evaluate({ zoom }, { type: 'Polygon', properties });
+  };
 
-  it('builds every public-land layer once from the pack and once from the overlay', () => {
+  // The ids are the ones the phone's layer groups (LayerGroups.kt) and the web
+  // toggles name, so they did not change when the overlay's copies went.
+  it('builds every public-land layer once, from the pack', () => {
     const merged = buildStyle('', { merged: true });
     const served = buildStyle('', { includeDem: true });
     const ids = merged.layers.map((l) => l.id).filter((id) => id.startsWith('publiclands'));
-    expect(ids.sort()).toEqual(NAMES.flatMap((n) => [`publiclands_overlay_${n}`, `publiclands_pack_${n}`]).sort());
+    expect(ids.sort()).toEqual(NAMES.map((n) => `publiclands_pack_${n}`).sort());
     for (const n of NAMES) {
       expect(layerOf(merged, `publiclands_pack_${n}`)).toMatchObject({ source: 'tiles', 'source-layer': 'pl_landuse' });
-      expect(layerOf(merged, `publiclands_overlay_${n}`)).toMatchObject({ source: 'tiles', 'source-layer': 'ov_landuse' });
       expect(layerOf(served, `publiclands_pack_${n}`)).toMatchObject({ source: 'publiclands', 'source-layer': 'landuse' });
-      expect(layerOf(served, `publiclands_overlay_${n}`)).toMatchObject({ source: 'overlay', 'source-layer': 'landuse' });
     }
+    expect(served.layers.some((l) => l.source === 'overlay' && l['source-layer'] === 'landuse')).toBe(false);
+    // No region is filtered any more.
+    expect(JSON.stringify(served.layers.filter((l) => l.id.startsWith('publiclands')))).not.toContain('"region"');
   });
 
   // The pack is built z4-12. Declared deeper, every z13+ tile would be a 404
@@ -425,26 +420,6 @@ describe('public lands from the pack and from the areas', () => {
     const { publiclands } = buildSources('7');
     expect(publiclands).toMatchObject({ type: 'vector', minzoom: 4, maxzoom: 12 });
     expect(publiclands.tiles).toEqual(['/api/tiles/master_publiclands/{z}/{x}/{y}.mvt?v=7']);
-  });
-
-  it('hides an overlay feature only where its region has a pack installed', () => {
-    const style = buildStyle('', { merged: true, packRegions: [PACKED] });
-    for (const n of NAMES) {
-      const [properties, at] = SAMPLE[n];
-      const overlay = layerOf(style, `publiclands_overlay_${n}`);
-      const pack = layerOf(style, `publiclands_pack_${n}`);
-      expect(passes(overlay, { ...properties, region: PACKED }, at), n).toBe(false);
-      expect(passes(overlay, { ...properties, region: OTHER }, at), n).toBe(true);
-      // Land outside every region carries no region, and only an area has it.
-      expect(passes(overlay, properties, at), n).toBe(true);
-      expect(passes(pack, { ...properties, region: PACKED }, at), n).toBe(true);
-    }
-    // With no pack installed, the overlay draws all of its land, as it always did.
-    const unpacked = buildStyle('', { merged: true });
-    for (const n of NAMES) {
-      const [properties, at] = SAMPLE[n];
-      expect(passes(layerOf(unpacked, `publiclands_overlay_${n}`), { ...properties, region: PACKED }, at), n).toBe(true);
-    }
   });
 
   // The names are ranked when the tiles are built (backend
@@ -456,7 +431,7 @@ describe('public lands from the pack and from the areas', () => {
     expect(passes(names, { label: 1, label_z: 7 }, point(6))).toBe(false);
     expect(passes(names, { label: 1, label_z: 7 }, point(7))).toBe(true);
     expect(passes(names, { label: 1, label_z: 7 }, point(15))).toBe(true);
-    // From an overlay built before the ranks were baked in.
+    // From a pack built before the ranks were baked in.
     expect(passes(names, { label: 1 }, point(10))).toBe(false);
     expect(passes(names, { label: 1 }, point(11))).toBe(true);
     // The centre point only: the edge samples are the boundary labels'.
@@ -464,75 +439,69 @@ describe('public lands from the pack and from the areas', () => {
     expect(passes(names, { label: 1, label_z: 4 }, { type: 3, zoom: 15 })).toBe(false);
   });
 
-  // The numbers are the plan's table ("The look"), tuned against screenshots.
-  it('fades in from z4 with the state names, at the plan\'s weights', () => {
+  // The maintainer: barely there at the country view, right at z14. So close
+  // in it is exactly what it was, and further out it carries more weight the
+  // further out it is, easing smoothly from one to the other.
+  describe('a look that changes with the zoom', () => {
     const style = buildStyle('', { merged: true });
-    for (const archive of ['pack', 'overlay']) {
-      const fill = layerOf(style, `publiclands_${archive}_fill`);
-      const band = layerOf(style, `publiclands_${archive}_outline`);
-      const names = layerOf(style, `publiclands_${archive}_labels`);
-      expect([fill.minzoom, band.minzoom, names.minzoom]).toEqual([4, 4, 4]);
-      expect(fill.paint['fill-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 0, 4.6, 0.22, 8.5, 0.22, 11, 0.10, 15, 0.09]);
-      expect(band.paint['line-width']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 0.6, 6, 1.0, 11, 2.4, 14, 3.4]);
-      expect(band.paint['line-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 0, 4.6, 0.65, 12, 0.85]);
-      expect(names.layout['text-size']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 11, 7, 12.5, 11, 14.5, 14, 17]);
-      expect(names.paint['text-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 0, 4.6, 0.95]);
-    }
+    const fill = layerOf(style, 'publiclands_pack_fill');
+    const band = layerOf(style, 'publiclands_pack_outline');
+    const forest = { cat: 'forest', min_zoom: 4 };
+    // The look before this change, from z14 up.
+    const CLOSE_IN = { 14: 0.0925, 15: 0.09, 16: 0.09 };
+
+    it('is the close-in look from z14 up', () => {
+      for (const [z, wash] of Object.entries(CLOSE_IN)) {
+        expect(paintAt(fill, 'fill-opacity', +z, forest)).toBeCloseTo(wash, 4);
+        expect(paintAt(band, 'line-opacity', +z, forest)).toBeCloseTo(0.85, 4);
+        expect(paintAt(band, 'line-width', +z, forest)).toBeCloseTo(3.4, 4);
+        expect(paintAt(band, 'line-blur', +z, forest)).toBeCloseTo(0.5, 4);
+        // 40% of the way from a forest's deep edge (#2A4C16) to its wash.
+        const c = paintAt(band, 'line-color', +z, forest);
+        expect([c.r, c.g, c.b].map((v) => Math.round(v * 255))).toEqual([0x58, 0x7f, 0x40]);
+      }
+    });
+
+    // Measured where the old look had faded in (from z5).
+    const OLD = {
+      wash: (z) => (z <= 8.5 ? 0.22 : 0.22 - (0.12 * (z - 8.5)) / 2.5),
+      width: (z) => (z <= 6 ? 0.6 + 0.2 * (z - 4) : 1 + (1.4 * (z - 6)) / 5),
+      opacity: (z) => 0.65 + (0.2 * (z - 4.6)) / 7.4,
+    };
+    const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+    it('carries more weight further out: a stronger wash and a wider, darker, crisper edge', () => {
+      for (const z of [5, 6, 7, 8, 9, 10]) {
+        expect(paintAt(fill, 'fill-opacity', z, forest), `wash z${z}`).toBeGreaterThan(OLD.wash(z) + 0.02);
+        expect(paintAt(band, 'line-width', z, forest), `width z${z}`).toBeGreaterThan(OLD.width(z));
+        expect(paintAt(band, 'line-opacity', z, forest), `opacity z${z}`).toBeGreaterThan(OLD.opacity(z));
+      }
+      expect(lum(paintAt(band, 'line-color', 5, forest))).toBeLessThan(lum(paintAt(band, 'line-color', 14, forest)));
+      expect(paintAt(band, 'line-blur', 5, forest)).toBeLessThan(paintAt(band, 'line-blur', 14, forest));
+    });
+
+    it('eases down with the zoom, never back up, between z5 and z14', () => {
+      let prev = { wash: Infinity, dark: -Infinity };
+      for (let z = 5; z <= 14; z += 0.25) {
+        const wash = paintAt(fill, 'fill-opacity', z, forest);
+        const dark = lum(paintAt(band, 'line-color', z, forest));
+        expect(wash, `z${z}`).toBeLessThanOrEqual(prev.wash + 1e-9);
+        expect(dark, `z${z}`).toBeGreaterThanOrEqual(prev.dark - 1e-9);
+        prev = { wash, dark };
+      }
+    });
   });
 
-  // A little more contrast than the old halfway band, "not by a lot": 40% of
-  // the way from a category's deep edge to its wash. For a national forest
-  // that is #2A4C16 lifted toward #9CCB7E.
-  it('draws the border band 40% of the way from the deep edge to the wash', () => {
-    const band = layerOf(buildStyle(), 'publiclands_pack_outline').paint['line-color'];
-    expect(band[band.indexOf('forest') + 1]).toBe('#587f40');
-  });
-
-  it('lays both washes under both bands, and the names where they were', () => {
+  it('lays the wash under the band, and the names where they were', () => {
     const ids = buildStyle('', { merged: true }).layers.map((l) => l.id);
     const at = (id) => ids.indexOf(id);
-    // The pack's first in each pair, so where both draw (an overlay built
-    // before the region tags) the overlay's own z15 detail lies on top.
-    const stack = ['fill', 'outline'].flatMap((n) => [`publiclands_pack_${n}`, `publiclands_overlay_${n}`]);
-    expect(stack.map(at)).toEqual(stack.map(at).sort((a, b) => a - b));
-    expect(at('publiclands_overlay_outline')).toBeLessThan(ids.findIndex((id) => id.startsWith('roads')));
+    expect(at('publiclands_pack_fill')).toBeLessThan(at('publiclands_pack_outline'));
+    expect(at('publiclands_pack_outline')).toBeLessThan(ids.findIndex((id) => id.startsWith('roads')));
     // The boundary tags collide, so they go below every other label, which
     // claims its space first; the centre names go above the place names.
     const placeNames = buildLabels().map((l) => at(l.id)).filter((i) => i >= 0);
-    const edges = ['pack', 'overlay'].map((a) => at(`publiclands_${a}_boundary_labels`));
-    const centres = ['pack', 'overlay'].map((a) => at(`publiclands_${a}_labels`));
     expect(placeNames.length).toBeGreaterThan(5);
-    expect(Math.max(...edges)).toBeLessThan(Math.min(...placeNames));
-    expect(Math.max(...placeNames)).toBeLessThan(Math.min(...centres));
-  });
-
-  // refreshTiles brings a map whose regions changed to these filters, and
-  // compares before writing. Built from other code, they would differ by a
-  // byte, and every check would reload the whole merged source.
-  it('refilters a map to exactly what a fresh style would be built with', () => {
-    const style = buildStyle('', { merged: true, packRegions: [PACKED, OTHER] });
-    const filters = overlayPublicLandFilters([PACKED, OTHER]);
-    expect(Object.keys(filters).sort()).toEqual(NAMES.map((n) => `publiclands_overlay_${n}`).sort());
-    for (const [id, filter] of Object.entries(filters)) expect(layerOf(style, id).filter).toEqual(filter);
-  });
-
-  // The served style is generated with no region; the plan has the server
-  // write the installed ones in as it serves it, and the list is in the same
-  // place in every overlay filter for that.
-  it('generates the served style with no region hidden, the list last in each overlay filter', () => {
-    const served = buildStyle('', { includeDem: true });
-    for (const n of NAMES) {
-      expect(layerOf(served, `publiclands_overlay_${n}`).filter.at(-1))
-        .toEqual(['any', ['!', ['has', 'region']], ['!', ['in', ['get', 'region'], ['literal', []]]]]);
-    }
-  });
-
-  it('reads the installed regions from the version answer, and none from one without', () => {
-    expect(packRegions(null)).toEqual([]);
-    expect(packRegions({ merged: '1' })).toEqual([]);
-    expect(packRegions({ publiclands: {} })).toEqual([]);
-    expect(packRegions({ publiclands: { regions: PACKED } })).toEqual([]);
-    // Sorted and without repeats, so one set of regions always builds one filter.
-    expect(packRegions({ publiclands: { regions: [OTHER, PACKED, OTHER, 3] } })).toEqual([PACKED, OTHER]);
+    expect(at('publiclands_pack_boundary_labels')).toBeLessThan(Math.min(...placeNames));
+    expect(Math.max(...placeNames)).toBeLessThan(at('publiclands_pack_labels'));
   });
 });

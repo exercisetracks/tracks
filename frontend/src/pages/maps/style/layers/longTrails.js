@@ -3,6 +3,7 @@
 import { COLORS } from "../palette";
 import { routeIconExpression, routeColorExpression } from "../../trailLogos";
 import { gateByMinZoom } from "../zoomGate";
+import { APPEARS } from "../fade";
 
 // ── Long Trails (CDT/PCT/AT/CT/ADT…) ──────────────────────────────────────────
 // The region-independent long-route overview (master_routes), tiled as a single
@@ -151,6 +152,12 @@ export function buildLongTrailsTop() {
       // with it off — so a shield never floats over terrain with no rendered
       // trail under it (the trail network itself only draws from z9).
       minzoom: 9,
+      // The fade (style/fade.js) starts at z4, the lower of the two minzooms,
+      // rather than at the 9 declared here: built from 9, the badges would
+      // stay invisible between 4 and 9 once the toggle lowers the range. Each
+      // badge still fades in from its own tier; with the line off, those whose
+      // tier is below 9 simply arrive whole at z9.
+      metadata: { [APPEARS]: { from: 4 } },
       filter: ["==", ["get", "marker"], "badge"],
       // Always visible (not part of the Long Trails toggle): the sparse emblem
       // shields mark where the long trails run even when the coloured-line

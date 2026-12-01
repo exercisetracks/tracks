@@ -1,27 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { COLORS } from "../palette";
+import { APPEARS } from "../fade";
 
 // Public lands (National Forest / Wilderness / BLM / State / NP …), from the
 // OSM landuse_builder's `landuse` layer. Default-on: it is the single source
 // for public-land area names, which were removed from the always-on POI layer.
 //
-// The layer comes from two archives, and every layer here is built once for
-// each (docs/public-lands-plan.md):
-//   • the PACK (`publiclands`, master_publiclands; `pl_landuse` in the web
-//     map's merged source): every public-land parcel of a region, unclipped,
-//     z4-12, downloaded once for the whole region. Always drawn.
-//   • the OVERLAY (`overlay`; `ov_landuse`): each downloaded area's own,
-//     clipped to the area's ground. Drawn only where its region has no pack
-//     installed; where it has one, the pack draws the same land without a
-//     seam at the area's edge. A feature outside every region carries no
-//     `region`, and is drawn.
-// So each feature is drawn from one archive, chosen per feature by the region
-// it was tagged with when it was built. A style cannot choose by place instead:
-// MapLibre's `within` is false for every polygon, so one source's fills cannot
-// be hidden where another's cover. (An overlay built before the region tags has
-// none, and draws beside the pack until it is rebuilt; the OVERLAY_VERSION bump
-// that brought the tags rebuilds every area.)
+// The layer comes from one archive: the public-land PACK (`publiclands`,
+// master_publiclands; `pl_landuse` in the web map's merged source), which holds
+// every public-land parcel of a region, unclipped, z4-12, downloaded once for
+// the whole region (docs/public-lands-plan.md). The downloaded areas' overlays
+// carried their own clipped copy once, drawn beside the pack where its region
+// had none; that copy is gone, and with it the per-region filter that chose
+// between the two.
 //
 // The builder emits, per managed area:
 //   • a DISSOLVED (Multi)Polygon  → one category-tinted wash + one solid boundary
@@ -38,10 +30,9 @@ import { COLORS } from "../palette";
 // and text are lifted toward the fill so the whole thing reads soft and green
 // like GAIA rather than as bold, inky, letter-spaced quad-sheet lettering.
 
-// Where each copy reads. On the web map mergeSources moves both into the one
-// `tiles` source, prefixed `pl_` and `ov_` (style/index.js).
+// On the web map mergeSources moves it into the one `tiles` source, prefixed
+// `pl_` (style/index.js).
 const PACK = { source: "publiclands", "source-layer": "landuse" };
-const OVERLAY = { source: "overlay", "source-layer": "landuse" };
 const IS_POLYGON = ["==", ["geometry-type"], "Polygon"];
 const IS_POINT = ["==", ["geometry-type"], "Point"];
 // The center label is the one Point per named area tagged `label`. The layer also
@@ -54,52 +45,20 @@ const IS_CENTER_LABEL = ["all", IS_POINT, ["==", ["get", "label"], 1]];
 // app.services.landuse_labels: a 120 px grid, its 3×3 neighbourhood, town names
 // as blockers). A filter may read `zoom`, and MapLibre evaluates it at the
 // tile's integer zoom, which is the zoom the ranks are made for: a name ranked
-// for z9 shows from z9.0. With the ranks in the tiles, nothing ranks while the
+// for z9 shows from z9.0, and fades in over the zoom after (style/fade.js reads
+// the gate from this filter). With the ranks in the tiles, nothing ranks while the
 // map moves, and no name ever costs a setFilter or a source write, either of
 // which reloads tiles (docs/map-performance-audit.md, F1).
 //
-// A point without label_z is from an overlay built before the ranks were baked
-// in. Unranked, its names show only from z11, the plan's fallback, until the
-// overlay is rebuilt.
+// A point without label_z is from a pack built before the ranks were baked in.
+// Unranked, its names show only from z11, the plan's fallback.
 const UNRANKED_LABEL_Z = 11;
 const FROM_LABEL_Z = [">=", ["zoom"], ["coalesce", ["get", "label_z"], UNRANKED_LABEL_Z]];
 
-/**
- * The regions whose public-land pack is installed, from a /api/tiles/version
- * answer (`publiclands.regions`): sorted and without repeats, so one set of
- * regions always builds the same filter. The field is optional, and absent
- * means none: a server with no pack, or from before packs, leaves it out.
- */
-export function packRegions(version) {
-  const listed = version?.publiclands?.regions;
-  if (!Array.isArray(listed)) return [];
-  return [...new Set(listed.filter((r) => typeof r === "string"))].sort();
-}
-
-/** Whether two lists from packRegions name the same regions. */
-export function samePackRegions(a, b) {
-  return a.length === b.length && a.every((r, i) => r === b[i]);
-}
-
-// An overlay feature is drawn unless an installed pack draws its region. A
-// feature outside every region has no `region`, and `has` answers for it
-// first, so no engine is asked what `in` makes of a missing value (the phone's
-// MapLibre Native reads these layers too).
-function outsidePacks(regions) {
-  return ["any", ["!", ["has", "region"]], ["!", ["in", ["get", "region"], ["literal", [...regions]]]]];
-}
-
-const andAlso = (filter, clause) => (filter[0] === "all" ? [...filter, clause] : ["all", filter, clause]);
-
-// The layer for each archive: the pack's as given, the overlay's with the region
-// clause last in its filter. Pack first, so where both draw (an overlay from
-// before region tags) the overlay, built to z15 where the pack stops at z12,
-// lies on top.
-function perArchive(name, layer, regions) {
-  return [
-    { id: `publiclands_pack_${name}`, ...PACK, ...layer },
-    { id: `publiclands_overlay_${name}`, ...OVERLAY, ...layer, filter: andAlso(layer.filter, outsidePacks(regions)) },
-  ];
+// Each layer's id is `publiclands_pack_<name>`: the phone's layer groups
+// (LayerGroups.kt) and the web's toggles (useLayerToggles) name them so.
+function packLayer(name, layer) {
+  return { id: `publiclands_pack_${name}`, ...PACK, ...layer };
 }
 
 // Fill wash by management category (`cat`) — distinct hues, kept translucent so
@@ -175,48 +134,55 @@ const BAND = mixByCat(0.4);
 const LABEL_INK = mixByCat(0.3);
 
 // Fill + boundary — placed low in the stack (above basemap landcover, below
-// roads/trails) so it tints the terrain without burying the line network.
-// Both fills come before both outlines, so neither archive's wash is laid over
-// the other's boundary band.
+// roads/trails) so it tints the terrain without burying the line network. The
+// fill comes before the outline, so the wash is never laid over the band.
 //
-// From z4, fading in over z4-4.6 together with the state names: the builder
-// grades the largest areas (national forests, big wildernesses) down to z4
-// (landuse_builder), so they read from the country view.
-export function buildPublicLands({ regions = [] } = {}) {
-  const fill = {
-    type: "fill",
-    minzoom: 4,
-    filter: IS_POLYGON,
-    paint: {
-      "fill-color": FILL,
-      // Hold a readable wash across the overview (you're reading extent, not
-      // terrain), then from z8.5 fade well down so the relief/contours/trails
-      // inside the public land read clearly once you've zoomed in to use them.
-      "fill-opacity": ["interpolate", ["linear"], ["zoom"],
-        4, 0, 4.6, 0.22, 8.5, 0.22, 11, 0.10, 15, 0.09],
-    },
-  };
-  const outline = {
-    type: "line",
-    minzoom: 4,
-    filter: IS_POLYGON,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: {
-      // GAIA reference: a soft, medium-tone, translucent band in the category
-      // hue — a wider, gently-blurred highlighter along the edge, NOT a bold
-      // dark survey stroke. The band colour is EDGE lifted toward the fill.
-      "line-color": BAND,
-      // Thinner below z6: the smallest areas drawn at z4-5 are about 10 px
-      // square (the builder's grades 4 and 5), and a 1 px band rings them
-      // heavily.
-      "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.6, 6, 1.0, 11, 2.4, 14, 3.4],
-      "line-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0, 4.6, 0.65, 12, 0.85],
-      // Gently soft margins — present and readable as a line, but never the hard
-      // hairline of a survey stroke (GAIA's edge is soft but clearly a line).
-      "line-blur": ["interpolate", ["linear"], ["zoom"], 6, 0.6, 14, 0.5],
-    },
-  };
-  return [...perArchive("fill", fill, regions), ...perArchive("outline", outline, regions)];
+// From z4, together with the state names: the builder grades the largest areas
+// (national forests, big wildernesses) down to z4 (landuse_builder), so they
+// read from the country view. Each area fades in over the zoom after the one
+// its tiles first carry it at (style/fade.js).
+//
+// The look changes with the zoom, smoothly, in two regimes:
+//  • Close in (z14 and above) the GAIA look: a faint wash, so the relief,
+//    contours and trails inside the land read, under a soft, translucent band
+//    in the category hue.
+//  • Far out (z4-8) the land is a shape to recognise, a few pixels across, and
+//    the close-in look all but vanished there: an 0.22 wash over a 0.6 px
+//    blurred band. So the wash is stronger, and the edge is a crisp, darker,
+//    slightly wider line that outlines the area's shape.
+// Between them every property eases from one to the other, done by z14.
+const WASH = ["interpolate", ["linear"], ["zoom"],
+  4, 0, 4.6, 0.36, 7, 0.34, 9, 0.25, 11, 0.14, 13, 0.1, 14, 0.0925, 15, 0.09];
+// EDGE lifted toward the fill (mixByCat): 0.1 is all but the deep edge itself,
+// BAND (0.4) is the close-in band.
+const EDGE_INK = ["interpolate", ["linear"], ["zoom"],
+  4, mixByCat(0.1), 9, mixByCat(0.22), 14, BAND];
+const EDGE_WIDTH = ["interpolate", ["linear"], ["zoom"], 4, 1.1, 6, 1.4, 8, 1.7, 11, 2.4, 14, 3.4];
+const EDGE_OPACITY = ["interpolate", ["linear"], ["zoom"], 4, 0, 4.6, 0.95, 8, 0.9, 12, 0.85];
+// Crisp far out, the GAIA blur close in (0.5 from z14).
+const EDGE_BLUR = ["interpolate", ["linear"], ["zoom"], 4, 0, 7, 0.2, 10, 0.55, 14, 0.5];
+
+export function buildPublicLands() {
+  return [
+    packLayer("fill", {
+      type: "fill",
+      minzoom: 4,
+      filter: IS_POLYGON,
+      paint: { "fill-color": FILL, "fill-opacity": WASH },
+    }),
+    packLayer("outline", {
+      type: "line",
+      minzoom: 4,
+      filter: IS_POLYGON,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": EDGE_INK,
+        "line-width": EDGE_WIDTH,
+        "line-opacity": EDGE_OPACITY,
+        "line-blur": EDGE_BLUR,
+      },
+    }),
+  ];
 }
 
 // Area-name labels — one POINT per named area (geometry filter), placed with the
@@ -230,8 +196,8 @@ export function buildPublicLands({ regions = [] } = {}) {
 // the baked rank (FROM_LABEL_Z above) — the min_zoom grade alone can't thin
 // same-grade adjacent areas. From z4 with the wash, so a name ranked that low
 // shows as soon as its area does.
-export function buildPublicLandLabels({ regions = [] } = {}) {
-  return perArchive("labels", {
+export function buildPublicLandLabels() {
+  return [packLayer("labels", {
     type: "symbol",
     minzoom: 4,
     filter: ["all", IS_CENTER_LABEL, FROM_LABEL_Z],
@@ -258,7 +224,7 @@ export function buildPublicLandLabels({ regions = [] } = {}) {
       "text-halo-blur": 0.4,
       "text-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0, 4.6, 0.95],
     },
-  }, regions);
+  })];
 }
 
 // Boundary labels: the area name repeated periodically ALONG its own edge — the
@@ -291,14 +257,17 @@ export function buildPublicLandLabels({ regions = [] } = {}) {
 // line, so it sits closer — which also keeps the self/host pair from stacking.
 const SELF_OFFSET_EMS = 1.95;
 const HOST_OFFSET_EMS = 1.2;
-export function buildPublicLandBoundaryLabels({ regions = [] } = {}) {
-  return perArchive("boundary_labels", {
+export function buildPublicLandBoundaryLabels() {
+  return [packLayer("boundary_labels", {
     type: "symbol",
     // Collision-placed, unlike the other point labels (see COLLIDE in
     // style/index.js): an area's name repeats round its whole edge, and with
     // nothing culling the repeats a small park in a city printed its name
     // half a dozen times over itself, its neighbours and the streets.
-    metadata: { "tracks:collide": true },
+    // No per-feature fade: an edge sample carries its area's grade, not the
+    // zoom it is emitted from, and every one is in the tiles well before the
+    // layer starts. The layer itself fades in from its minzoom.
+    metadata: { "tracks:collide": true, [APPEARS]: { gate: null } },
     // Kick in a half-step later so the boundary spans enough screen pixels for
     // the name to sit cleanly inside rather than crowding the edge. Below this
     // the always-inside centered label (publiclands_*_labels) carries the name.
@@ -341,22 +310,5 @@ export function buildPublicLandBoundaryLabels({ regions = [] } = {}) {
       "text-halo-width": 1.8,
       "text-opacity": ["interpolate", ["linear"], ["zoom"], 12.5, 0, 13.1, 0.95],
     },
-  }, regions);
-}
-
-/**
- * The overlay's public-land layers' filters for [regions] (packRegions), by
- * layer id: what buildStyle writes for the same regions, built by the same
- * code, so a map made before the regions were known, or one whose regions have
- * changed, is brought to them by a setFilter that leaves it exactly as a fresh
- * style would be (regionDownloadUtils, applyPackRegions). The pack's layers
- * have no region clause and are never refiltered.
- */
-export function overlayPublicLandFilters(regions) {
-  const layers = [
-    ...buildPublicLands({ regions }),
-    ...buildPublicLandLabels({ regions }),
-    ...buildPublicLandBoundaryLabels({ regions }),
-  ];
-  return Object.fromEntries(layers.filter((l) => l.source === OVERLAY.source).map((l) => [l.id, l.filter]));
+  })];
 }

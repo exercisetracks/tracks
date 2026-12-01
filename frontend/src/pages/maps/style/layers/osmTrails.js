@@ -27,9 +27,10 @@ const USE_COLOR = ["match", ["get", "use"],
   "moto", COLORS.trails.moto,
   TRAIL_INK];
 // Tiles carry the long/named trail skeleton from z9 (trail_classify grades
-// min_zoom 9) and there is NO data below z9.0 — so the ramp is a tight snap
-// right at 9: trails arrive at ~75% ink the moment their tiles load instead
-// of ghosting in around z10.
+// min_zoom 9) and there is NO data below z9.0. This is the ink each trail
+// settles at; style/fade.js multiplies in the fade, so each trail fades in
+// over the zoom after the one its tiles first carry it at, rather than
+// ghosting in around z10 or popping in at its tier.
 const TRAIL_FADE = ["interpolate", ["linear"], ["zoom"],
   8.9, 0, 9.05, 0.75, 11, 0.9, 13, 0.95, 16, 1];
 

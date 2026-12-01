@@ -111,18 +111,16 @@ export const LAYER_GROUPS = [
     label: "Public Lands",
     // Everything public lands draw: the wash, the boundary band, the center
     // name, AND the along-line boundary-label layer — so toggling this off
-    // removes ALL of it (the boundary tags used to linger) — each from both
-    // the public-land pack and the area overlay (style/layers/publiclands.js).
-    layers: ["publiclands_pack_fill", "publiclands_overlay_fill",
-             "publiclands_pack_outline", "publiclands_overlay_outline",
-             "publiclands_pack_labels", "publiclands_overlay_labels",
-             "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels"],
+    // removes ALL of it (the boundary tags used to linger). All four read the
+    // public-land pack (style/layers/publiclands.js).
+    layers: ["publiclands_pack_fill", "publiclands_pack_outline",
+             "publiclands_pack_labels", "publiclands_pack_boundary_labels"],
     // On by default: the public-land area names (NF/Wilderness/BLM/…) are now shown
     // ONLY here (removed from the always-on POI layer), so this is the single,
     // readable source for them.
     default: true,
-    // Without a public-land pack, present only in downloaded areas (the
-    // overlay's landuse layer); a pack draws its whole region.
+    // Present only where a public-land pack is installed, which draws its
+    // whole region; downloaded areas no longer carry their own.
     section: "highres",
   },
   {
@@ -151,8 +149,7 @@ export const LAYER_GROUPS = [
              "labels_parks",
              // Also under Public Lands: these show only while both are on
              // (layerVisibility).
-             "publiclands_pack_labels", "publiclands_overlay_labels",
-             "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels"],
+             "publiclands_pack_labels", "publiclands_pack_boundary_labels"],
     default: true,
   },
   {

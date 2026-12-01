@@ -1,0 +1,289 @@
+// SPDX-FileCopyrightText: 2026 Hawk Fugagli
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { describe, it, expect } from 'vitest';
+import { createPropertyExpression, featureFilter, latest } from '@maplibre/maplibre-gl-style-spec';
+import { fadeIn, withFades, FADE_ZOOMS, APPEARS } from '../pages/maps/style/fade';
+import { gateByMinZoom } from '../pages/maps/style/zoomGate';
+import { buildStyle } from '../pages/maps/style';
+
+// An opacity evaluated as MapLibre's style-spec would, at [zoom], for a feature
+// with [properties]. Fails the test when MapLibre would refuse the expression.
+function opacityAt(type, prop, expr, zoom, properties = {}) {
+  const spec = latest[`paint_${type}`][prop];
+  const parsed = createPropertyExpression(expr, prop, spec);
+  expect(parsed.result, `${prop}: ${JSON.stringify(parsed.value)}`).toBe('success');
+  return parsed.value.evaluate({ zoom }, { type: 'Point', properties });
+}
+const lineAt = (expr, zoom, properties) => opacityAt('line', 'line-opacity', expr, zoom, properties);
+
+describe('fadeIn', () => {
+  it('multiplies a linear curve by the fade, and keeps its stops', () => {
+    const own = ['interpolate', ['linear'], ['zoom'], 5, 0.2, 10, 0.8];
+    const faded = fadeIn(own, { from: 6 });
+    expect(lineAt(faded, 5.5)).toBe(0);
+    expect(lineAt(faded, 6)).toBe(0);
+    // Full strength a fade after it starts: the layer's own value there.
+    expect(lineAt(faded, 6 + FADE_ZOOMS)).toBeCloseTo(lineAt(own, 6 + FADE_ZOOMS), 4);
+    expect(lineAt(faded, 8)).toBeCloseTo(lineAt(own, 8), 4);
+    expect(lineAt(faded, 10)).toBeCloseTo(0.8, 4);
+  });
+
+  // Interpolating between two points of an exponential curve, under the same
+  // base, retraces it: the fade must not straighten the curve out.
+  it('keeps an exponential curve exponential past the fade', () => {
+    const own = ['interpolate', ['exponential', 2], ['zoom'], 4, 0, 8, 1];
+    const faded = fadeIn(own, { from: 4 });
+    expect(faded[1]).toEqual(['exponential', 2]);
+    expect(lineAt(faded, 4)).toBe(0);
+    for (const z of [5, 6, 7, 7.5]) expect(lineAt(faded, z)).toBeCloseTo(lineAt(own, z), 3);
+  });
+
+  it('keeps a step a step, with the value in force at each stop', () => {
+    const own = ['step', ['zoom'], 0.3, 8, 0.9];
+    const faded = fadeIn(own, { from: 6 });
+    expect(lineAt(faded, 6)).toBe(0);
+    expect(lineAt(faded, 6 + FADE_ZOOMS)).toBeCloseTo(0.3, 4);
+    expect(lineAt(faded, 7.99)).toBeCloseTo(0.3, 2);
+    expect(lineAt(faded, 8)).toBeCloseTo(0.9, 4);
+    expect(lineAt(faded, 12)).toBeCloseTo(0.9, 4);
+  });
+
+  // A `match` on the category is evaluated by MapLibre per feature and per tile
+  // zoom, so its fade runs over the whole zoom and has to start on an integer.
+  it('scales an output that reads the feature, over a whole zoom', () => {
+    const byCat = (forest, other) => ['match', ['get', 'cat'], 'forest', forest, other];
+    const own = ['interpolate', ['linear'], ['zoom'], 4, byCat(0.2, 0.1), 8, byCat(0.6, 0.3)];
+    const faded = fadeIn(own, { from: 6 });
+    expect(lineAt(faded, 6, { cat: 'forest' })).toBe(0);
+    expect(lineAt(faded, 7, { cat: 'forest' })).toBeCloseTo(0.5, 4);
+    expect(lineAt(faded, 7, { cat: 'park' })).toBeCloseTo(0.25, 4);
+    expect(lineAt(faded, 8, { cat: 'park' })).toBeCloseTo(0.3, 4);
+    expect(() => fadeIn(own, { from: 6.5 })).toThrow(/integer/);
+  });
+
+  it('holds each feature back to its gate, and fades it in over the zoom after', () => {
+    const faded = fadeIn(0.8, { from: 4, gate: ['ceil', ['get', 'min_zoom']] });
+    // Bound once, not spelled out at every stop.
+    expect(faded[0]).toBe('let');
+    expect(lineAt(faded, 6, { min_zoom: 7 })).toBe(0);
+    expect(lineAt(faded, 7, { min_zoom: 7 })).toBe(0);
+    expect(lineAt(faded, 7.5, { min_zoom: 7 })).toBeCloseTo(0.4, 4);
+    expect(lineAt(faded, 8, { min_zoom: 7 })).toBeCloseTo(0.8, 4);
+    // A feature older than the layer fades in with the layer.
+    expect(lineAt(faded, 4, { min_zoom: 2 })).toBe(0);
+    expect(lineAt(faded, 5, { min_zoom: 2 })).toBeCloseTo(0.8, 4);
+    // The last zoom a gate can fall on.
+    expect(lineAt(faded, 15, { min_zoom: 15 })).toBe(0);
+    expect(lineAt(faded, 16, { min_zoom: 15 })).toBeCloseTo(0.8, 4);
+  });
+
+  it('leaves an opacity alone when nothing starts', () => {
+    const own = ['interpolate', ['linear'], ['zoom'], 5, 0, 6, 1];
+    expect(fadeIn(own, {})).toBe(own);
+  });
+});
+
+describe('withFades', () => {
+  const sources = { s: { minzoom: 0 }, packed: { minzoom: 4 } };
+  const one = (layer) => withFades([layer], sources)[0];
+
+  it('fades a layer in at its minzoom', () => {
+    const out = one({ id: 'a', type: 'line', source: 's', minzoom: 7, paint: { 'line-opacity': 0.9 } });
+    expect(lineAt(out.paint['line-opacity'], 7)).toBe(0);
+    expect(lineAt(out.paint['line-opacity'], 7 + FADE_ZOOMS)).toBeCloseTo(0.9, 4);
+  });
+
+  it('fades a layer in where its tiles begin, when they begin above its minzoom', () => {
+    const out = one({ id: 'a', type: 'fill', source: 'packed', paint: { 'fill-opacity': 0.5 } });
+    const at = (z) => opacityAt('fill', 'fill-opacity', out.paint['fill-opacity'], z);
+    expect(at(4)).toBe(0);
+    expect(at(5)).toBeCloseTo(0.5, 4);
+  });
+
+  it('leaves a layer that draws from the first tile as it was', () => {
+    const layer = { id: 'a', type: 'line', source: 's', paint: { 'line-opacity': 0.9 } };
+    expect(one(layer)).toBe(layer);
+  });
+
+  // A public land's name: `zoom >= label_z` in the filter, which MapLibre
+  // evaluates at the tile's integer zoom.
+  it('starts a feature at the zoom gate in its filter, and leaves the filter as it was', () => {
+    const filter = ['all', ['has', 'name'], ['>=', ['zoom'], ['coalesce', ['get', 'label_z'], 11]]];
+    const out = one({
+      id: 'names', type: 'symbol', source: 's', minzoom: 4, filter,
+      layout: { 'text-field': ['get', 'name'] }, paint: { 'text-opacity': 0.9 },
+    });
+    expect(out.filter).toEqual(filter);
+    const feature = { name: 'A', label_z: 8 };
+    const passes = (z) => featureFilter(out.filter, "layers[0].filter").filter({ zoom: z }, { type: 1, properties: feature });
+    expect([passes(7), passes(8)]).toEqual([false, true]);
+    const at = (z) => opacityAt('symbol', 'text-opacity', out.paint['text-opacity'], z, feature);
+    expect(at(8)).toBe(0);
+    expect(at(9)).toBeCloseTo(0.9, 4);
+  });
+
+  it('starts a feature at the grade its label is gated on, lead included', () => {
+    const out = one({
+      id: 'towns', type: 'symbol', source: 's',
+      layout: { 'text-field': gateByMinZoom('min_zoom', 10, ['get', 'name'], { from: 3, lead: 1 }) },
+      paint: { 'text-opacity': 1 },
+    });
+    // Shown from a zoom ahead of its grade.
+    const at = (z) => opacityAt('symbol', 'text-opacity', out.paint['text-opacity'], z, { name: 'A', min_zoom: 7 });
+    expect(at(6)).toBe(0);
+    expect(at(7)).toBeCloseTo(1, 4);
+  });
+
+  it('starts a basemap feature where its tiles first carry it, a zoom under its min_zoom', () => {
+    const out = withFades([{
+      id: 'lakes', type: 'symbol', source: 'basemap', 'source-layer': 'water',
+      layout: { 'text-field': ['get', 'name'] }, paint: { 'text-opacity': 1 },
+    }], {})[0];
+    const at = (z) => opacityAt('symbol', 'text-opacity', out.paint['text-opacity'], z, { min_zoom: 6 });
+    expect(at(5)).toBe(0);
+    expect(at(6)).toBeCloseTo(1, 4);
+  });
+
+  it('starts a fade that reads the feature on the integer below a fractional minzoom', () => {
+    const out = one({
+      id: 'service', type: 'line', source: 'overlay', 'source-layer': 'trails', minzoom: 12.5,
+      paint: { 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13, 0.9] },
+    });
+    expect(out.minzoom).toBe(12);
+    expect(lineAt(out.paint['line-opacity'], 12, { min_zoom: 9 })).toBe(0);
+    expect(lineAt(out.paint['line-opacity'], 13, { min_zoom: 9 })).toBeCloseTo(0.9, 4);
+  });
+
+  it('reads a declared start and gate, then drops them from the style', () => {
+    const out = one({
+      id: 'badges', type: 'symbol', source: 's', minzoom: 9,
+      metadata: { [APPEARS]: { from: 4, gate: null }, keep: true },
+      layout: { 'icon-image': 'shield' }, paint: { 'icon-opacity': 1 },
+    });
+    expect(out.metadata).toEqual({ keep: true });
+    const at = (z) => opacityAt('symbol', 'icon-opacity', out.paint['icon-opacity'], z);
+    expect(at(4)).toBe(0);
+    expect(at(5)).toBeCloseTo(1, 4);
+  });
+
+  // A hover glow must answer the pointer at once, and a hit layer is never seen.
+  it('leaves feature-state and invisible opacities alone', () => {
+    const hover = ['case', ['boolean', ['feature-state', 'hover'], false], 1, 0];
+    const layers = [
+      { id: 'hover', type: 'line', source: 's', minzoom: 8, paint: { 'line-opacity': hover } },
+      { id: 'hit', type: 'line', source: 's', minzoom: 8, paint: { 'line-opacity': 0 } },
+    ];
+    const out = withFades(layers, sources);
+    expect(out[0].paint['line-opacity']).toBe(hover);
+    expect(out[1].paint['line-opacity']).toBe(0);
+  });
+
+  it('fades only the parts of a symbol it draws', () => {
+    const out = one({
+      id: 'icons', type: 'symbol', source: 's', minzoom: 6,
+      layout: { 'icon-image': 'x' }, paint: { 'icon-opacity': 1, 'text-opacity': 1 },
+    });
+    expect(out.paint['text-opacity']).toBe(1);
+    expect(out.paint['icon-opacity']).not.toBe(1);
+  });
+});
+
+// ── The whole style ───────────────────────────────────────────────────────────
+
+// Left out of the sweep on purpose (fade.js, withFades).
+const ALLOWED_POPS = new Set([
+  // Its minzoom is moved at runtime (useLayerToggles.setBadgeZoom); the fade
+  // starts at the lower of the two, so at the higher one it arrives whole.
+  'osm_trails_route_icons',
+]);
+
+const PARTS = { 'text-opacity': 'text-field', 'icon-opacity': 'icon-image' };
+const OPACITY = {
+  fill: ['fill-opacity'], line: ['line-opacity'], symbol: ['text-opacity', 'icon-opacity'],
+  circle: ['circle-opacity'], 'fill-extrusion': ['fill-extrusion-opacity'], raster: ['raster-opacity'],
+};
+
+function shows(layer, prop, zoom, properties) {
+  if (layer.filter && !featureFilter(layer.filter, `layers[${layer.id}].filter`).filter({ zoom }, { type: 1, properties })) return false;
+  if (layer.type !== 'symbol') return true;
+  const part = PARTS[prop];
+  const spec = latest.layout_symbol[part];
+  const parsed = createPropertyExpression(layer.layout[part], part, spec);
+  const v = parsed.value.evaluate({ zoom }, { type: 'Point', properties });
+  return v != null && String(v) !== '';
+}
+
+function opacityProps(layer) {
+  return (OPACITY[layer.type] || []).filter((p) => {
+    const v = layer.paint?.[p];
+    if (v === 0 || JSON.stringify(v ?? null).includes('feature-state')) return false;
+    return layer.type !== 'symbol' || layer.layout?.[PARTS[p]] !== undefined;
+  });
+}
+
+// A feature each zoom-gated layer draws, apart from its grade. A layer gated
+// anew needs one here, or the test below names it.
+const GATED_FEATURES = {
+  labels_place_locality: { kind: 'locality' },
+  poi_db_icons: { kind: 'peak' },
+  labels_parks: { kind: 'park' },
+  publiclands_pack_labels: { label: 1 },
+};
+
+describe('the style fades everything in', () => {
+  const style = buildStyle('', { includeDem: true });
+  const zoomGated = (layer) => {
+    const json = JSON.stringify([layer.filter, layer.layout?.['text-field'], layer.layout?.['icon-image']]);
+    return json.includes('["zoom"]') && /label_z|min_zoom|icon_zoom|tier/.test(json);
+  };
+
+  it('fades in every layer that starts above its tiles', () => {
+    const pops = [];
+    for (const layer of style.layers) {
+      if (ALLOWED_POPS.has(layer.id)) continue;
+      const start = layer.minzoom ?? 0;
+      if (start <= (style.sources[layer.source]?.minzoom ?? 0)) continue;
+      for (const prop of opacityProps(layer)) {
+        // A feature that is not gated itself: the layer is what starts here.
+        const v = opacityAt(layer.type, prop, layer.paint?.[prop] ?? 1, start, { min_zoom: 0, label_z: 0, tier: 0 });
+        if (v !== 0) pops.push(`${layer.id} ${prop} = ${v} at z${start}`);
+      }
+    }
+    expect(pops).toEqual([]);
+  });
+
+  // Each feature at a grade a few zooms into its layer: it must not show at
+  // all, or show at 0, where it first shows, and be on its way a zoom later.
+  it('fades in every feature at the zoom its filter or label first shows it at', () => {
+    const pops = [];
+    let checked = 0;
+    for (const layer of style.layers) {
+      if (ALLOWED_POPS.has(layer.id) || !zoomGated(layer)) continue;
+      const start = Math.max(layer.minzoom ?? 0, style.sources[layer.source]?.minzoom ?? 0);
+      const grade = Math.min(Math.ceil(start) + 3, 13);
+      const properties = { ...GATED_FEATURES[layer.id], name: 'A', min_zoom: grade, label_z: grade, icon_zoom: grade };
+      for (const prop of opacityProps(layer)) {
+        const first = [...Array(17).keys()].find((z) => z >= start && shows(layer, prop, z, properties));
+        if (first === undefined) {
+          pops.push(`${layer.id} ${prop}: no feature in GATED_FEATURES draws`);
+          continue;
+        }
+        checked++;
+        const at = (z) => opacityAt(layer.type, prop, layer.paint?.[prop] ?? 1, z, properties);
+        if (at(first) !== 0) pops.push(`${layer.id} ${prop} = ${at(first)} at z${first}`);
+        else if (!(at(first + 1) > 0)) pops.push(`${layer.id} ${prop} never fades in after z${first}`);
+      }
+    }
+    expect(pops).toEqual([]);
+    expect(checked).toBeGreaterThanOrEqual(Object.keys(GATED_FEATURES).length);
+  });
+
+  // MapLibre has to parse every curve per tile; a fade must not balloon it.
+  it('keeps every faded opacity a modest expression', () => {
+    for (const layer of style.layers) {
+      for (const prop of opacityProps(layer)) {
+        expect(JSON.stringify(layer.paint?.[prop] ?? 1).length, `${layer.id} ${prop}`).toBeLessThan(6000);
+      }
+    }
+  });
+});

@@ -257,19 +257,16 @@ describe('a change of tile versions', () => {
     expect(tileVersionChanged(answer(null), answer(null))).toBe(false);
   });
 
-  // The installed packs' regions are a fresh object on every answer too.
-  // Compared by identity, every poll would read as a change. And a field that
-  // goes (absent means none) must count, or the overlay would stay filtered
-  // for a pack that is no longer there.
-  it('sees the public-land regions change, and only when they do', () => {
+  // The installed packs' regions are a fresh object on every answer.
+  // Compared by identity, every poll would read as a change; and the map has
+  // no use for them since public lands come from the pack alone. A pack that
+  // comes or goes moves the merged tiles' versions instead.
+  it('is not seen in the public-land regions alone', () => {
     const packs = (...regions) => ({ ...answer(null), publiclands: { regions } });
     expect(tileVersionChanged(packs('xa'), packs('xa'))).toBe(false);
-    expect(tileVersionChanged(packs('xa', 'xb'), packs('xb', 'xa'))).toBe(false);
-    expect(tileVersionChanged(packs('xa'), packs('xa', 'xb'))).toBe(true);
-    expect(tileVersionChanged(answer(null), packs('xa'))).toBe(true);
-    // The field is optional, and absent means none.
-    expect(tileVersionChanged(packs('xa'), answer(null))).toBe(true);
-    expect(tileVersionChanged(packs(), answer(null))).toBe(false);
+    expect(tileVersionChanged(packs('xa'), packs('xa', 'xb'))).toBe(false);
+    expect(tileVersionChanged(packs('xa'), answer(null))).toBe(false);
+    expect(tileVersionChanged(packs('xa'), { ...packs('xa', 'xb'), merged: 'x' })).toBe(true);
   });
 });
 

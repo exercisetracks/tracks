@@ -24,94 +24,7 @@ import { buildActivityTracks } from "./layers/activityTracks";
 import { buildCustomTracks } from "./layers/customTracks";
 import { buildSavedPlaces } from "./layers/savedPlaces";
 import { buildSmoke, buildWildfires } from "./layers/wildfires";
-
-// ── Systematic fade-in ────────────────────────────────────────────────────────
-// Many utility fills/lines/circles simply switch on at their `minzoom` with a
-// flat opacity, so they "pop" as you zoom in. withFadeIn() sweeps the assembled
-// layer list and, for any fill/line/circle/fill-extrusion that has a zoom floor
-// AND a plain (or unset) opacity, ramps that opacity 0→base over the first ~half
-// zoom level so the feature materialises instead of snapping in. Layers whose
-// opacity is already an expression — a deliberate zoom fade, or a feature-state
-// hover/selection glow — are left exactly as tuned; this only softens the ones
-// nobody hand-tuned. (Symbols are skipped: MapLibre already cross-fades label/
-// icon placement, and their text/icon opacities are individually tuned.)
-const FADE_ZOOM = 0.5;
-const FADE_OPACITY_PROPS = {
-  fill: ["fill-opacity"],
-  line: ["line-opacity"],
-  circle: ["circle-opacity", "circle-stroke-opacity"],
-  "fill-extrusion": ["fill-extrusion-opacity"],
-};
-
-function withFadeIn(layers) {
-  return layers.map((layer) => {
-    const props = FADE_OPACITY_PROPS[layer.type];
-    const mz = layer.minzoom;
-    if (!props || mz == null || mz < 3) return layer;
-    const paint = { ...(layer.paint || {}) };
-    let changed = false;
-    for (const prop of props) {
-      const cur = paint[prop];
-      // Only touch an unset or constant opacity — never rewrite a tuned
-      // expression (existing zoom fade, hover glow, data-driven alpha).
-      if (cur !== undefined && typeof cur !== "number") continue;
-      const base = cur === undefined ? 1 : cur;
-      if (base <= 0) continue; // invisible hit/hover layer — nothing to fade
-      paint[prop] = ["interpolate", ["linear"], ["zoom"], mz, 0, mz + FADE_ZOOM, base];
-      changed = true;
-    }
-    return changed ? { ...layer, paint } : layer;
-  });
-}
-
-// ── Per-feature fade-in ───────────────────────────────────────────────────────
-// withFadeIn softens a LAYER switching on. Roads and trails mostly appear
-// FEATURE by feature instead: each carries the zoom it first exists at
-// (`min_zoom`, the basemap's and the overlay's alike), so a minor road or a
-// side trail popped in whole at its zoom while the layer's own fade had
-// finished zooms earlier -- and the layer fades that did exist ramped over a
-// quarter of a zoom, which reads as a pop too. Here every road and trail line
-// fades in over the full zoom after the one it first appears at, as POI icons
-// do. The layer's own opacity curve stays as the ceiling (evaluated at each
-// integer zoom); opacities driven by feature-state or data are left alone.
-const FEATURE_FADE_SOURCE_LAYERS = new Set(["roads", "trails"]);
-
-/** A constant or plain zoom-interpolated opacity, evaluated at [z]; null for anything else. */
-function opacityAt(expr, z) {
-  if (expr === undefined) return 1;
-  if (typeof expr === "number") return expr;
-  if (!Array.isArray(expr) || expr[0] !== "interpolate" || JSON.stringify(expr[2]) !== '["zoom"]') return null;
-  const stops = expr.slice(3);
-  for (let i = 1; i < stops.length; i += 2) if (typeof stops[i] !== "number") return null;
-  if (z <= stops[0]) return stops[1];
-  for (let i = 2; i < stops.length; i += 2) {
-    if (z <= stops[i]) {
-      const [z0, v0, z1, v1] = [stops[i - 2], stops[i - 1], stops[i], stops[i + 1]];
-      return v0 + (v1 - v0) * (z - z0) / (z1 - z0);
-    }
-  }
-  return stops[stops.length - 1];
-}
-
-export function featureFade(base, from, to = 16) {
-  const out = ["interpolate", ["linear"], ["zoom"]];
-  for (let z = from; z <= to; z++) {
-    const ceiling = Math.round(opacityAt(base, z) * 1000) / 1000;
-    // Full from one zoom after the feature's first: 0 at its first zoom.
-    out.push(z, ["case", ["<=", ["ceil", ["coalesce", ["get", "min_zoom"], 0]], z - 1], ceiling, 0]);
-  }
-  return out;
-}
-
-function withFeatureFadeIn(layers) {
-  return layers.map((layer) => {
-    if (layer.type !== "line" || !FEATURE_FADE_SOURCE_LAYERS.has(layer["source-layer"])) return layer;
-    const cur = layer.paint?.["line-opacity"];
-    if (opacityAt(cur, 0) === null || (typeof cur === "number" && cur <= 0)) return layer;
-    const from = Math.max(3, Math.floor(layer.minzoom ?? 3));
-    return { ...layer, paint: { ...layer.paint, "line-opacity": featureFade(cur, from) } };
-  });
-}
+import { withFades } from "./fade";
 
 // ── Stable symbol placement ──────────────────────────────────────────────────
 // By default MapLibre runs viewport collision detection on every symbol layer:
@@ -126,8 +39,8 @@ function withFeatureFadeIn(layers) {
 // app.services.landuse_labels for public-land names), so the same features are
 // visible at a given zoom no matter where you pan. Sort keys still control draw
 // order; the *-optional flags are deleted because they only mean anything under
-// collision. Pairs with fadeDuration: 0 on the Map (useMapInit) so nothing
-// fades — symbols are simply there or not.
+// collision. Pairs with fadeDuration: 0 on the Map (useMapInit), so placement
+// never fades a symbol in or out; it fades in with the zoom instead (./fade.js).
 //
 // LINE-placed labels (road/trail/water names, contour figures) are exempt and
 // keep their tuned collision settings: their repeats are pinned to the line
@@ -171,20 +84,12 @@ function withStablePlacement(layers) {
  *   load, so for the phone this is the only way relief arrives at all.
  * @param merged  the web map's style: every vector archive in one source
  *   (mergeSources). The served style leaves it off.
- * @param packRegions  the regions whose public-land pack is installed
- *   (publiclands.js packRegions, from /api/tiles/version). The overlay's public
- *   lands in them are filtered out, so the pack alone draws them. The web map
- *   passes what its first version check found, so it never has to set the
- *   filter after load; the served style is generated with none, and the plan
- *   has the server write its own regions in as it serves it
- *   (docs/public-lands-plan.md).
  */
-export function buildStyle(version = "", { includeDem = false, merged = false, packRegions = [] } = {}) {
+export function buildStyle(version = "", { includeDem = false, merged = false } = {}) {
   const built = {
     ...buildSources(version),
     ...(includeDem ? buildDemSources(version) : {}),
   };
-  const publicLands = { regions: packRegions };
   const layers = [
     ...buildBackground(),
     // Nature reserves under the water, so a reserve's lakes stay blue (landuse.js).
@@ -200,8 +105,9 @@ export function buildStyle(version = "", { includeDem = false, merged = false, p
     // sit over veg: the alpine bare-rock/scree/glacier fills ramp to ~90%
     // opacity by z11 and were erasing the translucent wash exactly on the high
     // peaks ("mountains clipping through the wilderness tint"). The wash is
-    // ≤22% alpha, so the veg patterns still read through it.
-    ...buildPublicLands(publicLands),
+    // at most 36%, at the overview zooms, and under 10% close in, so the
+    // veg patterns still read through it.
+    ...buildPublicLands(),
     // City parks, gardens and fields: green over the land washes, which dim
     // them otherwise (landuse.js).
     ...buildParks(),
@@ -239,10 +145,10 @@ export function buildStyle(version = "", { includeDem = false, merged = false, p
     // BELOW every other label: MapLibre places symbols top layer first, and
     // these are the only point labels that collide, so they must come last —
     // after the names they have to stay clear of have claimed their space.
-    ...buildPublicLandBoundaryLabels(publicLands),
+    ...buildPublicLandBoundaryLabels(),
     ...buildLabels(),
     // Public-land area names — after the main labels so place/POI names win.
-    ...buildPublicLandLabels(publicLands),
+    ...buildPublicLandLabels(),
     // Past-activity tracks (heatmap) under the user's custom tracks.
     ...buildActivityTracks(),
     // User custom tracks (courses) above labels so the coloured line + selection
@@ -256,7 +162,9 @@ export function buildStyle(version = "", { includeDem = false, merged = false, p
     // HUD over the map by useGridOverlay (Grid toggle), so it isn't listed here.
   ];
 
-  const placed = withStablePlacement(withFeatureFadeIn(withFadeIn(underLabels(layers, ACTIVITY_TRACK_LAYERS))));
+  // Faded with the sources the layers name before mergeSources, which is
+  // where each archive's own minzoom is.
+  const placed = withStablePlacement(withFades(underLabels(layers, ACTIVITY_TRACK_LAYERS), built));
   const style = {
     version: 8,
     glyphs: "/api/fonts/{fontstack}/{range}.pbf",
@@ -310,7 +218,7 @@ export function underLabels(layers, moved) {
  *
  * The tile server renames every layer but the basemap's with its archive's prefix
  * (archives share layer names: the basemap and the overlay both have `water`,
- * and all three of basemap, overlay and public-land pack have `landuse`), so
+ * and the basemap and the public-land pack both have `landuse`), so
  * each layer here moves to the merged source under the prefixed name. The
  * basemap's z0-7 overview source reads the same URLs, which the browser has
  * already cached.

@@ -97,7 +97,7 @@ describe('the saved layer choices on a fresh map', () => {
   });
 });
 
-// Public lands are drawn twice over, from the pack and from the areas
+// Public lands are drawn in four layers from the public-land pack
 // (style/layers/publiclands.js), and the pieces that name their layers must
 // name all of them.
 describe('the public-land layers by name', () => {
@@ -136,8 +136,7 @@ describe('place labels', () => {
 
   it('a public-land name shows only while both Public Lands and Place Labels are on', () => {
     const base = initialToggles();
-    const names = ['publiclands_pack_labels', 'publiclands_overlay_labels',
-                   'publiclands_pack_boundary_labels', 'publiclands_overlay_boundary_labels'];
+    const names = ['publiclands_pack_labels', 'publiclands_pack_boundary_labels'];
     for (const [publiclands, labels, want] of [
       [true, true, 'visible'], [false, true, 'none'], [true, false, 'none'], [false, false, 'none'],
     ]) {

@@ -7,7 +7,6 @@ import { api } from "../../../api/client";
 import { buildStyle, MERGED_SOURCE } from "../style";
 import { buildSourceUrl, buildDemSources } from "../style/sources";
 import { buildHillshade, hillshadeBeforeId } from "../style/layers/hillshade";
-import { packRegions } from "../style/layers/publiclands";
 import { spriteBase, spriteVersion } from "../utils/sprite";
 import { installMissingTrailLogo } from "../trailBadge";
 import { MAX_PITCH } from "./use3D";
@@ -98,15 +97,9 @@ self.addProtocol('${PMT_PROTOCOL}', async (params, abortController) => {
  *   ensureDemSource finds them already there. Without a version (the endpoint
  *   failed or was slow), the style is what it always was and refreshTiles does
  *   it all after load.
- * - The overlay's public lands filtered to the installed packs' regions
- *   (`tileVersion.publiclands`), so where a pack draws a region the overlay
- *   does not draw it again. Those filters are on the merged source, where a
- *   setFilter after load would reload it whole; carried here, refreshTiles
- *   (applyPackRegions) finds them already set. Without a version, no region
- *   is filtered, and refreshTiles sets them once it has one.
  */
 export function webStyle(origin = window.location.origin, spriteVersion = null, tileVersion = null) {
-  const style = buildStyle("", { merged: true, packRegions: packRegions(tileVersion) });
+  const style = buildStyle("", { merged: true });
   const sprite = new URL(spriteBase(spriteVersion), origin).href;
   if (!tileVersion) return { ...style, sprite };
 
