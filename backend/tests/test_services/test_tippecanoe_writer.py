@@ -262,7 +262,7 @@ def test_an_overlay_holds_nothing_but_public_lands_at_z4_and_z5(tmp_path):
     tw.features_to_ndjson([(LineString([(-110.4, 40.0), (-109.6, 40.4)]),
                             {"kind": "route", "route": 1, "min_zoom": 3}, 3)], trails, layer="trails")
     tw.features_to_ndjson([(Polygon([(-111, 39.5), (-109, 39.5), (-109, 41), (-111, 41), (-111, 39.5)]),
-                            {"cat": "forest", "min_zoom": 4, "region": "us"}, 4)], landuse, layer="landuse")
+                            {"cat": "forest", "min_zoom": 4}, 4)], landuse, layer="landuse")
     out = tmp_path / "overlay.pmtiles"
     assert tw.build_overlay({"trails": trails, "landuse": landuse}, out, max_zoom=7) == 2
     from pmtiles.reader import MmapSource, Reader
@@ -270,5 +270,4 @@ def test_an_overlay_holds_nothing_but_public_lands_at_z4_and_z5(tmp_path):
         assert Reader(MmapSource(f)).header()["min_zoom"] == tw.OVERLAY_MIN_ZOOM == 4
     found = inventory.tile_attributes(out)
     assert found["landuse"]["cat"][1:] == [4, 7]
-    assert found["landuse"]["region"][1:] == [4, 7]
     assert found["trails"]["kind"][1:] == [6, 7]

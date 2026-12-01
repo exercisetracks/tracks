@@ -52,7 +52,9 @@ OVERLAY_LAYERS = ("trails", "water", "areas", "infra", "landuse")
 #: Sources whose layer names are the overlay's own: the overlay archive served
 #: alone (the phone's style), and the web map's merged source, where each
 #: overlay layer carries the `ov_` prefix (go-pmtiles/merged, server/join.go).
-OVERLAY_SOURCES = {"overlay": "", "tiles": "ov_"}
+#: The public lands' `landuse` layer is master_publiclands, written through the
+#: same allow-list: `publiclands` alone, `pl_` in the merged source.
+OVERLAY_SOURCES = {"overlay": ("",), "publiclands": ("",), "tiles": ("ov_", "pl_")}
 
 _REPO = Path(__file__).resolve().parents[3]
 _STATIC = Path(__file__).resolve().parents[1] / "static"
@@ -105,10 +107,11 @@ def style_reads(style: dict) -> dict[str, dict[str, set[str]]]:
         src = layer.get("source")
         target = None
         if src in OVERLAY_SOURCES:
-            prefix = OVERLAY_SOURCES[src]
             sl = layer.get("source-layer") or ""
-            if sl.startswith(prefix) and sl[len(prefix):] in OVERLAY_LAYERS:
-                target = sl[len(prefix):]
+            for prefix in OVERLAY_SOURCES[src]:
+                if sl.startswith(prefix) and sl[len(prefix):] in OVERLAY_LAYERS:
+                    target = sl[len(prefix):]
+                    break
         if target is None:
             continue
         for part in ("filter", "layout", "paint"):

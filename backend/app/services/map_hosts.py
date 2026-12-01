@@ -37,16 +37,6 @@ OVERPASS_HOSTS = (
 )
 # Routing's own downloads (brouter_downloader), not needed to download an area.
 ROUTING_HOSTS = ("brouter.de", "raw.githubusercontent.com")
-# The public-lands packs (services.publiclands_packs): GitHub release assets,
-# and the two hosts GitHub hands their downloads on to. Optional — an area
-# installs without them, and draws public lands from its own data — so an area
-# download is not refused when DNS blocks them, but they are in every list of
-# names to allow, so one round of allowing covers the packs too. This is a
-# list for a DNS filter's allow list; the allowlist the download itself is
-# held to is publiclands_packs.ALLOWED_HOSTS, which names the same hosts.
-PUBLICLANDS_HOSTS = (
-    "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
-)
 
 # The resolver's whole answer has this long; a filter answers in milliseconds,
 # so this only matters when DNS itself is down.
@@ -62,12 +52,6 @@ def download_hosts() -> list[str]:
             hosts.append(host)
     hosts += [*OSM_HOSTS, *OVERPASS_HOSTS, GLYPH_HOST]
     return list(dict.fromkeys(hosts))
-
-
-def allow_hosts() -> list[str]:
-    """Every name to allow in a DNS filter for the maps: what an area download
-    needs, then the public-lands packs."""
-    return list(dict.fromkeys([*download_hosts(), *PUBLICLANDS_HOSTS]))
 
 
 # The resolver, through one name so tests can answer for it (the conftest
@@ -116,13 +100,13 @@ class MapHostsBlocked(RuntimeError):
     """DNS will not resolve hosts a map download needs. The message is for the
     person who runs the filter: what is blocked, and everything to allow."""
 
-    def __init__(self, blocked: dict[str, str], needed: list[str], what: str = "maps"):
+    def __init__(self, blocked: dict[str, str], needed: list[str]):
         self.blocked, self.needed = blocked, needed
         names = list(blocked)
         null = any(v == "blocked" for v in blocked.values())
         how = ("answers with a null address for" if null else "cannot find")
         super().__init__(
-            f"This network's DNS {how} {_join(names)}, so {what} cannot download. "
+            f"This network's DNS {how} {_join(names)}, so maps cannot download. "
             f"That is usually a DNS filter or ad blocker (AdGuard Home, Pi-hole, "
             f"NextDNS). Allow these there, then try again: {', '.join(needed)}."
         )
@@ -130,14 +114,15 @@ class MapHostsBlocked(RuntimeError):
 
 def check_download_hosts() -> None:
     """Raise MapHostsBlocked when DNS is blocking any host a download needs."""
-    blocked = blocked_hosts(download_hosts())
+    needed = download_hosts()
+    blocked = blocked_hosts(needed)
     if blocked:
-        raise MapHostsBlocked(blocked, allow_hosts())
+        raise MapHostsBlocked(blocked, needed)
 
 
 def allow_list_hint() -> str:
     """The sentence a connection failure ends with: everything to allow at once."""
-    return f"Map downloads use: {', '.join(allow_hosts())}."
+    return f"Map downloads use: {', '.join(download_hosts())}."
 
 
 def _join(names: list[str]) -> str:

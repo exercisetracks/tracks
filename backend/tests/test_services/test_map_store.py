@@ -16,6 +16,7 @@ from app.services import map_store, tile_archives
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+    monkeypatch.setattr(map_store, "_publiclands_failed", None)
     return tmp_path
 
 
@@ -111,3 +112,151 @@ def test_no_overlay_parts_left_removes_the_served_overlay(store):
     master.write_bytes(b"stale")
     assert map_store.rebuild_overlay() == 0
     assert not master.exists()
+
+
+# ── Public lands ─────────────────────────────────────────────────────────────
+# master_publiclands is the union of every area's parcel files, built by real
+# tippecanoe: what matters is which names and shapes a browser would get.
+
+def _parcels(rid, parcels, name="parcels.ndjson", age=0):
+    """Write area `rid`'s parcel file: [(pid, shapely geom, tags)]. `age`
+    seconds back dates it, as an area built earlier would be."""
+    import os
+    import time
+
+    from shapely.geometry import mapping
+
+    from app.services import landuse_builder
+    d = map_store.area_dir(rid)
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / name
+    path.write_text("".join(landuse_builder.parcel_line(pid, mapping(g), t) for pid, g, t in parcels))
+    when = time.time() - age
+    os.utime(path, (when, when))
+    return path
+
+
+def _master_names():
+    """Every name the public-lands master draws, across all its tiles."""
+    import gzip
+
+    import mapbox_vector_tile
+    from pmtiles.reader import MmapSource, Reader, all_tiles
+    names = set()
+    with open(map_store.master_path(map_store.MASTER_PUBLICLANDS), "rb") as f:
+        for _, data in all_tiles(MmapSource(f)):
+            if data[:2] == b"\x1f\x8b":
+                data = gzip.decompress(data)
+            for layer in mapbox_vector_tile.decode(data).values():
+                names |= {feat["properties"]["name"] for feat in layer["features"]
+                          if feat["properties"].get("name")}
+    return names
+
+
+def _forest(name):
+    return {"boundary": "protected_area", "name": name,
+            "operator": "United States Forest Service"}
+
+
+FOREST_BOX = box(-120.2, 44.2, -119.8, 44.6)   # astride A and B's shared edge
+OTHER_BOX = box(-120.9, 44.2, -120.7, 44.4)     # only A reaches it
+
+needs_tippecanoe = pytest.mark.skipif(
+    __import__("shutil").which("tippecanoe") is None, reason="tippecanoe not installed")
+
+
+@needs_tippecanoe
+def test_a_parcel_two_areas_share_is_drawn_once(store):
+    """Both areas reach the forest on their shared edge, and each keeps a copy.
+    The copies are told apart by OSM id, not by shape: built from extracts a
+    month apart, the newer one renamed, the map printed both names over the
+    same forest. The newer area's copy is the one drawn."""
+    _parcels(1, [("r7", FOREST_BOX, _forest("Old Name Forest"))], age=3600)
+    _parcels(2, [("r7", FOREST_BOX, _forest("New Name Forest"))])
+    map_store.rebuild_publiclands()
+    assert _master_names() == {"New Name Forest"}
+
+
+@needs_tippecanoe
+def test_removing_an_area_drops_the_parcels_only_it_held(store):
+    """The forest both areas reach stays; the one only A reached goes with A,
+    rather than staying on the map over ground no area covers any more."""
+    import shutil
+    _parcels(1, [("r7", FOREST_BOX, _forest("Shared Forest")), ("w9", OTHER_BOX, _forest("Own Forest"))])
+    _parcels(2, [("r7", FOREST_BOX, _forest("Shared Forest"))])
+    map_store.rebuild_publiclands()
+    assert _master_names() == {"Shared Forest", "Own Forest"}
+    shutil.rmtree(map_store.area_dir(1))
+    map_store.rebuild_publiclands()
+    assert _master_names() == {"Shared Forest"}
+
+
+def test_with_no_parcels_there_is_no_master(store):
+    """Nothing to draw is no archive, not an empty one the map would still
+    ask for tiles from."""
+    master = map_store.master_path(map_store.MASTER_PUBLICLANDS)
+    master.write_bytes(b"stale")
+    _parcels(1, [])
+    assert map_store.rebuild_publiclands() == 0
+    assert not master.exists()
+
+
+@needs_tippecanoe
+def test_the_master_is_rebuilt_when_the_areas_change(store, monkeypatch):
+    """Adding or removing an area ends in rebuild_overlay, which brings the
+    public lands with it; the build queue's every pass (ensure_publiclands)
+    catches what that missed, and does nothing when the parcels have not
+    changed — it runs every few seconds."""
+    from app.services import tippecanoe_writer
+    monkeypatch.setattr(tippecanoe_writer, "merge_overlays", lambda *a, **k: None)
+    monkeypatch.setattr(tile_archives, "tile_count", lambda p: 0)
+    built = []
+    real = map_store.rebuild_publiclands
+    monkeypatch.setattr(map_store, "rebuild_publiclands", lambda **k: built.append(1) or real(**k))
+    map_store.area_dir(1).mkdir(parents=True)
+    (map_store.area_dir(1) / "overlay.pmtiles").write_bytes(b"part")
+    _parcels(1, [("r7", FOREST_BOX, _forest("A Forest"))])
+    map_store.rebuild_overlay()
+    assert len(built) == 1 and _master_names() == {"A Forest"}
+
+    map_store.ensure_publiclands()
+    assert len(built) == 1, "the parcels have not changed since"
+    _parcels(2, [("r8", OTHER_BOX, _forest("B Forest"))])
+    map_store.ensure_publiclands()
+    assert len(built) == 2, "an area's parcels arrived without rebuild_overlay"
+    assert _master_names() == {"A Forest", "B Forest"}
+    map_store.ensure_publiclands()
+    assert len(built) == 2
+
+    map_store.master_path(map_store.MASTER_PUBLICLANDS).unlink()
+    map_store.ensure_publiclands()
+    assert len(built) == 3, "a master removed by hand is built again"
+
+
+def test_a_failed_build_keeps_the_last_master_and_is_not_retried_every_pass(store, monkeypatch):
+    """The old master keeps serving, the area that triggered the rebuild does
+    not fail for it, and the queue does not rebuild the same inputs every
+    three seconds; new inputs are tried again."""
+    from app.services import tippecanoe_writer
+    master = map_store.master_path(map_store.MASTER_PUBLICLANDS)
+    master.write_bytes(b"previous")
+    calls = []
+
+    def broken(*a, **k):
+        calls.append(1)
+        raise RuntimeError("tippecanoe died")
+
+    monkeypatch.setattr(tippecanoe_writer, "build_overlay", broken)
+    monkeypatch.setattr(tippecanoe_writer, "merge_overlays", lambda *a, **k: None)
+    monkeypatch.setattr(tile_archives, "tile_count", lambda p: 0)
+    map_store.area_dir(1).mkdir(parents=True)
+    (map_store.area_dir(1) / "overlay.pmtiles").write_bytes(b"part")
+    _parcels(1, [("r7", FOREST_BOX, _forest("A Forest"))])
+    map_store.rebuild_overlay()   # does not raise
+    assert master.read_bytes() == b"previous"
+    map_store.ensure_publiclands()
+    map_store.ensure_publiclands()
+    assert len(calls) == 1
+    _parcels(2, [("r8", OTHER_BOX, _forest("B Forest"))])
+    map_store.ensure_publiclands()
+    assert len(calls) == 2

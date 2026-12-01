@@ -289,12 +289,6 @@ def _recover_map_data() -> None:
                 threading.Thread(target=start_dem_download, daemon=True,
                                  name="dem-recovery").start()
 
-        # The public-lands packs: any dropped into import/ while the server
-        # was down, a newer pack in the index, and the download a restart
-        # interrupted. On its own thread, as every check is.
-        from app.services import publiclands_packs
-        publiclands_packs.request_refresh()
-
     # Interrupted builds and removals need nothing here: the build queue
     # (services.map_builds) resumes any area left mid-build the first time a
     # worker takes its lock, from the last phase that finished.
@@ -329,9 +323,7 @@ def _ensure_map_dirs() -> None:
     """
     import os as _os
     base = Path(settings.map_data_dir)
-    # publiclands/import is where an admin drops a pack by hand
-    # (services.publiclands_packs); made here so it is there to be found.
-    for sub in ("regions", "brouter/segments4", "fonts", "sprite", "publiclands/import"):
+    for sub in ("regions", "brouter/segments4", "fonts", "sprite"):
         _os.makedirs(base / sub, exist_ok=True)
 
 _EXERCISE_LIBRARY_CACHE: dict | None = None

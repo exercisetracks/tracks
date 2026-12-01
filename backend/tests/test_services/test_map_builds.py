@@ -79,6 +79,7 @@ def phases(monkeypatch, reg):
     def overlay(owned, out, progress=None, cancel=None):
         ran.append(("overlay", owned.bounds))
         out.write_bytes(b"o")
+        map_store.parcels_path(out).write_text("")
         return True
 
     from app.routes.regions import thematic
@@ -121,6 +122,7 @@ class TestBuild:
             "rebuild_overlay",
         ]
         assert (map_store.area_dir(1) / "overlay.pmtiles").exists()
+        assert (map_store.area_dir(1) / "parcels.ndjson").exists(), "its public land, for the master"
         assert not map_store.work_dir(1).exists(), "the scratch goes once it is published"
 
     def test_the_progress_bar_only_moves_forward(self, reg, phases, monkeypatch):
@@ -195,6 +197,10 @@ class TestOverlayUpgrade:
         """A fix to the overlay (public land past the box) reaches areas already
         installed without downloading their maps again."""
         reg.add(1, "installed", (-121, 44, -120, 45), owned=map_store.geojson(box(-121, 44, -120.5, 45)))
+        handed = map_store.area_dir(1)
+        handed.mkdir(parents=True)
+        (handed / "overlay-from-9.pmtiles").write_bytes(b"o")
+        (handed / "parcels-from-9.ndjson").write_text("")
         map_builds.upgrade_overlays()
         assert reg.rows[1]["status"] == "queued"
         map_builds.build(reg.rows[1])
@@ -202,6 +208,9 @@ class TestOverlayUpgrade:
         assert phases == [("overlay", (-121.0, 44.0, -120.5, 45.0)), "rebuild_overlay"], \
             "only the overlay, over the ground it already owned"
         assert (map_store.area_dir(1) / "overlay.version").read_text() == str(map_builds.OVERLAY_VERSION)
+        assert (map_store.area_dir(1) / "parcels.ndjson").exists()
+        assert not list(handed.glob("*-from-9.*")), \
+            "the new part covers the ground handed over; its parcels would be drawn on regardless"
         map_builds.upgrade_overlays()
         assert reg.rows[1]["status"] == "installed", "once is enough"
 
@@ -235,6 +244,8 @@ class TestOwnership:
         handed = [p for p in phases if isinstance(p, tuple) and p[0] == "overlay"]
         assert len(handed) == 1
         assert (map_store.area_dir(2) / "overlay-from-1.pmtiles").exists(), "the oldest heir"
+        assert (map_store.area_dir(2) / "parcels-from-1.ndjson").exists(), \
+            "the public land of the ground handed over goes with it"
         assert shape(reg.rows[2]["owned"]).covers(box(-120.8, 44, -120, 45))
         assert not map_store.area_dir(1).exists()
 

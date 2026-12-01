@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 # "overview"/"dem" are byte downloads; "contours"/"routes" are first-setup
 # generation tasks surfaced in the same first-run progress toast.
-DownloadId = Literal["overview", "dem", "contours", "routes", "publiclands"]
+DownloadId = Literal["overview", "dem", "contours", "routes"]
 DownloadStatus = Literal["idle", "downloading", "complete", "error"]
 
 _STATE_FILE = Path(settings.map_data_dir) / ".download_state.json"

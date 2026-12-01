@@ -12,7 +12,7 @@ has been removed. These are the answers the Go server must give. The rules
 behind them are in [docs/merged-tiles-spec.md](../../docs/merged-tiles-spec.md).
 
 They were first captured from that Python's route before it went. Since the
-public-lands packs (spec §10) they come from the reference join that
+public-lands archive joined (spec §10) they come from the reference join that
 `make_fixtures.py` carries: the Python as it stood at commit `12f5e8d`, the
 last with it, plus the rules added since, each marked where it is made.
 Carried over, it gives the captured goldens back byte for byte from the
@@ -59,9 +59,7 @@ Python.
 ```
 { "cases": [ {
     "name":    what the case exercises,
-    "request": { "z", "x", "y", "v" (null: no v at all), "path",
-                 "manifest": the tile-versions.json beside the archives for
-                             this case; absent when there is none },
+    "request": { "z", "x", "y", "v" (null: no v at all), "path" },
     "status":  200 or 204,
     "headers": response headers, lower-case, without content-length,
     "body_sha256": SHA-256 of the UNgzipped body (200 only),

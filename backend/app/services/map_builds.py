@@ -36,8 +36,8 @@ itself in `phases_done`, so an interrupted build resumes at the next phase:
 4. `contours` — traced from master_dem for the box and a ring around it, so
    the seam with neighbouring areas is traced from both sides; published.
 5. `basemap` — published into master_basemap_detail.
-6. `publish` — the overlay part moves into the area's directory and
-   master_overlay is rebuilt.
+6. `publish` — the overlay part and its parcel file move into the area's
+   directory, and master_overlay and master_publiclands are rebuilt.
 
 Only then is the area `installed`. A failure stops the build with the phase
 named in the error; whatever was published stays harmlessly (those tiles are
@@ -95,9 +95,12 @@ PHASES = ("extract", "overlay", "dem", "contours", "basemap", "publish")
 #      centre labels carry label_z (ranked against each other and the planet
 #      basemap's towns), edge points only from z12; Wilderness Study Areas no
 #      longer drawn as wilderness, BLM field-office polygons drawn as unnamed
-#      BLM land. Also due whenever the region table (publiclands_regions)
-#      changes.
-OVERLAY_VERSION = 3
+#      BLM land.
+#   4: public land leaves the part: every public-land parcel touching the
+#      area's ground is kept whole in a parcel file beside it, and
+#      master_publiclands is drawn from every area's (map_store); no `region`
+#      tag; nature reserves from z7.
+OVERLAY_VERSION = 4
 _BUILD_STATUSES = {"downloading", "downloading_dem", "merging", "trails", "contours"}
 _TEARDOWN_STATUSES = {"deleting", "cancelling"}
 
@@ -321,14 +324,19 @@ def build(job: dict) -> None:
             if phase not in done:
                 status("merging", 0, "Adding trails…")
                 part = work / "overlay.pmtiles"
+                parcels = map_store.parcels_path(part)
                 dest = map_store.area_dir(rid)
                 dest.mkdir(parents=True, exist_ok=True)
-                if part.exists():
+                if part.exists() or parcels.exists():
                     # The new part covers all the ground this area owns, any
                     # handed over from removed neighbours included.
-                    for old in dest.glob("overlay-from-*.pmtiles"):
+                    for old in [*dest.glob("overlay-from-*.pmtiles"),
+                                *dest.glob("parcels-from-*.ndjson")]:
                         old.unlink()
+                if part.exists():
                     shutil.move(str(part), dest / "overlay.pmtiles")
+                if parcels.exists():
+                    shutil.move(str(parcels), dest / parcels.name)
                 (dest / "overlay.version").write_text(str(OVERLAY_VERSION))
                 map_store.rebuild_overlay(cancel=cancel,
                                           progress_cb=lambda pct, detail=None: status("merging", pct, detail or "Adding trails…"))
@@ -661,8 +669,12 @@ def recover_missing_masters() -> None:
     They are rebuilt from their boxes — the old answer, marking them failed for
     someone to notice and re-download one by one, assumed per-area copies the
     masters could be reassembled from. Contours alone missing are retraced from
-    master_dem without re-downloading anything.
+    master_dem without re-downloading anything. The public lands are rebuilt
+    from the areas' parcel files when they were not built from the ones there
+    now (map_store.ensure_publiclands): a rebuild that failed, or a removed
+    master.
     """
+    map_store.ensure_publiclands()
     installed = [r for r in region_registry.list_active() if r["status"] == "installed"]
     if not installed:
         return

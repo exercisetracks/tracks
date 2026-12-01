@@ -102,15 +102,6 @@ SPDX-FileCopyrightText = "2026 Hawk Fugagli"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
-# The public-lands region table, GeoJSON, which cannot hold a comment. It is
-# written by backend/scripts/build_publiclands_regions.py from Natural Earth's
-# 1:10m admin-0 countries (https://www.naturalearthdata.com), which are in the
-# public domain and add no terms of their own; the script says how.
-path = "backend/app/data/publiclands_regions.geojson"
-SPDX-FileCopyrightText = "2026 Hawk Fugagli"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-
-[[annotations]]
 # go.sum is written by the go tool and cannot hold a comment (go.mod carries
 # its own header). It lists checksums of the merged tile server's
 # dependencies, not their code.

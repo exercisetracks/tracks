@@ -124,7 +124,7 @@ func TestAStaleVersionIsRefusedRatherThanCached(t *testing.T) {
 	h, _ := newTestHandler(t, fixtureArchives(t), 1<<20)
 	const p = "/tiles/merged/12/2048/2048.mvt"
 	for _, v := range []string{"1", "0-0-0-0-0-0-0", "1700000000-0-1700000002-0-0-0-0",
-		"1700000000-0-1700000001-0-0-0"} { // the last: as before the public-lands packs
+		"1700000000-0-1700000001-0-0-0"} { // the last: as before public lands joined
 		rec := get(h, p+"?v="+v)
 		if rec.Code != http.StatusConflict || rec.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("v=%s: %d %q, want 409 no-store", v, rec.Code, rec.Header().Get("Cache-Control"))

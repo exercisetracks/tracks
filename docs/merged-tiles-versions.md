@@ -32,8 +32,7 @@ a version the server refuses, or cached under the wrong one.
   "archives": {
     "planet_basemap.pmtiles": {"ino": 1835011, "size": 18204517712, "mtime_ns": 1763912345123456789},
     "master_overlay.pmtiles": {"ino": 1835342, "size": 412559104, "mtime_ns": 1764400000987654321}
-  },
-  "publiclands": {"regions": ["us"]}
+  }
 }
 ```
 
@@ -43,9 +42,8 @@ a version the server refuses, or cached under the wrong one.
 | `cell_zoom` | Always `8`. Written so a reader can check it rather than assume it. |
 | `low` | The version of every tile with z < 8. |
 | `default` | The version of every tile with z ≥ 8 whose cell is not in `cells`. |
-| `cells` | One version per z8 cell that has map areas near it, keyed `"x/y"` (the z8 tile's x and y, decimal, no zoom). |
+| `cells` | One version per z8 cell that has map areas near it or public lands in it, keyed `"x/y"` (the z8 tile's x and y, decimal, no zoom). |
 | `archives` | Which files the versions were computed from: for each of the merged tile's seven archives that existed then, keyed by file name, its inode (`ino`), `size` in bytes and mtime in nanoseconds (`mtime_ns`), all integers. A missing archive is left out. Added within schema 1: a file without it is from an older backend (The Go server, below, says what that means). |
-| `publiclands` | Optional. `{"regions": [...]}`: the regions whose public-lands pack is installed, as lowercase ISO 3166-1 alpha-2 codes, read from the public-lands master itself (`publiclands_packs.master_regions`), so it can only name what is served. Left out when there is none, and absent means none. Added within schema 1. It changes bytes, not versions: what it does to a tile is in [merged-tiles-spec.md](merged-tiles-spec.md) §10. |
 
 Every version is 16 lowercase hex characters: an opaque string. Readers
 compare versions for equality and put them in URLs; they never parse them or
@@ -84,18 +82,19 @@ rewritten around it.
   identity, and the place digests of every cell not in `cells` (or the places
   archive's identity when there are no digests).
 - **`low`** hashes `default` and every entry of `cells`.
-- **The public-lands packs** (`master_publiclands.pmtiles`), when the file
-  exists, add its identity to every cell's version and to `default`, and so
-  to `low`. A pack covers a whole region, inside the areas and out, so
-  installing, updating or removing one moves every version. The regions are
-  read from the same file, so a change of `publiclands.regions` always comes
-  with new versions, and a browser never keeps a tile joined under the old
-  list. Without the file nothing is added: an install with no pack keeps the
-  versions it had before packs existed.
+- **The public lands** (`master_publiclands.pmtiles`), when the file
+  exists, add its identity to the version of every cell its header's bounds
+  cover, and so to `low`. Those cells are listed even with no area near them:
+  the master holds whole parcels, which reach past the areas' edges
+  ([public-lands-plan.md](public-lands-plan.md)). It is rebuilt on every area
+  change, so in `default` it would send every browser back for the whole
+  planet each time. Bounds covering more than 16,384 cells (a parcel across
+  the antimeridian spans the world) put its identity in `default` instead,
+  which is coarse but never stale. Without the file nothing is added.
 
-The cells listed are exactly those with an area within 0.1° of them. When an
-area is removed, the cells only it was near leave the list and go back to
-`default`.
+The cells listed are exactly those with an area within 0.1° of them, and
+those the public lands' bounds cover. When an area is removed, the cells only
+it was near leave the list and go back to `default`.
 
 ### Place digests
 
@@ -161,9 +160,7 @@ has always served.
   every tile, and refuses a per-cell one with a 409, as for any stale `v`.
   It does not keep serving from a manifest it read earlier, because the file
   was removed precisely because those versions may be stale. An unreadable
-  file, or one with a malformed field, counts as missing (`publiclands` is
-  the one exception, below). It then knows of no packs, and keeps the
-  overlay's landuse in every tile: bytes the style hides, never a gap.
+  file, or one with a malformed field, counts as missing.
 
 ## The Go server
 
@@ -186,16 +183,6 @@ has always served.
   replaced. An archive the record does not list, or one it lists that is
   gone, is a mismatch too; missing on both sides matches. That closes the
   race in Limits below, on this server's side.
-- **The regions.** `publiclands.regions` is read with the rest of the file.
-  Inside its band, the overlay's `landuse` is left out of a tile when every
-  feature in it is in a listed region (spec §10), so the list changes a
-  tile's bytes with no archive changing. It is therefore part of the key the
-  server caches joined tiles under: a tile built under one list is never
-  served under another. A `publiclands` of any other shape means no packs,
-  and the rest of the file is still used. The strictness above protects the
-  versions, and the regions are not versions: read as none, they cost the
-  bytes of a layer the style hides, where refusing the file would refuse
-  every per-cell `v` the backend hands out.
 - **Why not times.** The obvious rule, "the archive changed before the
   manifest was written", has to use the archive's ctime, since its mtime can
   be long before its rename. But ctime also moves on `chown` and `chmod`.
@@ -215,10 +202,7 @@ It keeps every field it returned before (each archive's mtime under its name,
 and `merged`), for the phone and for older web clients. It adds `cells`: the
 contents of `tile-versions.json` as written, or `null` when there is none.
 The endpoint reads the same file the Go server reads, so the two cannot
-disagree. It also adds `publiclands`, in the same shape as the file's: the
-file's own copy when there is one, so the regions the browser filters by
-and the tiles' versions describe the same master; read from the master when
-there is no file; left out when there are no packs.
+disagree.
 
 ## Limits
 

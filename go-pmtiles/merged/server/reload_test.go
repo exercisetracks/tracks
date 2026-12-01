@@ -102,10 +102,8 @@ func TestManyRequestsDuringReplacesNeitherRaceNorFail(t *testing.T) {
 	paths := []string{}
 	want := map[string][]byte{}
 	for _, c := range loadGoldens(t) {
-		if c.Request.V != nil || c.Request.Manifest != nil {
-			// Unversioned only: the version moves under them. And without a
-			// manifest, which this directory does not have.
-			continue
+		if c.Request.V != nil {
+			continue // unversioned only: the version moves under them
 		}
 		rec := get(h, c.Request.Path)
 		paths = append(paths, c.Request.Path)

@@ -52,7 +52,7 @@ from app.services.osm_source.region_parse import (
 )
 from app.services.osm_source.select import select
 from app.services.osm_source.streaming import (
-    export_geojson, iter_geojson_features, parse_route_relations,
+    export_geojson, iter_geojson_features, iter_geojson_records, parse_route_relations,
     prepare_region_pbf,
 )
 
@@ -66,7 +66,7 @@ __all__ = [
     # download / extract
     "ensure_source",
     # streaming export path
-    "prepare_region_pbf", "export_geojson", "iter_geojson_features",
+    "prepare_region_pbf", "export_geojson", "iter_geojson_features", "iter_geojson_records",
     "parse_route_relations",
     # cached region elements + cell planning
     "region_elements", "clear_cache", "plan_build_cells",

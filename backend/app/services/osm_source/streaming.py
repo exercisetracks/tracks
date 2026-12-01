@@ -42,9 +42,12 @@ def export_geojson(region_pbf: Path, cancel=None) -> Path | None:
     """``osmium export`` a region PBF → a GeoJSONSeq file (point/line/polygon)."""
     out = region_pbf.with_suffix(".geojsonl")
     out.unlink(missing_ok=True)
+    # `-u type_id` gives each feature its OSM identity ("w10", "a41"): a
+    # public-land parcel is kept by that id, so the parcels two areas share are
+    # drawn once (landuse_builder.parcel_id).
     ok = _run_osmium([
         "export", str(region_pbf), "-f", "geojsonseq",
-        "--geometry-types=point,linestring,polygon", "-O", "-o", str(out),
+        "--geometry-types=point,linestring,polygon", "-u", "type_id", "-O", "-o", str(out),
     ], timeout=1800, cancel=cancel)
     if not ok or not out.exists():
         out.unlink(missing_ok=True)
@@ -58,6 +61,13 @@ def iter_geojson_features(geojson_path: Path):
     GeoJSONSeq lines are RS-delimited (RFC 8142) — the leading ``\\x1e`` is stripped.
     Streamed line-by-line so a continent-scale export never loads into memory.
     """
+    for _, geom, tags in iter_geojson_records(geojson_path):
+        yield geom, tags
+
+
+def iter_geojson_records(geojson_path: Path):
+    """Yield ``(feature_id, geometry_dict, tags_dict)``: as iter_geojson_features,
+    with the feature's id (export_geojson's ``type_id``; None without one)."""
     with open(geojson_path, "r", encoding="utf-8") as fh:
         for line in fh:
             line = line.strip().lstrip("\x1e")
@@ -69,7 +79,7 @@ def iter_geojson_features(geojson_path: Path):
                 continue
             geom = feat.get("geometry")
             if geom:
-                yield geom, (feat.get("properties") or {})
+                yield feat.get("id"), geom, (feat.get("properties") or {})
 
 
 def parse_route_relations(region_pbf: Path) -> list[dict]:

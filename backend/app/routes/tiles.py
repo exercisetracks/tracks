@@ -12,10 +12,6 @@ install invalidates only the cells it touched. The per-archive fields and the
 single `merged` version stay, for the phone and for clients from before the
 manifest, and as the fallback when `cells` is null.
 
-It also says, as `publiclands.regions`, which regions' public land comes
-from a pack (services.publiclands_packs), so the map can leave those regions
-out of the overlay's own public land.
-
 The merged tiles are not served here: /api/tiles/merged/* is the Go tile
 server's (go-pmtiles/merged, the tiles-merged service; Caddy routes it), which
 reads the same manifest and reproduces `merged` as its fallback version.
@@ -35,8 +31,8 @@ router = APIRouter(prefix="/tiles", tags=["tiles"])
 # fetched fresh on the next zoom-in, so the basemap never visibly reloads.
 # planet_dem_z7 is listed so the browser's z0-7 relief URL carries a version
 # too and is cached for good, instead of revalidated tile by tile.
-# master_publiclands is the public-lands packs (services.publiclands_packs),
-# a source of its own on the phone.
+# master_publiclands is the public lands around the areas (map_store), a
+# source of its own on the phone.
 TILESETS = ["master_dem", "master_contours", "master_overlay", "master_routes", "planet_dem_z7",
             "master_pois", "master_publiclands"]
 
@@ -63,16 +59,4 @@ def tiles_version():
         map_store.write_tile_versions()
         manifest = map_store.read_tile_versions()
     versions["cells"] = manifest
-    # The regions whose public land comes from a pack: the map leaves those
-    # regions out of the overlay's own public land, which the pack draws
-    # instead (docs/public-lands-plan.md). The manifest's copy when there is
-    # one, so this and the tiles' versions describe the same master; absent,
-    # like the manifest's, when there are none.
-    if manifest is not None:
-        regions = (manifest.get("publiclands") or {}).get("regions") or []
-    else:
-        from app.services import publiclands_packs
-        regions = publiclands_packs.master_regions()
-    if regions:
-        versions["publiclands"] = {"regions": regions}
     return versions

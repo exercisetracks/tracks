@@ -50,6 +50,9 @@ OVERLAY_MAX_ZOOM = 15
 # graded below z6 (the national trails, at 3) were drawn from z6 only because
 # the archive began there. A layer's floor is applied as its features are
 # written (overlay_min_zoom), not by tippecanoe, which has one range per run.
+# Public land is no longer in an area's part: its `landuse` layer is
+# master_publiclands (map_store.rebuild_publiclands), written through the same
+# attribute list and floor, so an area's part now has nothing below z6.
 OVERLAY_DETAIL_MIN_ZOOM = 6
 OVERLAY_LAYER_MIN_ZOOM: dict[str, int] = {"landuse": OVERLAY_MIN_ZOOM}
 
@@ -142,10 +145,8 @@ OVERLAY_ATTRIBUTES: dict[str, frozenset[str]] = {
         "cat", "land_type", "ownership", "name", "min_zoom",
         # The baked public-land label points (landuse_builder.dissolve_groups).
         "label", "edge_label", "side", "bearing",
-        # Which region's pack also holds the feature (publiclands_regions): the
-        # style hides an overlay's copy where that pack is installed. And the
-        # zoom a centre label's name shows from (ranked by landuse_labels).
-        "region", "label_z",
+        # The zoom a centre label's name shows from (ranked by landuse_labels).
+        "label_z",
     }),
 }
 

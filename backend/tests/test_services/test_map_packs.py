@@ -162,7 +162,7 @@ def _manifest_for_cell(x, y):
 
 
 class TestPublicLands:
-    """The public-land packs (publiclands_packs) on the phone: a shared z4-7
+    """Public land on the phone, cut from master_publiclands: a shared z4-7
     pack of the whole master, and a pack per cell from z8 to z12."""
 
     @pytest.fixture
@@ -170,9 +170,9 @@ class TestPublicLands:
         return map_store.master_path(map_store.MASTER_PUBLICLANDS)
 
     def test_they_are_offered_off_the_installed_ground_where_the_master_has_tiles(self, master):
-        """A region's pack is not cut to the downloaded areas, so an area saved
-        where the server has no ground still gets its public land — the one
-        part of it the basemap cannot show."""
+        """The master reaches past the areas, as far as their parcels do, so an
+        area saved just outside the server's ground still gets the forest it
+        stands in — the one part of it the basemap cannot show."""
         _archive(master, _under(45, 90, 8, 12))
         m, cell = _manifest_for_cell(45, 90)
         assert cell["covered"] is False
@@ -188,7 +188,7 @@ class TestPublicLands:
         assert "publiclands" not in cell["layers"]
 
     def test_without_a_master_none_of_it_is_offered(self, server):
-        """No region's pack installed: nothing to promise the phone."""
+        """No areas, no master: nothing to promise the phone."""
         for x in (44, 45):
             m, cell = _manifest_for_cell(x, 90)
             assert "publiclands" not in cell["layers"]
@@ -200,17 +200,17 @@ class TestPublicLands:
         assert _held("8/45/90/publiclands", cell["layers"]["publiclands"]["version"]) == set(_under(45, 90, 8, 12))
 
     def test_the_low_pack_is_the_whole_master_from_z4_to_z7(self, master):
-        """Every region the master holds, opposite corners of the world
-        included: it is not cut to any area."""
+        """All the master holds, opposite corners of the world included: it
+        is not cut to any area."""
         corners = [(z, x, y) for z in range(3, 9) for x, y in ((0, 0), (2 ** z - 1, 2 ** z - 1))]
         _archive(master, corners + _under(45, 90, 8, 9))
         got = _held("shared/publiclands-low", map_packs.shared_version("publiclands-low"))
         assert got == {t for t in corners if 4 <= t[0] <= 7}
 
     def test_versions_move_with_the_master_and_not_with_areas(self, server, master):
-        """Moving with every area rebuilt nearby sent phones the same public
-        land again; not moving with the master kept a region's old boundaries
-        on the phone, and none of a region added since."""
+        """It moves with the master, which is rebuilt when any area changes;
+        not moving with it kept old boundaries on the phone, and none of the
+        parcels an area added since."""
         _archive(master, _under(44, 90, 8, 9))
         cell = map_packs.cell_version("publiclands", 44, 90, server["rows"])
         low = map_packs.shared_version("publiclands-low")
@@ -223,9 +223,9 @@ class TestPublicLands:
 
 
 def test_the_low_overlay_pack_starts_at_z4(server):
-    """The overlay starts at z4 now, its z4-5 holding the largest public
-    lands. A low pack that still started at z6 left a phone offline with no
-    public land at the zooms a whole state is seen at."""
+    """The overlay archive starts at z4 (OVERLAY_MIN_ZOOM), so its low pack
+    does too; cut from z6 it would drop whatever a layer graded below z6
+    puts there."""
     _archive(map_store.master_path(map_store.MASTER_OVERLAY),
              [(z, 0, 0) for z in range(3, 9)] + _under(44, 90, 8, 14))
     got = _held("shared/overlay-low", map_packs.shared_version("overlay-low"))

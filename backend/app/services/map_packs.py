@@ -24,7 +24,7 @@ tiles under it and any number of them sit side by side on a phone.
 | `contours` | 9-12 | master_contours |
 | `dem` | 6-12 | planet_dem_z7 z6-7 (the cell's parents) + master_dem z8-12 |
 | `pois` | 8-13 | master_pois (poi_tiles): the map's places, ranked |
-| `publiclands` | 8-12 | master_publiclands: the public-lands packs (publiclands_packs) |
+| `publiclands` | 8-12 | master_publiclands: the public lands around the areas (map_store) |
 
 Below z8 a tile spans many cells, so those zooms come as **shared** packs, one
 of each per phone: `world` (basemap z0-7), `world-dem` (terrain z0-5),
@@ -33,8 +33,8 @@ of each per phone: `world` (basemap z0-7), `world-dem` (terrain z0-5),
 icons draw offline too).
 
 The public lands are offered on every cell they reach, like the basemap and
-unlike the other layers: their master covers its regions whole, inside the
-installed areas and out, and the map shows them outside the areas too
+unlike the other layers: their master holds each parcel that touches an area
+whole, reaching past the area's edge, and the map shows that part too
 (docs/public-lands-plan.md). A phone's saved area that runs past the server's
 ground keeps its public lands offline as it has them online.
 
@@ -43,7 +43,8 @@ ground keeps its public lands offline as it has them online.
 A pack's version is a hash of what went into it: for the cell layers, the
 installed areas near the cell (id and last change), and for places the POI
 build's digest of the cell's own places (poi_tiles); for the static ones, and
-for the public lands, which no area changes, the source file. A rebuild
+for the public lands, whose parcels reach past the areas near a cell, the
+source file. A rebuild
 somewhere else does not invalidate a phone's packs for the rest of the
 country. Packs are cut with `pmtiles extract` on first request — seconds each
 — and kept in a size-capped cache (`/map-data/packs`, least recently used
@@ -136,9 +137,8 @@ def _areas_near(x: int, y: int, areas: list[dict]) -> list[dict]:
 def cell_version(layer: str, x: int, y: int, areas: list[dict]) -> str:
     parts = [layer, str(x), str(y)]
     if layer == "publiclands":
-        # The master alone, and no areas: it is the region's pack, which no
-        # area build touches, so a rebuild nearby would only send phones the
-        # same public land again.
+        # The master alone: a parcel reaches past the areas near the cell, so
+        # an area far off can change what this cell's tiles hold.
         parts.append(_file_identity(map_store.master_path(map_store.MASTER_PUBLICLANDS)))
         return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
     parts += [f"{a['id']}@{a.get('updated_at')}" for a in sorted(_areas_near(x, y, areas), key=lambda a: a["id"])]

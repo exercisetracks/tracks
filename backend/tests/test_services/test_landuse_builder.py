@@ -1,23 +1,21 @@
 # SPDX-FileCopyrightText: 2026 Hawk Fugagli
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The public-land builder: what an area is, which region it belongs to, the
-zoom each of its pieces is drawn from, and the zoom its name shows from
+"""The public-land builder: what an area is, which parcels an area's build
+keeps, the zoom each piece is drawn from, and the zoom its name shows from
 (docs/public-lands-plan.md).
 
-All geometry here is synthetic, and the region table is swapped for two
-made-up regions side by side, `aa` (lon 9-11) and `bb` (lon 11-13), so that
-a test says exactly which parcel lies where. The towns the names are ranked
-against come from a synthetic planet basemap, or from none.
+All geometry here is synthetic. The towns the names are ranked against come
+from a synthetic planet basemap, or from none.
 """
 
 import json
 import math
 
 import pytest
-from shapely.geometry import LineString, Point, box, mapping
+from shapely.geometry import LineString, Point, box, mapping, shape
 
 from app.config import settings
-from app.services import landuse_builder, landuse_labels, osm_source, poi_builder, publiclands_regions
+from app.services import landuse_builder, landuse_labels, map_store, osm_source, poi_builder
 from tests.test_services.test_landuse_labels import CITY, write_planet
 
 FOREST = {"boundary": "protected_area", "name": "Example Forest",
@@ -35,17 +33,6 @@ def map_data(tmp_path, monkeypatch):
     d.mkdir()
     monkeypatch.setattr(settings, "map_data_dir", str(d))
     return d
-
-
-@pytest.fixture
-def regions(tmp_path, monkeypatch):
-    doc = {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "properties": {"code": code, "name": code.upper()},
-         "geometry": mapping(poly)}
-        for code, poly in (("aa", box(9, 44, 11, 47)), ("bb", box(11, 44, 13, 47)))]}
-    path = tmp_path / "regions.geojson"
-    path.write_text(json.dumps(doc))
-    monkeypatch.setattr(publiclands_regions, "_table", publiclands_regions.load(path))
 
 
 def _square(lon, lat, km2):
@@ -131,7 +118,7 @@ def test_a_blm_field_office_is_blm_land_without_the_offices_name(tags):
     assert landuse_builder.area_name(tags) == ""
 
 
-def test_a_field_office_dissolves_into_the_blm_land_around_it(regions):
+def test_a_field_office_dissolves_into_the_blm_land_around_it():
     """Unnamed, the office's polygon is one area with the unnamed BLM land
     beside it: one wash, one outline, and no centre label for the office."""
     office = {"boundary": "protected_area", "name": "Example Field Office", "operator": "BLM"}
@@ -183,15 +170,28 @@ def test_the_large_federal_and_state_lands_may_be_drawn_from_z4(tags, cat):
     assert got[0] == cat and got[3] == 4
 
 
-@pytest.mark.parametrize("tags,floor", [
-    ({"boundary": "aboriginal_lands", "name": "Example Reservation"}, 7),
-    ({"landuse": "military"}, 7),
-    ({"leisure": "nature_reserve", "name": "Example Preserve"}, 9),
+@pytest.mark.parametrize("tags", [
+    {"boundary": "aboriginal_lands", "name": "Example Reservation"},
+    {"landuse": "military"},
 ])
-def test_tribal_military_and_reserve_land_keep_their_later_floors(tags, floor):
-    """The overview is about land open to the public; these categories are not
-    that, and "nature reserve" tags anything down to a pocket park."""
-    assert landuse_builder.classify_landuse(tags)[3] == floor
+def test_tribal_and_military_land_keep_their_later_floor(tags):
+    """The overview is about land open to the public; these categories are
+    not that."""
+    assert landuse_builder.classify_landuse(tags)[3] == 7
+
+
+@pytest.mark.parametrize("tags", [
+    {"leisure": "nature_reserve", "name": "Example Preserve"},
+    {"leisure": "nature_reserve", "name": "Example Preserve", "ownership": "private"},
+])
+@pytest.mark.parametrize("km2,zoom", [(5000, 7), (40, 7), (5, 7), (2, 9), (0.1, 11)])
+def test_nature_reserves_are_graded_from_z7(tags, km2, zoom):
+    """The maintainer asked for nature reserves sooner: from z9 they came in
+    long after the forests around them. A large one now shows from z7, and the
+    area grade still keeps a pocket park back, since "nature reserve" tags
+    anything down to one."""
+    [(_, props, mz)] = _polygons(_dissolve((tags, _square(10.0, 40.0, km2))))
+    assert props["min_zoom"] == mz == zoom
 
 
 # ── Zooms ────────────────────────────────────────────────────────────────────
@@ -202,7 +202,7 @@ def test_tribal_military_and_reserve_land_keep_their_later_floors(tags, floor):
     (landuse_builder.GRADE_Z5_KM2_AT_40N * 1.1, 5),
     (landuse_builder.GRADE_Z5_KM2_AT_40N * 0.9, 6),
 ])
-def test_grades_4_and_5_are_given_by_size_at_40_north(regions, km2, zoom):
+def test_grades_4_and_5_are_given_by_size_at_40_north(km2, zoom):
     """The two overview grades: a part of at least GRADE_Z4_KM2_AT_40N (at
     40° N) is drawn from z4, one of GRADE_Z5_KM2_AT_40N from z5, and anything
     smaller from z6 on, as before."""
@@ -210,7 +210,7 @@ def test_grades_4_and_5_are_given_by_size_at_40_north(regions, km2, zoom):
     assert props["min_zoom"] == mz == zoom
 
 
-def test_each_part_of_an_area_is_graded_by_its_own_size(regions):
+def test_each_part_of_an_area_is_graded_by_its_own_size():
     """Graded by the whole area, a forest's detached scrap took the forest's
     zoom and was drawn as a speck at overview; each part now has its own."""
     feats = _dissolve((FOREST, _square(10.0, 45.0, 3000)), (FOREST, box(10.8, 45.0, 10.81, 45.01)))
@@ -219,7 +219,7 @@ def test_each_part_of_an_area_is_graded_by_its_own_size(regions):
     assert polygons[0][0].area > polygons[1][0].area
 
 
-def test_parts_of_one_grade_are_drawn_as_one_feature(regions):
+def test_parts_of_one_grade_are_drawn_as_one_feature():
     """Parts are regrouped by grade, so a forest of a dozen big blocks is still
     one wash and one outline, not a dozen features in every tile."""
     feats = _dissolve((FOREST, _square(9.5, 45.0, 3000)), (FOREST, _square(10.5, 45.0, 3000)))
@@ -228,7 +228,7 @@ def test_parts_of_one_grade_are_drawn_as_one_feature(regions):
     assert props["min_zoom"] == mz == 4
 
 
-def test_the_centre_label_sits_in_the_largest_part_and_takes_its_zoom(regions):
+def test_the_centre_label_sits_in_the_largest_part_and_takes_its_zoom():
     """The name belongs to the part it is printed in: taking the area's best
     grade, it would float over empty ground before its part is drawn."""
     big, scrap = _square(10.0, 45.0, 500), box(10.8, 45.0, 10.81, 45.01)
@@ -240,7 +240,7 @@ def test_the_centre_label_sits_in_the_largest_part_and_takes_its_zoom(regions):
     assert props["label_z"] == mz == 5
 
 
-def test_edge_points_are_only_in_the_tiles_that_draw_them(regions):
+def test_edge_points_are_only_in_the_tiles_that_draw_them():
     """Boundary labels are drawn from z12.5 only, on the web and the phone; a
     forest's ring is sampled every 3.6 km, so from its own grade on its edge
     points were most of each tile's weight and drew nothing until z12."""
@@ -254,7 +254,7 @@ def test_edge_points_are_only_in_the_tiles_that_draw_them(regions):
 
 # ── Names ────────────────────────────────────────────────────────────────────
 
-def test_a_name_beside_a_town_waits_for_room_beside_the_town_name(regions, map_data):
+def test_a_name_beside_a_town_waits_for_room_beside_the_town_name(map_data):
     """The towns are what the ranking keeps public-land names off; a town lost
     on the way into a build lets the name take the town's spot. Here the town
     sits on the forest's label point, so the name never finds room and lands
@@ -267,7 +267,7 @@ def test_a_name_beside_a_town_waits_for_room_beside_the_town_name(regions, map_d
     assert props["min_zoom"] == 6 and props["label_z"] == mz == landuse_builder.LABEL_Z_MAX
 
 
-def test_names_are_ranked_against_every_other_area_of_the_build(regions):
+def test_names_are_ranked_against_every_other_area_of_the_build():
     """Two forests' names 12 km apart cannot both show at z6. Ranked area by
     area, each would win its own grade's zoom and the two would print over
     each other; ranked together, the larger area's name shows first."""
@@ -278,8 +278,7 @@ def test_names_are_ranked_against_every_other_area_of_the_build(regions):
     assert zooms["Big Forest"] == 6 and zooms["Small Forest"] > 6
 
 
-def test_the_towns_are_read_around_the_named_areas_on_each_side_of_the_antimeridian(
-        regions, monkeypatch):
+def test_the_towns_are_read_around_the_named_areas_on_each_side_of_the_antimeridian(monkeypatch):
     """One box around parts on both sides of the antimeridian (the Aleutians)
     spans the world, and the whole planet would be read for one region. An
     unnamed area has no name to rank, so the towns around it are not read."""
@@ -294,21 +293,18 @@ def test_the_towns_are_read_around_the_named_areas_on_each_side_of_the_antimerid
     landuse_builder.label_towns(groups)
     assert asked == [[(-179.9, 51.0, -179.5, 51.5), (179.2, 52.0, 179.8, 52.5)]]
     asked.clear()
-    assert landuse_builder.label_towns({k: v for k, v in groups.items() if not k[4]}) == []
+    assert landuse_builder.label_towns({k: v for k, v in groups.items() if not k[3]}) == []
     assert asked == []
 
 
-def test_the_streaming_overlay_ranks_its_names_against_its_towns(regions, map_data, tmp_path,
-                                                                monkeypatch):
-    """An area's overlay is built in one streaming pass; the basemap's towns
-    around its names have to reach the one ranking at its end."""
+def _stream(tmp_path, monkeypatch, features, owned):
+    """Run an area's streaming overlay build over `features` (GeoJSON Feature
+    dicts, as `osmium export -u type_id` writes them) for the `owned` ground.
+    Returns the layers it would have tiled, and its parcel file's features."""
     from app.routes.regions import thematic
 
-    write_planet(map_data / landuse_labels.PLANET_BASEMAP, [(10.0, 45.0, CITY)], zooms=range(4, 11))
-    lines = [{"type": "Feature", "geometry": mapping(_square(10.0, 45.0, 100)),
-              "properties": FOREST}]
     geojson = tmp_path / "area.geojsonl"
-    geojson.write_text("".join("\x1e" + json.dumps(f) + "\n" for f in lines))
+    geojson.write_text("".join("\x1e" + json.dumps(f) + "\n" for f in features))
     pbf = tmp_path / "area.osm.pbf"
     pbf.write_bytes(b"")
     monkeypatch.setattr(osm_source, "prepare_region_pbf", lambda *a, **k: pbf)
@@ -318,127 +314,66 @@ def test_the_streaming_overlay_ranks_its_names_against_its_towns(regions, map_da
     written: dict = {}
     monkeypatch.setattr(thematic, "_tile_part", lambda ndjson, *a: written.update(
         {name: path.read_text() for name, path in ndjson.items() if path.exists()}))
-
-    assert thematic._build_thematic_streaming(box(9.0, 44.0, 11.0, 46.0), tmp_path / "o.pmtiles",
-                                              lambda *a: None)
-    [label] = [f["properties"] for f in map(json.loads, written["landuse"].splitlines())
-               if f["properties"].get("label") == 1]
-    assert label["min_zoom"] == 6 and label["label_z"] == landuse_builder.LABEL_Z_MAX
+    part = tmp_path / "overlay.pmtiles"
+    assert thematic.build_overlay_part(owned, part)
+    parcels = map_store.parcels_path(part)
+    return written, [json.loads(line) for line in parcels.read_text().splitlines()]
 
 
-# ── Regions ──────────────────────────────────────────────────────────────────
-
-def test_every_feature_carries_its_parcels_region(regions):
-    """The style hides an overlay's copy of a feature by its `region` where
-    that region's pack is installed; a polygon, name or edge point without it
-    would be drawn twice there."""
-    feats = _dissolve((FOREST, _square(10.0, 45.0, 3000)))
-    assert _polygons(feats) and _labels(feats) and _edges(feats)
-    assert {p.get("region") for _, p, _ in feats} == {"aa"}
-
-
-def test_an_area_in_two_regions_is_dissolved_apart(regions):
-    """The region is decided per parcel, before the dissolve: an area with
-    parcels in two regions becomes one feature per region. Dissolved together,
-    the union would carry one region, and the other region's half would be
-    hidden, or drawn twice, wherever only one pack is installed."""
-    feats = _dissolve((FOREST, _square(10.0, 45.0, 3000)), (FOREST, _square(12.0, 45.0, 3000)))
-    regions_of = sorted((p["region"], g.centroid.x < 11) for g, p, _ in _polygons(feats))
-    assert regions_of == [("aa", True), ("bb", False)]
-    assert sorted(p["region"] for _, p, _ in _labels(feats)) == ["aa", "bb"]
-
-
-def test_a_cut_piece_belongs_to_its_whole_parcels_region(regions):
-    """An overlay cuts each parcel to its area's ground before the dissolve. A
-    piece whose own point lies in another region than its parcel's must still
-    get the parcel's, or the overlay and the pack would disagree about which
-    of them draws it."""
-    whole = box(9.2, 45.0, 11.3, 45.5)              # mostly in aa
-    piece = whole.intersection(box(11, 44, 13, 47))   # the strip in bb
-    groups: dict = {}
-    landuse_builder.collect_feature(FOREST, piece, groups, whole=whole)
-    assert [key[0] for key in groups] == ["aa"]
-    assert {p["region"] for _, p, _ in landuse_builder.dissolve_groups(groups)} == {"aa"}
-
-
-def test_a_parcel_outside_every_region_has_no_region(regions):
-    """Outside every region a feature is always drawn from its overlay; it
-    must carry no `region` at all (not null, not ""), which the style reads
-    as "no pack holds this"."""
-    feats = _dissolve((FOREST, _square(20.0, 45.0, 3000)))
-    assert feats and all("region" not in p for _, p, _ in feats)
-
-
-def test_nested_edge_copies_take_the_enclosing_areas_region(regions):
-    """A host's name printed along a nested area's edge is the host's: it is
-    hidden or shown with the host, so it takes the host's region, not the
-    ring's."""
-    forest = box(9.6, 45.0, 11.4, 45.6)            # its point is in aa
-    wilderness = box(11.1, 45.2, 11.3, 45.4)       # inside it, in bb
-    feats = _dissolve((FOREST, forest), (WILDERNESS, wilderness))
-    hosts = _edges(feats, host=True)
-    assert hosts and all(wilderness.exterior.distance(g) < 1e-6 for g, _, _ in hosts)
-    assert {(p["name"], p["region"]) for _, p, _ in hosts} == {("Example Forest", "aa")}
-    own = [p for g, p, _ in _edges(feats) if p["name"] == "Example Wilderness"]
-    assert own and {p["region"] for p in own} == {"bb"}
-
-
-def test_a_wilderness_astride_two_forests_names_each_on_its_side(regions):
-    """Hosts are matched per edge point: a wilderness split between two forests
-    prints each forest's name along its own stretch. Matched as a whole, it
-    would find no single host and print neither (the case the per-point
-    matching was written for, kept through the indexed rewrite)."""
-    north = dict(FOREST, name="North Forest")
-    south = dict(FOREST, name="South Forest")
-    feats = _dissolve((north, box(9.5, 45.5, 10.5, 46.0)), (south, box(9.5, 45.0, 10.5, 45.5)),
-                      (WILDERNESS, box(9.9, 45.3, 10.1, 45.7)))
-    hosts = _edges(feats, host=True)
-    assert {p["name"] for _, p, _ in hosts} == {"North Forest", "South Forest"}
-    for g, p, _ in hosts:
-        assert (g.y > 45.5) == (p["name"] == "North Forest") or abs(g.y - 45.5) < 1e-3
-
-
-# ── The pack's entry point ──────────────────────────────────────────────────
-
-def test_a_pack_holds_only_its_regions_public_land(regions):
-    """A pack is built from an extract that reaches past its region; a parcel
-    it kept from beyond would be drawn twice, from the pack and from the
-    neighbouring region's own source."""
-    source = [
-        (mapping(_square(10.0, 45.0, 3000)), FOREST),
-        (mapping(_square(12.0, 45.0, 3000)), dict(FOREST, name="Bb Forest")),
-        (mapping(_square(20.0, 45.0, 3000)), dict(FOREST, name="Far Forest")),
-        (mapping(_square(10.0, 46.0, 50)), {"highway": "track", "name": "Example Road"}),
-        (mapping(LineString([(9.5, 45.5), (10.5, 45.6)])), dict(FOREST, name="Line")),
-        (mapping(Point(10.0, 45.0)), dict(FOREST, name="Node")),
+def test_a_parcel_crossing_the_areas_edge_is_kept_whole(tmp_path, monkeypatch):
+    """A small area inside a national forest must still show the forest. Cut
+    to the area's ground, the forest drew a hole the shape of everything
+    around the area; kept whole, by its OSM id, the master draws all of it
+    and no other area draws it twice."""
+    forest = _square(10.0, 45.0, 3000)                      # reaches far past the area
+    inside = box(9.95, 44.95, 9.97, 44.97)                  # wholly inside the area
+    elsewhere = _square(12.0, 45.0, 100)                    # nowhere near it
+    features = [
+        {"type": "Feature", "id": "a41", "geometry": mapping(forest), "properties": FOREST},
+        {"type": "Feature", "id": "a20", "geometry": mapping(inside), "properties": BLM},
+        {"type": "Feature", "id": "a22", "geometry": mapping(elsewhere), "properties": FOREST},
+        {"type": "Feature", "id": "w30", "geometry": mapping(LineString([(9.9, 44.9), (10.0, 45.0)])),
+         "properties": dict(FOREST, highway="track")},
     ]
-    feats = landuse_builder.build_landuse_features(iter(source), region="aa")
-    assert {p["region"] for _, p, _ in feats} == {"aa"}
-    assert {p.get("name") for _, p, _ in feats} == {"Example Forest"}
+    written, parcels = _stream(tmp_path, monkeypatch, features, box(9.9, 44.9, 10.0, 45.0))
+    by_id = {p["id"]: p for p in parcels}
+    assert set(by_id) == {"r20", "w10"}
+    assert shape(by_id["r20"]["geometry"]).equals(forest)
+    assert by_id["r20"]["properties"] == FOREST
+    assert "landuse" not in written, "the overlay no longer draws public land"
 
 
-def test_the_pack_and_the_overlay_draw_a_parcel_the_same_way(regions):
-    """The pack runs the overlay's pipeline, not a copy of it: uncut and with
-    no region asked for, build_landuse_features gives what collect_feature and
-    dissolve_groups give."""
+def test_an_area_with_no_public_land_still_writes_its_parcel_file(tmp_path, monkeypatch):
+    """Present and empty says the ground has none, so a rebuild that finds
+    none replaces what an older build kept, rather than leaving it drawn."""
+    _, parcels = _stream(tmp_path, monkeypatch, [], box(9.9, 44.9, 10.0, 45.0))
+    assert parcels == []
+
+
+@pytest.mark.parametrize("fid,pid", [
+    ("a20", "w10"), ("a41", "r20"), ("w7", "w7"), ("r3", "r3"),
+    ("n5", None), ("a", None), ("ax1", None), (None, None), (17, None),
+])
+def test_a_parcels_id_is_its_osm_objects(fid, pid):
+    """osmium numbers an area by its source object, 2 x id for a way and
+    2 x id + 1 for a relation; two areas' exports must name one parcel alike,
+    or the master draws it twice."""
+    assert landuse_builder.parcel_id(fid) == pid
+
+
+# ── The master's entry point ────────────────────────────────────────────────
+
+def test_the_master_draws_parcels_as_the_dissolve_does():
+    """build_landuse_features is collect_feature and dissolve_groups over
+    whole parcels, nothing else: lines and nodes with the same tags, and
+    elements that are not public land, are left out."""
     parcels = [(FOREST, _square(10.0, 45.0, 3000)), (FOREST, box(10.8, 45.0, 10.81, 45.01)),
                (WILDERNESS, box(9.9, 44.9, 10.1, 45.1)), (BLM, _square(12.0, 45.0, 30))]
-    via_pack = landuse_builder.build_landuse_features((mapping(g), t) for t, g in parcels)
-    via_overlay = _dissolve(*parcels)
-    assert [(g.wkt, p, mz) for g, p, mz in via_pack] == [(g.wkt, p, mz) for g, p, mz in via_overlay]
-
-
-def test_a_clip_cuts_the_parcels_but_not_their_region(regions):
-    """Given an area's ground, the entry point cuts as an overlay does, and
-    still tags each piece with its whole parcel's region."""
-    owned = box(11, 44, 13, 47)
-
-    def clip(g):
-        cut = g.intersection(owned)
-        return None if cut.is_empty else cut
-
-    feats = landuse_builder.build_landuse_features(
-        [(box(9.2, 45.0, 11.3, 45.5), FOREST)], clip=clip)
-    assert feats
-    assert all(owned.buffer(1e-9).contains(g) for g, _, _ in feats)
-    assert {p["region"] for _, p, _ in feats} == {"aa"}
+    noise = [(mapping(LineString([(9.5, 45.5), (10.5, 45.6)])), dict(FOREST, name="Line")),
+             (mapping(Point(10.0, 45.0)), dict(FOREST, name="Node")),
+             (mapping(_square(10.0, 46.0, 50)), {"highway": "track", "name": "Example Road"})]
+    via_master = landuse_builder.build_landuse_features(
+        [(mapping(g), t) for t, g in parcels] + noise)
+    via_dissolve = _dissolve(*parcels)
+    assert [(g.wkt, p, mz) for g, p, mz in via_master] == [(g.wkt, p, mz) for g, p, mz in via_dissolve]
+    assert not any("region" in p for _, p, _ in via_master)

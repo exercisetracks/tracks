@@ -12,7 +12,7 @@ So there is one implementation of the style. The web app keeps importing the
 builders directly, a native client fetches this endpoint, and a new layer is
 added in exactly one place.
 
-Four things have to happen at request time rather than build time:
+Three things have to happen at request time rather than build time:
 
 **Tile version.** Cache busting uses each PMTiles archive's mtime, which changes
 whenever a region merge rewrites it. Baked in at build time it would be stale
@@ -28,12 +28,6 @@ source that promises tiles it cannot serve makes a native client draw a blank
 map past that zoom rather than overzoom the last real level. See
 `services/tile_coverage.py` for why that failure is so much louder here than in
 the browser.
-
-**Public-land regions.** Public lands are drawn from two archives: the
-region's pack (`publiclands`) and each area's overlay, whose copy gives way
-wherever its region's pack is installed (docs/public-lands-plan.md). Which
-regions those are is known only here, so the build leaves the overlay layers'
-list empty and it is filled in per request (`_fit_public_lands`).
 
 Public, like the other endpoints MapLibre fetches (`/fonts`, `/sprite`,
 `/tiles/version`) — a style document is layer styling, and a client that can't
@@ -70,12 +64,6 @@ _TILESET_IN_URL = re.compile(r"/tiles/([^/]+)/")
 # Everything the style points at lives under /api, so one prefix covers tiles,
 # glyphs, and the sprite.
 _ORIGIN_RELATIVE_PREFIX = "/api"
-
-# The public-land pack's source, and the overlay's public-land layers that give
-# way to it — the names frontend/src/pages/maps/style/layers/publiclands.js
-# builds them under.
-_PACK_SOURCE = "publiclands"
-_OVERLAY_PUBLIC_LANDS = "publiclands_overlay_"
 
 
 def _tile_version() -> str:
@@ -153,73 +141,6 @@ def _fit_to_available_tiles(style: dict) -> None:
     )
 
 
-def _region_list(layer: dict) -> list | None:
-    """The `["literal", [...]]` an overlay public-land layer tests a feature's
-    `region` against, or None when its filter has no such test.
-
-    It sits in the filter's last element, the region clause (publiclands.js,
-    outsidePacks): `["any", ["!", ["has", "region"]], ["!", ["in", ["get",
-    "region"], ["literal", [...]]]]]`. Found by its `in` rather than by its
-    position inside the clause, so a clause reworded around the same test is
-    still filled, and one without it is reported instead of guessed at.
-    """
-    filt = layer.get("filter")
-    if not isinstance(filt, list) or len(filt) < 2:
-        return None
-    stack = [filt[-1]]
-    while stack:
-        node = stack.pop()
-        if not isinstance(node, list):
-            continue
-        if (len(node) == 3 and node[0] == "in" and node[1] == ["get", "region"]
-                and isinstance(node[2], list) and len(node[2]) == 2
-                and node[2][0] == "literal" and isinstance(node[2][1], list)):
-            return node[2]
-        stack.extend(node)
-    return None
-
-
-def _fit_public_lands(style: dict) -> None:
-    """Write the regions whose public-land pack is installed into the style.
-
-    The overlay's public-land layers draw a feature only when its region has
-    no pack installed; the pack's layers draw all of theirs. So each feature
-    is drawn from one archive, and this list is what decides which. It is
-    read from the master itself (publiclands_packs.master_regions), the file
-    the pack's tiles are served from, so it names only regions whose tiles the
-    source really has.
-
-    With no pack installed, the pack's source goes, layers and all, so a
-    native client never asks for an archive that is not there.
-    `_fit_to_available_tiles` has already dropped it when the master is
-    missing; this drops it too when the master names no region it can read,
-    because the overlay then draws every region itself and the pack would
-    draw them a second time.
-
-    The same happens when an overlay layer has no region test to fill, which
-    is a built style out of step with this code: left alone, that layer would
-    draw what the pack draws too. Without the pack the map is as it was before
-    packs existed, which is at least right.
-    """
-    sources = style.get("sources", {})
-    if _PACK_SOURCE not in sources:
-        return
-    from app.services import publiclands_packs
-    regions = publiclands_packs.master_regions()
-    overlay = [l for l in style.get("layers", []) if str(l.get("id", "")).startswith(_OVERLAY_PUBLIC_LANDS)]
-    lists = [_region_list(l) for l in overlay]
-    missing = [l["id"] for l, found in zip(overlay, lists) if found is None]
-    if regions and not missing:
-        for found in lists:
-            found[1] = list(regions)
-        return
-    if regions:
-        log.error("Public-land pack left out of the style: %s have no region clause to fill "
-                  "(rebuild it with frontend/scripts/build-map-style.mjs)", ", ".join(missing))
-    del sources[_PACK_SOURCE]
-    style["layers"] = [l for l in style.get("layers", []) if l.get("source") != _PACK_SOURCE]
-
-
 def _validate_base_url(base_url: str) -> str:
     """Accept only a scheme + host, and never a path or query.
 
@@ -268,11 +189,10 @@ def _serve(path: Path, base_url: str | None) -> Response:
         raw = raw.replace("?v=" + _VERSION_PLACEHOLDER, "")
     raw = raw.replace(_VERSION_PLACEHOLDER, _tile_version())
 
-    # Parsed rather than text-substituted, unlike the two rewrites around them:
-    # these have to reason about the document's shape, not match a token in it.
+    # Parsed rather than text-substituted, unlike the two rewrites around it:
+    # this one has to reason about the document's shape, not match a token in it.
     style = json.loads(raw)
     _fit_to_available_tiles(style)
-    _fit_public_lands(style)
     raw = json.dumps(style)
 
     if base_url:

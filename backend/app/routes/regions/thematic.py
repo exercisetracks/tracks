@@ -1,8 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Hawk Fugagli
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Thematic overlay build: turn the OSM data for an area's owned ground into one
-multi-layer overlay part (trails / water / areas / infra / landuse) plus POI
-rows. The build queue (services.map_builds) publishes the part.
+multi-layer overlay part (trails / water / areas / infra) plus POI rows, and
+the area's public-land parcels. The build queue (services.map_builds)
+publishes the part.
+
+Public land is not in the part. Each public-land parcel that touches the
+owned ground is written whole, uncut and undissolved, to a parcel file beside
+the part (map_store.parcels_path), and the server draws the union of every
+area's parcels as one archive (map_store.rebuild_publiclands). Cut to the
+ground, a small area inside a national forest showed only its own square of
+the forest; whole, the forest is there around it, and the names are ranked
+once across every area instead of area by area.
 
 Two paths produce the same result:
   * streaming (primary) — clip the region once, ``osmium export`` to GeoJSONSeq,
@@ -17,9 +26,10 @@ as a build failure.
 
 import json
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from app.services import download_cancel, osm_source, tippecanoe_writer
+from app.services import download_cancel, map_store, osm_source, tippecanoe_writer
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +42,11 @@ def _feature_builders():
     from app.services.water_builder import build_region_water_features
     from app.services.area_builder import build_region_areas_features
     from app.services.infra_builder import build_region_infra_features
-    from app.services.landuse_builder import build_region_landuse_features
     return [
         ("trails", build_region_trail_features),
         ("water", build_region_water_features),
         ("areas", build_region_areas_features),
         ("infra", build_region_infra_features),
-        ("landuse", build_region_landuse_features),
     ]
 
 
@@ -94,6 +102,16 @@ def _clipper(owned):
     return clip
 
 
+def _toucher(owned):
+    """geom → does it touch `owned` ground? Which public-land parcels an area
+    keeps: every one that reaches its ground, whole."""
+    from shapely.prepared import prep
+    if owned is None:
+        return lambda g: True
+    whole = prep(owned)
+    return lambda g: whole.intersects(g)
+
+
 def _ndjson_feature_line(geom, props: dict, mz: int, layer: str,
                          max_zoom: int = tippecanoe_writer.OVERLAY_MAX_ZOOM) -> str:
     """One tippecanoe NDJSON Feature line (per-feature minzoom = appearance zoom,
@@ -110,38 +128,56 @@ def _ndjson_feature_line(geom, props: dict, mz: int, layer: str,
 
 
 def build_overlay_part(owned, out_path, progress=None, cancel=None) -> bool:
-    """Build the overlay (trails, water, areas, infra, landuse) for the `owned`
-    ground into `out_path`, and index its POIs.
+    """Build the overlay (trails, water, areas, infra) for the `owned` ground
+    into `out_path`, its public-land parcels into the parcel file beside it
+    (map_store.parcels_path), and index its POIs.
 
     `owned` is a shapely geometry in lon/lat; only OSM data inside its bounds is
-    read, and every feature is cut to it. `progress(pct, detail)` reports.
+    read, and every drawn feature is cut to it. `progress(pct, detail)` reports.
     Returns True when the part was built — or there was nothing to build — and
     raises when it could not be: a build that lost its trails must fail, not
     finish as an area with no trails on it (audit F20). The streaming osmium
     path is tried first; the legacy pyosmium path is the fallback.
+
+    The parcel file is written even when it holds no parcel, and only once the
+    part is built: present, it says this ground's public land is all in it, so
+    a rebuild that found none removes what an older build kept.
     """
     from pathlib import Path
     out_path = Path(out_path)
     progress = progress or (lambda pct, detail: None)
+    parcels = map_store.parcels_path(out_path)
+    building = parcels.with_name(f".{parcels.name}.building")
     try:
-        if _build_thematic_streaming(owned, out_path, progress, cancel):
-            return True
-        logger.info("Streaming overlay build unavailable — using the legacy path")
-    except download_cancel.DownloadCancelled:
-        raise
-    except Exception:
-        logger.exception("Streaming overlay build failed — falling back")
-    return _build_thematic_legacy(owned, out_path, progress, cancel)
+        built = False
+        try:
+            built = _build_thematic_streaming(owned, out_path, progress, cancel, parcels=building)
+            if not built:
+                logger.info("Streaming overlay build unavailable — using the legacy path")
+        except download_cancel.DownloadCancelled:
+            raise
+        except Exception:
+            logger.exception("Streaming overlay build failed — falling back")
+        if not built:
+            _build_thematic_legacy(owned, out_path, progress, cancel, parcels=building)
+        os.replace(building, parcels)
+        return True
+    finally:
+        building.unlink(missing_ok=True)
 
 
-def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
+def _build_thematic_streaming(owned, out_path, progress, cancel=None, *, parcels) -> bool:
     """Single-pass overlay build: clip the region ONCE, `osmium export` it to
     GeoJSONSeq, and stream every feature through the builders' classifiers in one
     pass (no pyosmium dict parse, no chunking, no 6× rescans). Linear features
     (trails/water/infra) and area polygons stream straight to per-layer NDJSON;
-    public-land polygons accumulate for one dissolve; POIs accumulate for one DB
-    upsert; hiking routes come from a light relation pass. Returns False to signal
-    the caller to use the legacy path (osmium unavailable / export failed).
+    public-land parcels touching the ground go whole to `parcels`; POIs
+    accumulate for one DB upsert; hiking routes come from a light relation pass.
+    Returns False to signal the caller to use the legacy path (osmium
+    unavailable / export failed).
+
+    The extract is cut with osmium's `smart` strategy (osmium_runner), so a
+    parcel reaching past the box comes out complete, not cut at its edge.
     """
     from shapely.geometry import shape
     from app.services import (trail_builder, water_builder,
@@ -149,6 +185,7 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
 
     bbox = list(owned.bounds)
     clip = _clipper(owned)
+    touches = _toucher(owned)
     src_dir = out_path.parent
     src_dir.mkdir(parents=True, exist_ok=True)
     # The first build in a state downloads its OSM extract (hundreds of MB):
@@ -159,7 +196,7 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
     if region_pbf is None:
         return False
 
-    layers = ("trails", "water", "areas", "infra", "landuse")
+    layers = ("trails", "water", "areas", "infra")
     ndjson = {n: src_dir / f".{n}.ndjson" for n in layers}
     for p in ndjson.values():
         p.unlink(missing_ok=True)
@@ -169,7 +206,7 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
         ("water", water_builder.classify_feature),
         ("infra", infra_builder.classify_feature),
     )
-    landuse_groups: dict = {}
+    kept: set[str] = set()
     poi_rows: dict = {}
     geojson = None
 
@@ -178,11 +215,11 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
         geojson = osm_source.export_geojson(region_pbf, cancel=cancel)
         if geojson is None:
             return False
-        fhs = {n: open(ndjson[n], "a", encoding="utf-8")
-               for n in ("trails", "water", "areas", "infra")}
+        fhs = {n: open(ndjson[n], "a", encoding="utf-8") for n in layers}
+        parcel_fh = open(parcels, "w", encoding="utf-8")
         try:
             n_feat = 0
-            for gdict, tags in osm_source.iter_geojson_features(geojson):
+            for fid, gdict, tags in osm_source.iter_geojson_records(geojson):
                 try:
                     geom = shape(gdict)
                 except Exception:
@@ -194,7 +231,15 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
                 # cut to the ground this part owns.
                 poi_builder.collect_feature(tags, geom, poi_rows)
                 n_feat += 1
-                whole = geom
+                # Public land is kept whole wherever it reaches this ground,
+                # though another area owns the rest of it: the master draws
+                # each parcel once, by its id, however many areas keep it.
+                if geom.geom_type in ("Polygon", "MultiPolygon") \
+                        and landuse_builder.is_public_land(tags) and touches(geom):
+                    pid = landuse_builder.parcel_id(fid)
+                    if pid is not None and pid not in kept:
+                        kept.add(pid)
+                        parcel_fh.write(landuse_builder.parcel_line(pid, gdict, tags))
                 geom = clip(geom)
                 if geom is None:
                     continue
@@ -210,9 +255,6 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
                     if res:
                         props, mz = res
                         fhs["areas"].write(_ndjson_feature_line(geom, props, mz, "areas") + "\n")
-                    # Its region is the whole parcel's, not the cut piece's, so
-                    # every area's overlay and the region's pack agree on it.
-                    landuse_builder.collect_feature(tags, geom, landuse_groups, whole=whole)
                 if n_feat % 50000 == 0:
                     if cancel is not None:
                         cancel.raise_if_cancelled()
@@ -231,17 +273,7 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
         finally:
             for fh in fhs.values():
                 fh.close()
-
-        # Public lands: dissolve grouped parcels → one feature/label per area,
-        # every name of the area ranked in this one call, against the basemap's
-        # towns around them (landuse_builder.label_towns).
-        try:
-            landuse_feats = _clip_all(landuse_builder.dissolve_groups(
-                landuse_groups, landuse_builder.label_towns(landuse_groups)), clip)
-            if landuse_feats:
-                tippecanoe_writer.features_to_ndjson(landuse_feats, ndjson["landuse"], layer="landuse")
-        except Exception:
-            logger.exception("Landuse dissolve failed (non-fatal)")
+            parcel_fh.close()
 
         # POIs → DB upsert.
         try:
@@ -289,15 +321,21 @@ def _tile_part(ndjson: dict, out_path, bbox, progress, cancel) -> None:
             p.unlink(missing_ok=True)
 
 
-def _build_thematic_legacy(owned, out_path, progress, cancel=None) -> bool:
+def _build_thematic_legacy(owned, out_path, progress, cancel=None, *, parcels) -> bool:
     """Legacy chunked thematic build (fallback): plan_build_cells returns one cell
     for normal regions and a grid of memory-bounded cells for continent-scale ones.
     Each cell's OSM data is parsed once (pyosmium) and shared by every feature
-    builder (+ POIs), then freed before the next cell. Used only when the streaming
-    osmium-export path is unavailable.
+    builder (+ POIs, + the public-land parcels for `parcels`), then freed before
+    the next cell. Used only when the streaming osmium-export path is unavailable.
     """
+    from shapely.geometry import mapping
+    from app.services import landuse_builder
+
     bbox = list(owned.bounds)
     clip = _clipper(owned)
+    touches = _toucher(owned)
+    kept: set[str] = set()
+    open(parcels, "w").close()
     src_dir = out_path.parent
     src_dir.mkdir(parents=True, exist_ok=True)
     builders = _feature_builders()
@@ -323,15 +361,22 @@ def _build_thematic_legacy(owned, out_path, progress, cancel=None) -> bool:
         osm_source.region_elements(ext_bbox)
         try:
             results: dict[str, list] = {}
-            with ThreadPoolExecutor(max_workers=len(builders) + 1) as ex:
+            with ThreadPoolExecutor(max_workers=len(builders) + 2) as ex:
                 futs = {ex.submit(_safe_features, name, fn, ext_bbox): name
                         for name, fn in builders}
                 poi_fut = ex.submit(_try_build_pois, ext_bbox)
-                for fut in as_completed(list(futs) + [poi_fut]):
-                    if fut is poi_fut:
-                        fut.result()
-                    else:
-                        results[futs[fut]] = fut.result()
+                parcel_fut = ex.submit(_safe_parcels, ext_bbox)
+                for fut in as_completed(list(futs) + [poi_fut, parcel_fut]):
+                    if fut is poi_fut or fut is parcel_fut:
+                        continue
+                    results[futs[fut]] = fut.result()
+            # Whole, and once each: neighbouring cells' extracts overlap, and
+            # both return a parcel that crosses between them.
+            with open(parcels, "a", encoding="utf-8") as fh:
+                for pid, geom, tags in parcel_fut.result():
+                    if pid not in kept and touches(geom):
+                        kept.add(pid)
+                        fh.write(landuse_builder.parcel_line(pid, mapping(geom), tags))
             for name, feats in results.items():
                 if core_bbox is not None:   # chunked: keep features owned by this cell
                     feats = [f for f in feats if _rep_in_bbox(f[0], core_bbox)]
@@ -347,6 +392,17 @@ def _build_thematic_legacy(owned, out_path, progress, cancel=None) -> bool:
 
     _tile_part(ndjson, out_path, bbox, progress, cancel)
     return True
+
+
+def _safe_parcels(bbox) -> list:
+    """The public-land parcels over a cell, or none when they cannot be read:
+    as for the drawn layers, a missing layer is logged, not fatal."""
+    try:
+        from app.services.landuse_builder import region_parcels
+        return list(region_parcels(tuple(bbox)))
+    except Exception:
+        logger.exception("Public-land parcels failed (non-fatal)")
+        return []
 
 
 def _try_build_pois(bbox) -> None:

@@ -450,62 +450,75 @@ def test_a_manifest_from_an_older_backend_is_replaced_at_start(server):
 
 # ── Public lands ─────────────────────────────────────────────────────────────
 
-def _public_lands_master(region="us"):
-    from tests.test_services.test_publiclands_packs import make_pack
-    return make_pack(map_store.master_path(map_store.MASTER_PUBLICLANDS), region)
+def _public_lands_master(bounds):
+    """A public-lands master whose header says it covers `bounds` (w, s, e, n):
+    the box its parcels reach, which may run past every area."""
+    w, s, e, n = (round(v * 1e7) for v in bounds)
+    path = map_store.master_path(map_store.MASTER_PUBLICLANDS)
+    with write(str(path)) as wr:
+        wr.write_tile(zxy_to_tileid(4, 2, 5), b"pl")
+        wr.finalize({"tile_type": TileType.MVT, "tile_compression": Compression.NONE,
+                     "min_zoom": 4, "max_zoom": 12, "min_lon_e7": w, "min_lat_e7": s,
+                     "max_lon_e7": e, "max_lat_e7": n, "center_lon_e7": w, "center_lat_e7": s,
+                     "center_zoom": 4}, {})
+    return path
 
 
-def test_a_public_lands_master_moves_every_version_and_lists_its_regions(server):
-    """A pack covers whole regions, the cells without areas as much as those
-    with, so every cell, `default` and `low` move when the master does; a
-    version that stayed would keep browsers on tiles drawn without it. The
-    regions it holds are listed for the map, which leaves them out of the
-    overlay's own public land."""
+def test_the_public_lands_move_only_the_cells_they_reach(server):
+    """The master is rebuilt on every area change, and its parcels reach past
+    the areas. In `default` it would send every browser back for the whole
+    planet each time (audit F5); so it is in the cells its bounds cover,
+    those without an area included, and nowhere else."""
     map_store.write_tile_versions()
     before = _manifest()
-    assert "publiclands" not in before
 
-    _public_lands_master("us")
+    # A's cell and the one east of it, which has no area.
+    w, s, _, _ = map_packs.cell_bounds(*A_CELL)
+    _, _, e, n = map_packs.cell_bounds(A_CELL[0] + 1, A_CELL[1])
+    _public_lands_master((w + 0.1, s + 0.1, e - 0.1, n - 0.1))
     map_store.write_tile_versions()
     after = _manifest()
 
-    assert after["publiclands"] == {"regions": ["us"]}
+    east = _key((A_CELL[0] + 1, A_CELL[1]))
+    assert set(after["cells"]) == {_key(A_CELL), _key(B_CELL), east}
+    assert after["cells"][_key(A_CELL)] != before["cells"][_key(A_CELL)]
+    assert after["cells"][_key(B_CELL)] == before["cells"][_key(B_CELL)]
+    assert after["default"] == before["default"]
+    assert after["low"] != before["low"], "a z<8 tile spans the public lands too"
     assert "master_publiclands.pmtiles" in after["archives"]
-    assert after["default"] != before["default"] and after["low"] != before["low"]
-    assert set(after["cells"]) == set(before["cells"])
-    assert all(after["cells"][k] != before["cells"][k] for k in before["cells"])
 
-
-def test_without_a_public_lands_master_the_versions_are_what_they_were(server):
-    """Every install has no pack until one is published, and many never will.
-    Folding a "missing" master into their versions would send every browser
-    back for the whole map on the update that added packs, for nothing; so
-    `default` is still the digest of exactly what it was before packs."""
+    master = map_store.master_path(map_store.MASTER_PUBLICLANDS)
+    st = master.stat()
+    os.utime(master, (st.st_atime, st.st_mtime + 60))
     map_store.write_tile_versions()
-    want = map_store._short("default", str(map_store.TILE_VERSIONS_SCHEMA),
-                            map_packs._file_identity(server["dir"] / "planet_basemap.pmtiles"),
-                            map_packs._file_identity(map_store.master_path("master_routes")),
-                            map_packs._file_identity(poi_tiles.path()))
-    assert _manifest()["default"] == want
+    moved = _manifest()
+    assert moved["cells"][east] != after["cells"][east]
+    assert moved["cells"][_key(B_CELL)] == after["cells"][_key(B_CELL)]
 
-    before = _manifest()
-    master = _public_lands_master("us")
-    map_store.write_tile_versions()
-    assert _manifest()["default"] != before["default"]
     master.unlink()
     map_store.write_tile_versions()
-    assert _manifest() == before, "removing the last pack returns every version"
+    assert {k: v for k, v in _manifest().items() if k != "archives"} == \
+        {k: v for k, v in before.items() if k != "archives"}, "no master, no trace of one"
 
 
-def test_the_version_endpoint_says_which_regions_come_from_a_pack(client, server):
-    """The web map reads the regions from the version response with its first
-    style, and leaves them out of the overlay's public land. Absent when there
-    are none, as in the manifest."""
-    body = client.get("/tiles/version").json()
-    assert "publiclands" not in body
+def test_public_lands_spanning_the_world_fall_back_to_the_default(server):
+    """Bounds that cover too many cells (a parcel across the antimeridian
+    spans the world) would list the planet cell by cell; the master's
+    identity goes into `default` instead, coarse but never stale."""
+    map_store.write_tile_versions()
+    before = _manifest()
+    _public_lands_master((-180.0, -60.0, 180.0, 80.0))
+    map_store.write_tile_versions()
+    after = _manifest()
+    assert set(after["cells"]) == set(before["cells"])
+    assert after["default"] != before["default"]
 
-    _public_lands_master("us")
+
+def test_the_version_endpoint_lists_no_public_land_regions(client, server):
+    """Regions went with the packs: the map draws public land from one
+    archive, so there is nothing to leave out of another."""
+    _public_lands_master(map_packs.cell_bounds(*A_CELL))
     map_store.write_tile_versions()
     body = client.get("/tiles/version").json()
-    assert body["publiclands"] == {"regions": ["us"]} == body["cells"]["publiclands"]
+    assert "publiclands" not in body and "publiclands" not in body["cells"]
     assert body["master_publiclands"] > 0
