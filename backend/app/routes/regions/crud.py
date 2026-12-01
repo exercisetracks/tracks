@@ -327,7 +327,10 @@ def reset_basemap(user=Depends(require_auth)):
         if settings.dem_source_url:
             start_dem_download()
         # The long-trail overview is one of the files deleted above, and
-        # nothing else rebuilds it short of a restart.
+        # nothing else rebuilds it short of a restart. From scratch: a reset
+        # is for data gone wrong, and a cut-short build's kept steps may be.
+        from app.services.global_routes import forget_partial_build
+        forget_partial_build()
         start_global_routes_build()
         # Every area goes back in the queue and is built again from its own
         # box, one at a time, as any download is.

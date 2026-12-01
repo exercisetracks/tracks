@@ -13,6 +13,21 @@ import { api } from "../../../api/client";
 //     list (this hook only buckets them; it does not own that data).
 // Returns the pre-bucketed arrays the toast renders plus `showToast`, so the
 // derived-filter noise stays out of the component body.
+// What the progress pill says. The map is set up once the basemap and
+// terrain are in; the long-trail overview is built after them, from a crawl of
+// the whole world's trails that takes an hour or more, and the map works
+// without it. Called "Setting up map data", it read as a map still not ready
+// long after it was.
+const OPTIONAL = { routes: "Adding long trails" };
+
+export function progressLabel(globalActive, regionMerging) {
+  const required = globalActive.filter((d) => !OPTIONAL[d.id]);
+  if (required.length) return "Setting up map data";
+  if (globalActive.length) return OPTIONAL[globalActive[0].id];
+  if (regionMerging.length) return "Merging map tiles…";
+  return "Setting up map data";
+}
+
 export function useDownloadStatus(regions) {
   const [globalDownloads, setGlobalDownloads] = useState([]);
 

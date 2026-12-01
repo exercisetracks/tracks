@@ -6,7 +6,7 @@ import { api } from "../../api/client";
 import { useMapInit } from "./hooks/useMapInit";
 import { useWheelZoom } from "../../components/map/useWheelZoom";
 import { useMapSettings } from "./hooks/useMapSettings";
-import { useDownloadStatus } from "./hooks/useDownloadStatus";
+import { useDownloadStatus, progressLabel } from "./hooks/useDownloadStatus";
 import { useLayerToggles } from "./hooks/useLayerToggles";
 import { useRegionDownload } from "./hooks/useRegionDownload";
 import { usePoiSearch } from "./hooks/usePoiSearch";
@@ -684,7 +684,7 @@ export default function MapView() {
                     ? <ProgressRing percent={pct} size={20} className="text-sky-500 shrink-0" />
                     : <div className="w-4 h-4 border-2 border-sky-500 border-t-transparent rounded-full animate-spin shrink-0" />}
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
-                    {regionMerging.length && !globalActive.length ? "Merging map tiles…" : "Setting up map data"}
+                    {progressLabel(globalActive, regionMerging)}
                     {pct != null && <span className="text-slate-400 tabular-nums"> · {pct}%</span>}
                   </span>
                 </div>

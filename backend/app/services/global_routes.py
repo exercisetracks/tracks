@@ -56,6 +56,72 @@ def _name_prefix(name: str) -> str:
     return n.strip()
 
 
+# Each fetch's result, kept until the build finishes, so a build cut short
+# picks up where it stopped. The build is a crawl of the whole world through
+# Overpass, an hour or more when the mirrors are slow, and it began again from
+# the first trail on every restart: on a server restarted more often than
+# that, the long trails never arrived. Results older than this are fetched
+# again, so a build resumed long after is not stitched from stale data.
+_STEP_MAX_AGE_S = 7 * 86400
+
+
+def _steps_dir() -> Path:
+    return Path(settings.map_data_dir) / ".routes-build"
+
+
+def forget_partial_build() -> None:
+    """Drop a cut-short build's results: the next one starts afresh."""
+    shutil.rmtree(_steps_dir(), ignore_errors=True)
+
+
+def _step(key: str, fetch):
+    """`fetch()`'s result, from an earlier run of this build if it got that
+    far. A fetch that raises is not kept, so it is tried again next time."""
+    path = _steps_dir() / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', key)}.json"
+    try:
+        if time.time() - path.stat().st_mtime < _STEP_MAX_AGE_S:
+            return json.loads(path.read_text())
+    except (OSError, ValueError):
+        pass
+    result = fetch()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(result))
+        tmp.replace(path)
+    except OSError as exc:
+        logger.warning("Could not keep long-trail step %s: %s", key, exc)
+    return result
+
+
+def _polite(fetch):
+    """A fetch that waits its turn with the Overpass mirrors first. Only
+    fetches wait: a step read back from an earlier run asks nobody."""
+    def run():
+        time.sleep(POLITE_DELAY_S)
+        return fetch()
+    return run
+
+
+def _long_candidates(els: list[dict]) -> list[dict]:
+    """A sweep cell's relations that could be long trails of their own: not
+    part of a curated trail, and long enough. Kept per cell instead of the
+    raw relations, which carry every member's geometry and would make the
+    kept steps gigabytes."""
+    out = []
+    for el in els:
+        if el.get("type") != "relation":
+            continue
+        if canonical_for((el.get("tags") or {}).get("name", "")):
+            continue   # belongs to a curated trail — don't re-leak as a fragment
+        trail = _relation_to_trail(el)
+        coords = _assemble_coords(trail["sections"][0]["ways"])
+        if _coords_length_m(coords) < LONG_TRAIL_MIN_M:
+            continue
+        out.append({"rid": el.get("id"), "trail": trail})
+    return out
+
+
 def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
                         min_zoom: int = 3, max_zoom: int = 12, progress_cb=None) -> int:
     """Fetch + tile long routes across `bbox` (z3-12). Returns feature count."""
@@ -82,10 +148,9 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
     # ── Curated famous thru-hikes FIRST, each merged to one trail under its
     #    canonical name. Mark every matched relation id seen so the sweep skips it. ──
     for j, (canonical, regex, tb) in enumerate(CURATED_TRAILS):
-        if j:
-            time.sleep(POLITE_DELAY_S)
         try:
-            trails = fetch_route_hierarchy(regex, tb)
+            trails = _step(f"curated-{canonical}",
+                           _polite(lambda regex=regex, tb=tb: fetch_route_hierarchy(regex, tb)))
         except Exception as exc:
             logger.warning("Curated trail '%s' failed: %s", canonical, exc)
             continue
@@ -105,25 +170,17 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
     cells = _split_bbox(bbox, GLOBAL_ROUTE_CELL_DEG)
     survivors: list[dict] = []
     for i, cell in enumerate(cells):
-        time.sleep(POLITE_DELAY_S)
         try:
-            els = fetch_routes(cell, networks=GLOBAL_ROUTE_NETWORKS)
+            cands = _step("cell-" + "_".join(f"{v:.3f}" for v in cell), _polite(
+                lambda cell=cell: _long_candidates(fetch_routes(cell, networks=GLOBAL_ROUTE_NETWORKS))))
         except Exception as exc:
             logger.warning("Sweep cell %d/%d failed: %s", i + 1, len(cells), exc)
             continue
-        for el in els:
-            rid = el.get("id")
-            if el.get("type") != "relation" or rid in seen:
+        for c in cands:
+            if c["rid"] in seen:
                 continue
-            name = (el.get("tags") or {}).get("name", "")
-            if canonical_for(name):
-                continue   # belongs to a curated trail — don't re-leak as a fragment
-            seen.add(rid)
-            trail = _relation_to_trail(el)
-            coords = _assemble_coords(trail["sections"][0]["ways"])
-            if _coords_length_m(coords) < LONG_TRAIL_MIN_M:
-                continue
-            survivors.append(trail)
+            seen.add(c["rid"])
+            survivors.append(c["trail"])
         _report(40 + round((i + 1) / len(cells) * 40), f"trail networks {i + 1}/{len(cells)}")
 
     for canonical, group in _group_by_prefix(survivors):
@@ -135,6 +192,7 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
 
     _report(80, "writing tiles…")
     _write_tiles(feats, output_path, min_zoom, max_zoom, _report)
+    forget_partial_build()
     _report(100, "done")
     return len(feats)
 
