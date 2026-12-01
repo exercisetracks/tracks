@@ -202,6 +202,26 @@ def test_with_no_parcels_there_is_no_master(store):
 
 
 @needs_tippecanoe
+def test_a_master_built_by_older_code_is_rebuilt(store, monkeypatch):
+    """Parcels keep their raw tags, so a change to how they are classified
+    or graded reaches the map only through a rebuild. Keyed on the parcel
+    files alone, an install's master kept the old look until an area
+    changed."""
+    from app.services import tippecanoe_writer
+    monkeypatch.setattr(tippecanoe_writer, "merge_overlays", lambda *a, **k: None)
+    monkeypatch.setattr(tile_archives, "tile_count", lambda p: 0)
+    built = []
+    real = map_store.rebuild_publiclands
+    monkeypatch.setattr(map_store, "rebuild_publiclands", lambda **k: built.append(1) or real(**k))
+    _parcels(1, [("r7", FOREST_BOX, _forest("A Forest"))])
+    map_store.ensure_publiclands()
+    map_store.ensure_publiclands()
+    assert len(built) == 1
+    monkeypatch.setattr(map_store, "PUBLICLANDS_BUILD", map_store.PUBLICLANDS_BUILD + 1)
+    map_store.ensure_publiclands()
+    assert len(built) == 2
+
+
 def test_the_master_is_rebuilt_when_the_areas_change(store, monkeypatch):
     """Adding or removing an area ends in rebuild_overlay, which brings the
     public lands with it; the build queue's every pass (ensure_publiclands)

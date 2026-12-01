@@ -76,6 +76,15 @@ class PlaceLabelsTest {
     }
 
     /**
+     * The phone had the group but no switch for it, so the names could not
+     * be turned off to see the land under them, as they can on the web.
+     */
+    @Test
+    fun `the layer sheet offers Place Labels as a switch`() {
+        assertTrue(TOGGLEABLE_GROUPS.any { it.id == "labels" && it.label == "Place Labels" })
+    }
+
+    /**
      * Under Place Labels, road names hid with the town names and stayed on
      * a map whose roads were switched off.
      */

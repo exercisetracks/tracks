@@ -127,6 +127,28 @@ _FLOOR_LARGE = 4
 _FLOOR_RESERVE = 7
 
 
+_STATE_NAME_RE = re.compile(r"\bstate (park|forest|recreation|wildlife|beach|natural area|historic)")
+_NPS_TYPES = ("national recreation area", "national preserve", "national seashore",
+              "national lakeshore", "national historical park", "national historic site",
+              "national historic park", "national memorial", "national river",
+              "national scenic riverway", "national battlefield", "national park")
+
+
+def _names_state(name_lower: str) -> bool:
+    """Whether a name says it is a state's land: "Riverside State Park"."""
+    return bool(_STATE_NAME_RE.search(name_lower))
+
+
+def _nps_land_type(name_lower: str, title_lower: str) -> str:
+    """What to call a Park Service unit in the click panel: its kind, from
+    its protection title or its name ("Lake Chelan National Recreation
+    Area"), else the Service's land in general."""
+    for kind in _NPS_TYPES:
+        if kind in title_lower or kind in name_lower:
+            return kind.title()
+    return "National Park Service land"
+
+
 def classify_landuse(tags: dict) -> tuple[str, str, str, int] | None:
     """(cat, land_type, ownership, min_zoom_floor) for an area's tags, or None.
 
@@ -152,7 +174,10 @@ def classify_landuse(tags: dict) -> tuple[str, str, str, int] | None:
     # "National Park"; the name is the true signal here.
     if "national monument" in nl and "national monument of" not in nl:
         return ("park", "National Monument", "public", _FLOOR_LARGE)
-    if b == "national_park" or "national park" in nl:
+    # boundary=national_park also tags some state parks and beaches in OSM;
+    # those were drawn and named as National Parks. Their name settles it:
+    # they fall through to the state test below.
+    if "national park" in nl or (b == "national_park" and not _names_state(nl)):
         return ("park", "National Park", "public", _FLOOR_LARGE)
     # A Wilderness Study Area is not wilderness: it is land being studied for
     # designation, managed as it was until Congress decides, and drawing it in
@@ -172,6 +197,15 @@ def classify_landuse(tags: dict) -> tuple[str, str, str, int] | None:
     # true signal here, operator is not).
     if "wilderness" in nl or "wilderness" in title:
         return ("wilderness", "Wilderness Area", "public", _FLOOR_LARGE)
+    # The Park Service's other units (national recreation areas, preserves,
+    # seashores, historical parks) are parks too, drawn from z4 when large,
+    # like the forests beside them. They are tagged leisure=nature_reserve or
+    # a bare protected_area, which filed them as nature reserves (from z7) or
+    # generic protected areas (from z8), so a recreation area the size of a
+    # county came in long after the national forests around it. After the
+    # wilderness test: the Park Service runs wildernesses too.
+    if "national park service" in op:
+        return ("park", _nps_land_type(nl, title), "public", _FLOOR_LARGE)
     if _names_blm(op) or "national conservation area" in nl:
         return ("blm", "BLM public land", "public", _FLOOR_LARGE)
     if "national forest" in nl or "national grassland" in nl or "forest service" in op:
@@ -180,8 +214,7 @@ def classify_landuse(tags: dict) -> tuple[str, str, str, int] | None:
         return ("tribal", "Tribal / reservation land", "tribal", 7)
     if lu == "military" or b == "military":
         return ("military", "Military land", "restricted", 7)
-    if "state park" in nl or "state forest" in nl or "state recreation" in nl \
-            or "state wildlife" in nl or own == "state":
+    if _names_state(nl) or own == "state":
         return ("state", "State public land", "public", _FLOOR_LARGE)
     if lei == "nature_reserve":
         if own in ("private", "ngo"):

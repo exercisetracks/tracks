@@ -170,6 +170,41 @@ def test_the_large_federal_and_state_lands_may_be_drawn_from_z4(tags, cat):
     assert got[0] == cat and got[3] == 4
 
 
+@pytest.mark.parametrize("tags,land_type", [
+    ({"boundary": "protected_area", "leisure": "nature_reserve",
+      "name": "Example National Recreation Area", "operator": "National Park Service",
+      "protection_title": "National Recreation Area"}, "National Recreation Area"),
+    ({"boundary": "protected_area", "leisure": "nature_reserve",
+      "name": "Example National Preserve", "operator": "National Park Service"},
+     "National Preserve"),
+    ({"boundary": "protected_area", "name": "Example Ranch",
+      "operator": "National Park Service"}, "National Park Service land"),
+])
+def test_every_park_service_unit_is_a_park_drawn_from_z4(tags, land_type):
+    """A national recreation area or preserve is the Park Service's as much
+    as a national park is. Tagged as a nature reserve or a bare protected
+    area, they were filed as reserves (from z7) or protected areas (from z8),
+    and a recreation area the size of a county came in long after the
+    national forests around it."""
+    assert landuse_builder.classify_landuse(tags) == ("park", land_type, "public", 4)
+
+
+def test_a_wilderness_the_park_service_runs_is_still_a_wilderness():
+    """The Park Service rule comes after the wilderness one, so a park's
+    wilderness keeps its own colour inside the park."""
+    tags = {"boundary": "protected_area", "name": "Example Wilderness",
+            "operator": "National Park Service", "protection_title": "Wilderness Area"}
+    assert landuse_builder.classify_landuse(tags)[0] == "wilderness"
+
+
+@pytest.mark.parametrize("name", ["Example State Park", "Example State Beach"])
+def test_a_state_park_tagged_as_a_national_park_is_state_land(name):
+    """OSM tags some state parks boundary=national_park, and they were drawn
+    and named in the click panel as National Parks."""
+    got = landuse_builder.classify_landuse({"boundary": "national_park", "name": name})
+    assert got[:2] == ("state", "State public land")
+
+
 @pytest.mark.parametrize("tags", [
     {"boundary": "aboriginal_lands", "name": "Example Reservation"},
     {"landuse": "military"},

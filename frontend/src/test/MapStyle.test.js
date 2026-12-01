@@ -475,6 +475,17 @@ describe('public lands from the pack', () => {
     };
     const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
+    // The maintainer, after the first pass: still not visible enough far
+    // out, so double it. The wash departs from the close-in one by twice
+    // what the first pass's did (0.36 at z5, 0.0925 close in).
+    it('far out, carries twice the first pass\'s extra weight', () => {
+      const first = { 5: 0.359, 7: 0.34, 9: 0.25 };
+      for (const [z, was] of Object.entries(first)) {
+        const extra = paintAt(fill, 'fill-opacity', +z, forest) - 0.0925;
+        expect(extra, `wash z${z}`).toBeCloseTo(2 * (was - 0.0925), 1);
+      }
+    });
+
     it('carries more weight further out: a stronger wash and a wider, darker, crisper edge', () => {
       for (const z of [5, 6, 7, 8, 9, 10]) {
         expect(paintAt(fill, 'fill-opacity', z, forest), `wash z${z}`).toBeGreaterThan(OLD.wash(z) + 0.02);

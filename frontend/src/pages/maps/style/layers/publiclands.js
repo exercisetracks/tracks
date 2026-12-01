@@ -149,20 +149,52 @@ const LABEL_INK = mixByCat(0.3);
 //    contours and trails inside the land read, under a soft, translucent band
 //    in the category hue.
 //  • Far out (z4-8) the land is a shape to recognise, a few pixels across, and
-//    the close-in look all but vanished there: an 0.22 wash over a 0.6 px
-//    blurred band. So the wash is stronger, and the edge is a crisp, darker,
-//    slightly wider line that outlines the area's shape.
+//    the close-in look all but vanishes there. So the wash is strong, and the
+//    edge is a crisp line in the category's deep shade that outlines the shape.
 // Between them every property eases from one to the other, done by z14.
-const WASH = ["interpolate", ["linear"], ["zoom"],
-  4, 0, 4.6, 0.36, 7, 0.34, 9, 0.25, 11, 0.14, 13, 0.1, 14, 0.0925, 15, 0.09];
-// EDGE lifted toward the fill (mixByCat): 0.1 is all but the deep edge itself,
-// BAND (0.4) is the close-in band.
-const EDGE_INK = ["interpolate", ["linear"], ["zoom"],
-  4, mixByCat(0.1), 9, mixByCat(0.22), 14, BAND];
-const EDGE_WIDTH = ["interpolate", ["linear"], ["zoom"], 4, 1.1, 6, 1.4, 8, 1.7, 11, 2.4, 14, 3.4];
-const EDGE_OPACITY = ["interpolate", ["linear"], ["zoom"], 4, 0, 4.6, 0.95, 8, 0.9, 12, 0.85];
-// Crisp far out, the GAIA blur close in (0.5 from z14).
-const EDGE_BLUR = ["interpolate", ["linear"], ["zoom"], 4, 0, 7, 0.2, 10, 0.55, 14, 0.5];
+//
+// ── Tuning ──────────────────────────────────────────────────────────────────
+// Every number of that look is here, as zoom → value. Edit one, save, and the
+// dev map reloads with it; `npm run build:map-style` (in frontend/) carries it
+// to the phone's map_style.json; on a host Node older than 24, run
+// `node scripts/build-map-style.mjs <out>` in the frontend container and copy
+// the three files it writes into backend/app/static.
+// Keep z14 and above as they are: that is the close-in look.
+//
+// The low-zoom emphasis is twice the first pass's (the maintainer's brief,
+// 2026-12-01): each value below z14 departs from the close-in one by double
+// what it did, so the z5-7 wash is 0.63 where it was 0.36.
+export const PUBLIC_LAND_LOOK = {
+  // Fill opacity of the category wash. 0 at z4: it fades in from there.
+  wash:        { 4: 0, 4.6: 0.63, 7: 0.59, 9: 0.41, 11: 0.19, 13: 0.11, 14: 0.0925, 15: 0.09 },
+  // How far the edge colour is lifted from the category's deep shade toward
+  // its wash: 0 is the deep shade itself, 0.4 the soft close-in band.
+  edgeLift:    { 4: 0, 7: 0, 9: 0.12, 14: 0.4 },
+  // Edge width in px.
+  edgeWidth:   { 4: 1.6, 6: 2.0, 8: 2.4, 11: 2.8, 14: 3.4 },
+  // Edge opacity. 0 at z4: it fades in from there.
+  edgeOpacity: { 4: 0, 4.6: 1, 8: 0.95, 12: 0.85 },
+  // Edge blur in px: crisp far out, the GAIA softness close in.
+  edgeBlur:    { 4: 0, 8: 0, 10: 0.4, 14: 0.5 },
+  // The area name's text size, at the centre of the area.
+  labelSize:   { 4: 12.5, 7: 14, 11: 16, 14: 18.5 },
+  // The name repeated along the edge, from z12.5.
+  edgeLabelSize: { 8: 12, 16: 14.5 },
+};
+
+// A zoom → value table as a linear zoom curve. Sorted, because an object lists
+// its integer keys first: {4, 4.6, 7} comes back as 4, 7, 4.6, which MapLibre
+// refuses as stops out of order.
+function byZoom(table, value = (v) => v) {
+  const stops = Object.entries(table).map(([z, v]) => [Number(z), v]).sort((a, b) => a[0] - b[0]);
+  return ["interpolate", ["linear"], ["zoom"], ...stops.flatMap(([z, v]) => [z, value(v)])];
+}
+
+const WASH = byZoom(PUBLIC_LAND_LOOK.wash);
+const EDGE_INK = byZoom(PUBLIC_LAND_LOOK.edgeLift, mixByCat);
+const EDGE_WIDTH = byZoom(PUBLIC_LAND_LOOK.edgeWidth);
+const EDGE_OPACITY = byZoom(PUBLIC_LAND_LOOK.edgeOpacity);
+const EDGE_BLUR = byZoom(PUBLIC_LAND_LOOK.edgeBlur);
 
 export function buildPublicLands() {
   return [
@@ -207,10 +239,9 @@ export function buildPublicLandLabels() {
       "symbol-placement": "point",
       "text-field": ["coalesce", ["get", "name"], ["get", "land_type"]],
       "text-font": ["Noto Sans Regular"],
-      // The area's main name, so a size up on the old 11→15.5 ramp (the
-      // maintainer's brief): it starts at 11 at the country view and ends
-      // clearly above the along-edge tags (13.5 at most) close in.
-      "text-size": ["interpolate", ["linear"], ["zoom"], 4, 11, 7, 12.5, 11, 14.5, 14, 17],
+      // The area's main name, clearly above the along-edge tags close in
+      // (PUBLIC_LAND_LOOK.labelSize).
+      "text-size": byZoom(PUBLIC_LAND_LOOK.labelSize),
       // GAIA prints the name in title case (as-tagged), not the old upright
       // letter-spaced caps — a hair of tracking keeps it airy without shouting.
       "text-letter-spacing": 0.02,
@@ -278,9 +309,9 @@ export function buildPublicLandBoundaryLabels() {
     layout: {
       "text-field": ["coalesce", ["get", "name"], ["get", "land_type"]],
       "text-font": ["Noto Sans Regular"],
-      // A hair smaller than before so the along-edge tags are quieter than the
-      // centered area name and less prone to overshooting the boundary.
-      "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11, 16, 13.5],
+      // Quieter than the centered area name, and less prone to overshooting
+      // the boundary (PUBLIC_LAND_LOOK.edgeLabelSize).
+      "text-size": byZoom(PUBLIC_LAND_LOOK.edgeLabelSize),
       "text-letter-spacing": 0.01,
       // Baked `side`: self=inward, host=outward. Self is pushed well inside;
       // host clears the line just enough to print outside.

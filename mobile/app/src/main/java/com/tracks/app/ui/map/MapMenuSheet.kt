@@ -119,7 +119,7 @@ fun MapMenuSheet(
                 multi = true,
             )
             Text(
-                "Roads, water, terrain, contours and labels are always drawn.",
+                "Roads, water and terrain are always drawn.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 2.dp),

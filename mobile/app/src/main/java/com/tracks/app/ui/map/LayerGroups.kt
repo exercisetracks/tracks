@@ -195,10 +195,14 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         // parks and public lands, as on the web. The park and public-land
         // names were once under no switch at all, so they stayed when every
         // other name was turned off. The id is still "labels", so a saved
-        // choice carries over.
+        // choice carries over. A switch, unlike the other base layers (see
+        // [LayerGroup.toggleable]): names cover the ground, and with them off
+        // the public-land shapes and the terrain under them read whole, which
+        // the maintainer asked to be able to see, as on the web.
         id = "labels",
         label = "Place Labels",
         onByDefault = true,
+        toggleable = true,
         layers = listOf(
             "labels_water_ocean", "labels_water_lakes", "labels_water_seas",
             "labels_water_gnis", "labels_place_country", "labels_place_region",

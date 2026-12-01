@@ -269,6 +269,13 @@ def _publiclands_after_areas_changed(cancel=None) -> None:
 #: the phone's packs read it so).
 PUBLICLANDS_MIN_ZOOM = 4
 PUBLICLANDS_MAX_ZOOM = 12
+#: How the master is made from the parcels: classified, graded, ranked
+#: (landuse_builder). Part of the stamp below, because parcels keep their
+#: raw tags and a master built by older code would otherwise stand until an
+#: area changed. Bump it when that code changes what the master holds.
+#: 2: features a zoom before their grade (FADE_LEAD); Park Service units are
+#: parks from z4.
+PUBLICLANDS_BUILD = 2
 #: What the master was last built from (`_parcel_inputs`), beside it.
 _PUBLICLANDS_INPUTS = ".publiclands-inputs"
 #: Inputs a rebuild failed on, in this process: not tried again every pass.
@@ -286,7 +293,7 @@ def _parcel_inputs(files: list[Path]) -> str:
         except FileNotFoundError:
             continue
         parts.append(f"{p.relative_to(data_dir())}:{st.st_size}:{st.st_mtime_ns}")
-    return _short("parcels", *parts)
+    return _short("parcels", f"build{PUBLICLANDS_BUILD}", *parts)
 
 
 def _built_from(inputs: str, master: Path) -> str:
