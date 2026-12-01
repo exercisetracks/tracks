@@ -15,7 +15,6 @@ import com.tracks.app.map.PendingRegions
 import com.tracks.core.api.MapRegion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -177,9 +176,7 @@ class RegionsViewModel(
     /**
      * Called when the ground the server serves at full detail changes, so the
      * map picks up the new style: the served style is narrowed to the archives
-     * on disk, so the first area adds whole sources and layers to it. Also when
-     * the regions whose public land comes from the server's pack change, which
-     * the style writes into the overlay's public-land layers.
+     * on disk, so the first area adds whole sources and layers to it.
      */
     private val onCoverageChanged: () -> Unit = {},
 ) : ViewModel() {
@@ -471,21 +468,13 @@ class RegionsViewModel(
         }
     }
 
-    private suspend fun reloadServer() = coroutineScope {
-        val client = container.client()
-        // The public-land regions count beside the areas, because the style
-        // is written from both (PendingRegions.coverageKey). Asked alongside
-        // the listing rather than after it, so a poll waits no longer; null
-        // when the server could not say.
-        val publicLands = async { runCatching { client.tileVersions().publicLandRegions }.getOrNull() }
-        val listing = runCatching { client.mapRegions() }
+    private suspend fun reloadServer() {
+        val listing = runCatching { container.client().mapRegions() }
         listing.onSuccess { list ->
             server = list
             val installed = list.filter { it.isReady }.map { it.id }.toSet()
-            val last = PendingRegions.lastServerCoverage(container.appContext)
-            val now = PendingRegions.coverageKey(installed, publicLands.await(), last)
-            if (now != last) {
-                PendingRegions.rememberServerCoverage(container.appContext, now)
+            if (installed != PendingRegions.lastServerCoverage(container.appContext)) {
+                PendingRegions.rememberServerCoverage(container.appContext, installed)
                 onCoverageChanged()
             }
         }

@@ -31,16 +31,29 @@ class PublicLandsStyleTest {
     private val layers = style.getValue("layers").jsonArray.map { it.jsonObject }
 
     /**
-     * The style split its public land into a set of layers per archive (the
-     * region's pack and the area overlay). A switch still naming the old ids
-     * turned nothing off, and the tap sheet, which asks those same layers,
-     * found no land under a finger.
+     * The style has changed which layers draw public land more than once
+     * (one set per archive, then one archive again). A switch still naming
+     * the old ids turned nothing off, and the tap sheet, which asks those
+     * same layers, found no land under a finger.
      */
     @Test
     fun `the public lands switch owns every public-land layer the style draws`() {
         val drawn = layers.map { it.getValue("id").jsonPrimitive.content }.filter { it.startsWith("publiclands_") }
         val switch = LAYER_GROUPS.single { it.id == "publiclands" }.layers
         assertEquals(drawn.sorted(), switch.sorted())
+    }
+
+    /**
+     * A switch naming a layer the style no longer has turns nothing off, and
+     * nothing fails: the public lands' area-overlay copies stayed in two
+     * switches after the style dropped them. The library layers are the
+     * exception, drawn by the phone itself (drawLibrary).
+     */
+    @Test
+    fun `every layer a switch names is one the style or the phone draws`() {
+        val drawn = layers.map { it.getValue("id").jsonPrimitive.content }.toSet() + LIBRARY_LAYERS
+        val named = LAYER_GROUPS.flatMap { g -> g.layers.map { "${g.id}: $it" to it } }
+        assertEquals(emptyList<String>(), named.filter { (_, id) -> id !in drawn }.map { it.first })
     }
 
     /** The legend kept the old washes after the map changed them, so no swatch matched what it explained. */

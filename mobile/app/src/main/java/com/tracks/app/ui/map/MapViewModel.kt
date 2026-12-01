@@ -5,15 +5,12 @@ package com.tracks.app.ui.map
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tracks.app.AppContainer
-import com.tracks.app.map.packs.PublicLandsFit
 import com.tracks.core.api.NotAuthenticatedException
 import com.tracks.core.api.VaultLockedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,31 +73,8 @@ class MapViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(MapUiState())
     val state: StateFlow<MapUiState> = _state.asStateFlow()
 
-    /** The style as the server wrote it (or the cache kept it), before [fitToPacks]. */
-    private var serverStyle: String? = null
-
     init {
         load()
-        // The overlay's public-land list depends on which pack files the phone
-        // serves (see PublicLandsFit), so it is fitted again whenever one lands
-        // or goes — and only then: progress ticks change nothing it reads, and
-        // every new styleJson is a style reload under the map.
-        viewModelScope.launch {
-            val packs = withContext(Dispatchers.IO) { container.packs }
-            packs.state
-                .map { s -> s.packs.filterKeys(PublicLandsFit::decides).mapValues { it.value.file } }
-                .distinctUntilChanged()
-                .collect {
-                    val raw = serverStyle ?: return@collect
-                    val fitted = fitToPacks(raw)
-                    if (fitted != _state.value.styleJson) _state.update { it.copy(styleJson = fitted) }
-                }
-        }
-    }
-
-    private suspend fun fitToPacks(style: String): String = withContext(Dispatchers.IO) {
-        val packs = container.packs
-        PublicLandsFit.fit(style, packs.state.value.packs, packs::publicLandRegions)
     }
 
     fun load() {
@@ -138,9 +112,7 @@ class MapViewModel(private val container: AppContainer) : ViewModel() {
                     return@launch
                 }
 
-            serverStyle = style
-            val fitted = fitToPacks(style)
-            _state.update { it.copy(loading = false, styleJson = fitted, blankBasemap = false) }
+            _state.update { it.copy(loading = false, styleJson = style, blankBasemap = false) }
             loadHeatmap()
         }
     }

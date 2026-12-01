@@ -267,8 +267,8 @@ class PackStore(private val context: Context) {
         val keys: List<String> = when (set) {
             "basemap" -> listOf(if (z < CELL_ZOOM) "shared/world" else cellKey(z, x, y, "basemap"))
             "master_overlay" -> listOf(if (z < CELL_ZOOM) "shared/overlay-low" else cellKey(z, x, y, "overlay"))
-            // Public lands (the server's publiclands_packs): split like the
-            // overlay, one shared pack below z8 and a pack per cell from z8 to
+            // Public lands (master_publiclands, the parcels around the server's
+            // areas): split like the overlay, one shared pack below z8 and a pack per cell from z8 to
             // the source's z12, which MapLibre overzooms past that.
             "master_publiclands" -> listOf(if (z < CELL_ZOOM) "shared/publiclands-low" else cellKey(z, x, y, "publiclands"))
             "master_contours" -> if (z < CELL_ZOOM) emptyList() else listOf(cellKey(z, x, y, "contours"))
@@ -313,23 +313,6 @@ class PackStore(private val context: Context) {
     }
 
     val hasAny: Boolean get() = _state.value.packs.values.any { it.file != null }
-
-    // By path, which carries the version (see [destination]), so a file's
-    // answer never changes; only a successful read is kept.
-    private val regionsByFile = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
-
-    /**
-     * The public-land regions in the file serving [p] now, from its own
-     * metadata (see [PublicLandsFit]); empty when it has none or none can be
-     * read. The file rather than the registry, because the file is what the
-     * interceptor answers with: an update still downloading has no say.
-     */
-    fun publicLandRegions(p: Pack): Set<String> {
-        val path = p.file ?: return emptySet()
-        regionsByFile[path]?.let { return it }
-        val meta = runCatching { reader(path)?.metadata() }.getOrNull() ?: return emptySet()
-        return PublicLandsFit.regionsIn(meta).also { regionsByFile[path] = it }
-    }
 
     private fun reader(path: String): PmTiles? = synchronized(open) {
         open[path] ?: runCatching { PmTiles(File(path)) }.getOrNull()?.also { open[path] = it }

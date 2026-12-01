@@ -27,6 +27,13 @@ class PlaceLabelsTest {
             .getValue("layers").jsonArray.map { it.jsonObject }
     }
 
+    // The style's public-land names, whichever archives it draws them from:
+    // a list kept here went stale when the style dropped one.
+    private val publicLandNames = layers
+        .filter { it.getValue("type").jsonPrimitive.content == "symbol" }
+        .map { it.getValue("id").jsonPrimitive.content }
+        .filter { it.startsWith("publiclands_") }
+
     /**
      * The park and public-land names were under no switch, so they stayed on
      * the map with every label turned off. Any label or icon layer a switch
@@ -58,7 +65,8 @@ class PlaceLabelsTest {
             Triple(true, false, false), Triple(false, false, false),
         )) {
             val shown = layerVisibility(switchedOff(publicLands = publicLands, labels = labels))
-            PUBLIC_LAND_NAMES.forEach { id ->
+            assertTrue(publicLandNames.isNotEmpty())
+            publicLandNames.forEach { id ->
                 assertEquals("$id, Public Lands $publicLands, Place Labels $labels", want, shown.getValue(id))
             }
         }
@@ -85,9 +93,5 @@ class PlaceLabelsTest {
     private companion object {
         const val STYLE = "backend/app/static/map_style.json"
 
-        val PUBLIC_LAND_NAMES = listOf(
-            "publiclands_pack_labels", "publiclands_overlay_labels",
-            "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels",
-        )
     }
 }

@@ -60,11 +60,6 @@ class PmTiles(val file: File) : Closeable {
         return if (isGzip(raw)) gunzip(raw) else raw
     }
 
-    /** The archive's JSON metadata, as text ("" when it has none). */
-    fun metadata(): String =
-        if (header.metadataLength <= 0) ""
-        else String(decompress(read(header.metadataOffset, header.metadataLength.toInt()), header.internalCompression), Charsets.UTF_8)
-
     private fun leaf(offset: Long, length: Int): Directory = synchronized(leaves) {
         leaves[offset]
     } ?: Directory.parse(decompress(read(offset, length), header.internalCompression)).also {

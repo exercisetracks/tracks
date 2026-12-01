@@ -166,15 +166,11 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         onByDefault = true,
         toggleable = true,
         layers = listOf(
-            // Each piece twice: from the region's public-land pack and from
-            // the area overlay, whose copy gives way where a pack is
-            // installed (style/layers/publiclands.js). One switch for both,
-            // as on the web — which archive drew a forest is not the person's
-            // concern.
-            "publiclands_pack_fill", "publiclands_overlay_fill",
-            "publiclands_pack_outline", "publiclands_overlay_outline",
-            "publiclands_pack_labels", "publiclands_overlay_labels",
-            "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels",
+            // All of it, wash to names, so the switch leaves nothing behind.
+            // One archive draws public land now (master_publiclands, built by
+            // the area downloads); the overlay's own copy is gone.
+            "publiclands_pack_fill", "publiclands_pack_outline",
+            "publiclands_pack_labels", "publiclands_pack_boundary_labels",
         ),
     ),
     LayerGroup(
@@ -209,8 +205,7 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
             "labels_place_locality", "labels_place_county", "labels_parks",
             // Also under Public Lands: these show only while both are on
             // (layerVisibility).
-            "publiclands_pack_labels", "publiclands_overlay_labels",
-            "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels",
+            "publiclands_pack_labels", "publiclands_pack_boundary_labels",
         ),
     ),
     LayerGroup(

@@ -34,9 +34,9 @@ object PackSaver {
      * after it. Each pack once, however many areas share it.
      *
      * The new packs count too because they once did not: an area saved before
-     * the public-land packs existed never asked for them, while the style
-     * hands each region's public land to its pack once the server has one, so
-     * offline that area showed none.
+     * the public-land packs existed never asked for them, and public land is
+     * drawn from those packs alone (the overlay keeps no copy), so offline
+     * that area showed none.
      */
     fun updateBytes(held: Map<String, PackStore.Pack>, manifests: List<PackManifest>): Long {
         val offered = mutableMapOf<String, Long>()

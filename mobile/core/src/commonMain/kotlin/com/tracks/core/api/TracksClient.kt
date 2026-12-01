@@ -1549,18 +1549,6 @@ class TracksClient(
     }
 
     /**
-     * The tile versions, for the public-land regions in them. Public, like the
-     * style it describes. Throws on an HTTP error rather than decoding the
-     * error body as "no regions": the caller tells a failed request from an
-     * answer of none, because reading one as the other refetches the style.
-     */
-    suspend fun tileVersions(): TileVersions {
-        val response = http.get(url(Endpoints.TILES_VERSION))
-        check(response.status.isSuccess()) { "Tile versions: HTTP ${response.status.value}" }
-        return response.body()
-    }
-
-    /**
      * Stream one map pack into [sink], starting at byte [from].
      *
      * Streamed with `prepareGet`/`execute`: a plain `get` reads the whole body

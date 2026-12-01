@@ -252,8 +252,8 @@ class PackStoreTest {
      * A pack offered since an area was saved counts as an update, and each
      * pack once. The check counted only held packs whose version moved, so an
      * area saved before the public-land packs existed was never offered them
-     * (and lost its public land offline once the style gave it to the pack),
-     * and a shared pack was counted once per area.
+     * (and, public land being drawn from those packs alone, showed none
+     * offline), and a shared pack was counted once per area.
      */
     @Test
     fun packs_offered_since_an_area_was_saved_count_as_an_update_once_each() {
@@ -277,8 +277,8 @@ class PackStoreTest {
     }
 
     /**
-     * Public lands have packs of their own: the region's whole archive below
-     * z8, shared, and a pack per cell from z8. Without the mapping the phone
+     * Public lands have packs of their own: one shared low-zoom archive below
+     * z8, and a pack per cell from z8. Without the mapping the phone
      * held the packs and still asked the server for every public-land tile —
      * so offline, no public land at all.
      */
