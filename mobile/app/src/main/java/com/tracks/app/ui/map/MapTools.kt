@@ -98,9 +98,34 @@ data class PointSurroundings(
     val landName: String? = null,
     val landType: String? = null,
     val landOwnership: String? = null,
+    /** The named areas around [landName], e.g. the forest a wilderness lies in. */
+    val landAround: List<String> = emptyList(),
     /** Named trails near the tap, de-duplicated, nearest layer first. */
     val trails: List<String> = emptyList(),
 )
+
+/** The public-land fill layer a tap reads; edges and names are other layers. */
+internal val PUBLIC_LAND_FILLS = listOf("publiclands_pack_fill")
+
+/** One public-land fill under a tap, as the tiles carry it. */
+internal data class LandPiece(
+    val name: String?,
+    val type: String?,
+    val ownership: String?,
+    val minZoom: Int,
+)
+
+/**
+ * The land under a tap, as the web's `publicLandAt` reads it: every named
+ * area, most specific first, so a wilderness inside a national forest names
+ * both. Smaller areas are graded to show from a higher zoom, so `min_zoom`,
+ * highest first, puts the inner one first. An unnamed piece (land known only
+ * by its owner) is used only when nothing under the tap has a name.
+ */
+internal fun publicLandAt(pieces: List<LandPiece>): List<LandPiece> {
+    val byInner = pieces.sortedByDescending { it.minZoom }
+    return byInner.filter { it.name != null }.distinctBy { it.name }.ifEmpty { byInner.take(1) }
+}
 
 /**
  * What is at the point you tapped.
@@ -199,9 +224,28 @@ fun PointSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // The land's own name, unless the title already is it: "which
+                // forest is this?" is what a tap on land asks, and a POI's name
+                // takes the title whenever one is near.
+                surroundings.landName
+                    ?.takeIf { point.nearestPoi?.name != null }
+                    ?.let { name ->
+                        Text(
+                            "· $name",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 surroundings.landType?.let { type ->
                     Text(
                         "· ${type.replace('_', ' ').replaceFirstChar(Char::uppercase)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                surroundings.landAround.forEach { outer ->
+                    Text(
+                        "· in $outer",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

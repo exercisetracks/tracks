@@ -120,15 +120,23 @@ function PointInfoPanel({ point, trails, pois, activities = [], land, info, load
           {land && (
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-wide text-slate-400">Land</div>
+              {/* The name leads: "which forest is this?" is what a click on
+                  land asks. The type and owner follow it. */}
+              {land.name && <div className="font-semibold text-slate-800 dark:text-slate-100">{land.name}</div>}
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">{land.type}</span>
+                <span className={land.name ? "text-[11px] text-slate-500 dark:text-slate-400" : "font-semibold text-slate-800 dark:text-slate-100 truncate"}>{land.type}</span>
                 {land.ownership && (
                   <span className={`px-1 py-0.5 rounded text-[10px] font-medium ${OWNERSHIP_BADGE[land.ownership] || ""}`}>
                     {land.ownership}
                   </span>
                 )}
               </div>
-              {land.name && <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{land.name}</div>}
+              {/* The areas around it, e.g. the national forest a wilderness lies in. */}
+              {(land.areas || []).slice(1).map((a) => (
+                <div key={a.name} className="text-[11px] text-slate-500 dark:text-slate-400">
+                  in <span className="text-slate-700 dark:text-slate-200">{a.name}</span>{a.type ? ` · ${a.type}` : ""}
+                </div>
+              ))}
             </div>
           )}
         </div>

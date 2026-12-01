@@ -2047,9 +2047,19 @@ private fun MapLibreMap.surroundingsAt(point: LatLng): PointSurroundings {
         queryRenderedFeatures(box, *ids.toTypedArray())
     }.getOrDefault(emptyList())
 
-    val land = query(
-        LAYER_GROUPS.firstOrNull { it.id == "publiclands" }?.layers.orEmpty()
-    ).firstOrNull()
+    // The fills only: the group's other layers are names and edges, and a name
+    // hit first used to stand in for the land it labels.
+    val land = publicLandAt(
+        query(PUBLIC_LAND_FILLS).map { f ->
+            fun text(key: String) = f.getStringProperty(key)?.takeIf { it.isNotBlank() }
+            LandPiece(
+                name = text("name"),
+                type = text("land_type"),
+                ownership = text("ownership"),
+                minZoom = f.getNumberProperty("min_zoom")?.toInt() ?: 0,
+            )
+        }
+    )
 
     val trailLayers = LAYER_GROUPS
         .filter { it.id == "trails" || it.id == "long_trails" }
@@ -2062,14 +2072,10 @@ private fun MapLibreMap.surroundingsAt(point: LatLng): PointSurroundings {
         .take(MAX_NEARBY_TRAILS)
 
     return PointSurroundings(
-        landName = land?.getStringProperty("name")?.takeIf { it.isNotBlank() },
-        landType = land?.let { f ->
-            // The style carries several spellings of the same idea depending on
-            // which archive the polygon came from; first one wins.
-            listOf("designation", "kind", "class", "type")
-                .firstNotNullOfOrNull { f.getStringProperty(it)?.takeIf { v -> v.isNotBlank() } }
-        },
-        landOwnership = land?.getStringProperty("ownership")?.takeIf { it.isNotBlank() },
+        landName = land.firstOrNull()?.name,
+        landType = land.firstOrNull()?.type,
+        landOwnership = land.firstOrNull()?.ownership,
+        landAround = land.drop(1).mapNotNull { it.name },
         trails = trails,
     )
 }

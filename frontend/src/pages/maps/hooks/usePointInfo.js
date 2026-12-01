@@ -64,6 +64,28 @@ const LAND_KINDS = {
 };
 const LAND_RANK = Object.keys(LAND_KINDS);
 
+/**
+ * The public land at a click, from the properties of every public-land fill
+ * there. The point is to say *which* land this is, so every named area is
+ * listed, most specific first: a wilderness inside a national forest names
+ * both. Smaller areas are graded to show from a higher zoom, so `min_zoom`,
+ * highest first, orders inner before outer. An unnamed piece (BLM land with
+ * only an owner) is used only when nothing here has a name, since picking it
+ * first is what left the forest's name out of the panel.
+ */
+export function publicLandAt(props) {
+  const byInner = [...props].sort((a, b) => (b.min_zoom || 0) - (a.min_zoom || 0));
+  const seen = new Set();
+  const areas = [];
+  for (const p of byInner) {
+    if (!p.name || seen.has(p.name)) continue;
+    seen.add(p.name);
+    areas.push({ name: p.name, type: p.land_type || null, ownership: p.ownership || null });
+  }
+  const first = areas[0] || { name: null, type: byInner[0]?.land_type || null, ownership: byInner[0]?.ownership || null };
+  return { ...first, areas };
+}
+
 function classifyLand(feats) {
   let best = null, bestIdx = Infinity;
   for (const f of feats) {
@@ -207,10 +229,7 @@ export function usePointInfo(map, ready, enabled, onRouteClick) {
       try { publand = map.queryRenderedFeatures(e.point, { layers: _existing(PUBLIC_LAND_FILLS) }); }
       catch { publand = []; }
       if (publand.length > 0) {
-        const best = publand
-          .map((f) => f.properties || {})
-          .sort((a, b) => (a.min_zoom || 0) - (b.min_zoom || 0))[0];
-        setLand({ type: best.land_type, ownership: best.ownership || null, name: best.name || null });
+        setLand(publicLandAt(publand.map((f) => f.properties || {})));
       } else {
         let lfeats = [];
         try { lfeats = map.queryRenderedFeatures(e.point, { layers: _existing(["landuse"]) }); }
