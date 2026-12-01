@@ -94,6 +94,10 @@ class GlobalDownloadTracker:
     def complete(self, download_id: DownloadId) -> None:
         self._update(download_id, status="complete", progress=100.0)
 
+    def idle(self, download_id: DownloadId) -> None:
+        """Nothing running and nothing kept: a stopped build, its output deleted."""
+        self._update(download_id, status="idle", error=None, progress=0.0, detail=None)
+
     def fail(self, download_id: DownloadId, error: str) -> None:
         self._update(download_id, status="error", error=error)
 

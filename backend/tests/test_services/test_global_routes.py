@@ -93,3 +93,89 @@ def test_a_finished_build_starts_the_next_one_afresh(crawl, tmp_path):
     crawl["curated"].clear()
     global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
     assert crawl["curated"] == ["A", "B"]
+
+
+def test_a_reset_stops_the_build_at_its_next_step(crawl, tmp_path):
+    """A reset could not stop the crawl, so it was refused until the crawl
+    ended. And the step in flight is not kept: the reset forgot the kept
+    steps, and this one would slip back in after it."""
+    stop = []
+    real = global_routes.fetch_route_hierarchy
+
+    def first_then_reset(regex, bbox):
+        stop.append(True)
+        return real(regex, bbox)
+    global_routes.fetch_route_hierarchy = first_then_reset
+    try:
+        with pytest.raises(global_routes.BuildSuperseded):
+            global_routes.build_global_routes(str(tmp_path / "out.pmtiles"), cancelled=lambda: bool(stop))
+    finally:
+        global_routes.fetch_route_hierarchy = real
+    assert crawl["curated"] == ["A"]
+    assert not list(global_routes._steps_dir().glob("*.json"))
+    assert not (tmp_path / "out.pmtiles").exists()
+
+
+@pytest.fixture
+def background(monkeypatch, tmp_path):
+    """start_global_routes_build with the crawl replaced, and its side
+    effects kept off this machine's real map volume."""
+    import threading
+
+    from app.services import global_download_tracker as tracker_mod
+    from app.services import region_merger, route_profile
+    monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+    monkeypatch.setattr(tracker_mod, "_STATE_FILE", tmp_path / ".download_state.json")
+    monkeypatch.setattr(region_merger, "write_reload_trigger", lambda: None)
+    monkeypatch.setattr(route_profile, "precompute_route_profiles", lambda: None)
+    builds, release, finished = [], threading.Event(), threading.Event()
+
+    def build(path, progress_cb=None, cancelled=lambda: False):
+        builds.append(path)
+        if len(builds) == 1:
+            assert release.wait(5)
+            if cancelled():
+                raise global_routes.BuildSuperseded()
+        open(path, "w").write("tiles")
+        finished.set()
+        return 1
+    monkeypatch.setattr(global_routes, "build_global_routes", build)
+    return builds, release, finished
+
+
+def _wait_until_no_build_runs():
+    """Until the build lock is free: the last build has renamed its archive
+    into place and started whatever follows it."""
+    import os
+    import time
+    for _ in range(200):
+        fd = global_routes._try_lock()
+        if fd is not None:
+            os.close(fd)
+            return
+        time.sleep(0.025)
+    raise AssertionError("a build never let go of its lock")
+
+
+def test_a_stopped_build_hands_over_to_a_fresh_one(background):
+    """The reset is served by any worker and the build runs in another, still
+    holding its lock, so the reset cannot start the next build itself."""
+    builds, release, finished = background
+    assert global_routes.start_global_routes_build() is True
+    global_routes.supersede_global_routes_build(rebuild=True)
+    assert global_routes.start_global_routes_build() is False
+    release.set()
+    assert finished.wait(5)
+    _wait_until_no_build_runs()
+    assert len(builds) == 2
+    assert global_routes.routes_path().read_text() == "tiles"
+
+
+def test_with_downloads_off_a_stopped_build_is_not_replaced(background):
+    builds, release, _ = background
+    assert global_routes.start_global_routes_build() is True
+    global_routes.supersede_global_routes_build(rebuild=False)
+    release.set()
+    _wait_until_no_build_runs()
+    assert len(builds) == 1
+    assert not global_routes.routes_path().exists()

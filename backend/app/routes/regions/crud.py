@@ -280,7 +280,9 @@ def reset_basemap(user=Depends(require_auth)):
 
     Refused while anything is downloading: the pipelines write these files as
     they go, and deleting underneath one would leave it writing into a file
-    that no longer exists. Each region keeps its record and is rebuilt from
+    that no longer exists. The long-trail overview is the exception: it is
+    stopped instead (it writes nothing until its last step, and it runs for
+    an hour or more on a fresh install, which made the reset unusable). Each region keeps its record and is rebuilt from
     its own bounding box, so the areas come back as they were; with downloads
     off they are marked for re-download instead, which is what startup
     recovery does for a region whose files are missing.
@@ -292,7 +294,9 @@ def reset_basemap(user=Depends(require_auth)):
     from app.models.user_settings import UserSettings
     from app.services.global_dem import start_dem_download
     from app.services.global_overview import start_map_download
-    from app.services.global_routes import start_global_routes_build
+    from app.services.global_routes import (
+        forget_partial_build, start_global_routes_build, supersede_global_routes_build,
+    )
 
     if not getattr(user, "is_admin", False):
         raise HTTPException(403, "Only an admin can delete the map data")
@@ -300,9 +304,23 @@ def reset_basemap(user=Depends(require_auth)):
     active = region_registry.list_active()
     busy = [r for r in active if r["status"] in _IN_PROGRESS_STATUSES | {"cancelling", "deleting"}
             and r["status"] != "queued" and not r.get("stale")]
-    busy_global = [d for d in global_download_tracker.get_all() if d.get("status") == "downloading"]
+    busy_global = [d for d in global_download_tracker.get_all()
+                   if d.get("status") == "downloading" and d.get("id") != "routes"]
     if busy or busy_global:
         raise HTTPException(409, "A map download is still running — wait for it to finish or cancel it first")
+
+    db = SessionLocal()
+    try:
+        us = db.query(UserSettings).first()
+        enabled = bool(us and us.map_enabled)
+    finally:
+        db.close()
+
+    # Before the files go: a build that finishes between the two would put
+    # its archive back after the delete. From scratch: a reset is for data
+    # gone wrong, and a cut-short build's kept steps may be.
+    supersede_global_routes_build(rebuild=enabled)
+    forget_partial_build()
 
     data_dir = Path(settings.map_data_dir)
     removed = 0
@@ -315,22 +333,14 @@ def reset_basemap(user=Depends(require_auth)):
         region_registry.delete_region_files(r["id"])
     shutil.rmtree(data_dir / "work", ignore_errors=True)
 
-    db = SessionLocal()
-    try:
-        us = db.query(UserSettings).first()
-        enabled = bool(us and us.map_enabled)
-    finally:
-        db.close()
-
     if enabled:
         start_map_download()
         if settings.dem_source_url:
             start_dem_download()
         # The long-trail overview is one of the files deleted above, and
-        # nothing else rebuilds it short of a restart. From scratch: a reset
-        # is for data gone wrong, and a cut-short build's kept steps may be.
-        from app.services.global_routes import forget_partial_build
-        forget_partial_build()
+        # nothing else rebuilds it short of a restart. When the build that
+        # was stopped still holds its lock this starts nothing, and that
+        # build starts the next one as it lets go.
         start_global_routes_build()
         # Every area goes back in the queue and is built again from its own
         # box, one at a time, as any download is.

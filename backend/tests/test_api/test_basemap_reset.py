@@ -24,6 +24,8 @@ def map_dir(tmp_path, monkeypatch):
     monkeypatch.setattr("app.services.global_overview.start_map_download", lambda: started.append("map"))
     monkeypatch.setattr("app.services.global_dem.start_dem_download", lambda: started.append("dem"))
     monkeypatch.setattr("app.services.global_routes.start_global_routes_build", lambda: started.append("routes"))
+    monkeypatch.setattr("app.services.global_routes.supersede_global_routes_build",
+                        lambda rebuild: started.append(("stop routes", rebuild)))
     return tmp_path, started
 
 
@@ -69,4 +71,21 @@ def test_every_archive_it_deletes_is_built_again(client, user, db, map_dir):
 def test_it_is_refused_while_a_download_is_running(client, user, db, map_dir, monkeypatch):
     monkeypatch.setattr(crud.region_registry, "list_active",
                         lambda: [{"id": 1, "status": "downloading", "bbox": [0, 0, 1, 1]}])
+    assert client.post("/maps/basemap/reset", headers=_admin(client)).status_code == 409
+
+
+def test_a_long_trail_build_is_stopped_not_waited_for(client, user, db, map_dir, monkeypatch):
+    """The overview crawls for an hour or more on a fresh install, and the
+    reset was refused all that time: "delete all map data" did nothing."""
+    _, started = map_dir
+    monkeypatch.setattr(crud.global_download_tracker, "get_all",
+                        lambda: [{"id": "routes", "status": "downloading"}])
+    resp = client.post("/maps/basemap/reset", headers=_admin(client))
+    assert resp.status_code == 200, resp.text
+    assert ("stop routes", False) in started
+
+
+def test_a_basemap_download_still_refuses_it(client, user, db, map_dir, monkeypatch):
+    monkeypatch.setattr(crud.global_download_tracker, "get_all",
+                        lambda: [{"id": "overview", "status": "downloading"}])
     assert client.post("/maps/basemap/reset", headers=_admin(client)).status_code == 409

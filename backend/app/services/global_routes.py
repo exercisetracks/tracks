@@ -11,12 +11,15 @@ regions. Each route's per-section geometry is persisted for click-to-detail.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
+import os
 import re
 import shutil
 import threading
 import time
+import uuid
 from pathlib import Path
 
 
@@ -74,16 +77,24 @@ def forget_partial_build() -> None:
     shutil.rmtree(_steps_dir(), ignore_errors=True)
 
 
-def _step(key: str, fetch):
+class BuildSuperseded(Exception):
+    """A map-data reset asked for this build to stop."""
+
+
+def _step(key: str, fetch, halt=lambda: None):
     """`fetch()`'s result, from an earlier run of this build if it got that
-    far. A fetch that raises is not kept, so it is tried again next time."""
+    far. A fetch that raises is not kept, so it is tried again next time.
+    Nor is one that finished after a reset stopped the build: the reset
+    forgot the kept steps, and this one would slip back in after it."""
     path = _steps_dir() / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', key)}.json"
     try:
         if time.time() - path.stat().st_mtime < _STEP_MAX_AGE_S:
             return json.loads(path.read_text())
     except (OSError, ValueError):
         pass
+    halt()
     result = fetch()
+    halt()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
@@ -123,10 +134,20 @@ def _long_candidates(els: list[dict]) -> list[dict]:
 
 
 def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
-                        min_zoom: int = 3, max_zoom: int = 12, progress_cb=None) -> int:
-    """Fetch + tile long routes across `bbox` (z3-12). Returns feature count."""
+                        min_zoom: int = 3, max_zoom: int = 12, progress_cb=None,
+                        cancelled=lambda: False) -> int:
+    """Fetch + tile long routes across `bbox` (z3-12). Returns feature count.
+
+    Raises BuildSuperseded between steps once `cancelled()` is true. A fetch
+    already sent to Overpass is let finish (it cannot be called back), so a
+    stop takes effect within one request, a few minutes at worst."""
+    def _halt():
+        if cancelled():
+            raise BuildSuperseded()
+
     def _report(pct, detail):
-        if progress_cb is not None:
+        # A stopped build's last word would overwrite the next one's.
+        if progress_cb is not None and not cancelled():
             try:
                 progress_cb(pct, detail)
             except Exception:
@@ -150,7 +171,10 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
     for j, (canonical, regex, tb) in enumerate(CURATED_TRAILS):
         try:
             trails = _step(f"curated-{canonical}",
-                           _polite(lambda regex=regex, tb=tb: fetch_route_hierarchy(regex, tb)))
+                           _polite(lambda regex=regex, tb=tb: fetch_route_hierarchy(regex, tb)),
+                           _halt)
+        except BuildSuperseded:
+            raise
         except Exception as exc:
             logger.warning("Curated trail '%s' failed: %s", canonical, exc)
             continue
@@ -172,7 +196,10 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
     for i, cell in enumerate(cells):
         try:
             cands = _step("cell-" + "_".join(f"{v:.3f}" for v in cell), _polite(
-                lambda cell=cell: _long_candidates(fetch_routes(cell, networks=GLOBAL_ROUTE_NETWORKS))))
+                lambda cell=cell: _long_candidates(fetch_routes(cell, networks=GLOBAL_ROUTE_NETWORKS))),
+                _halt)
+        except BuildSuperseded:
+            raise
         except Exception as exc:
             logger.warning("Sweep cell %d/%d failed: %s", i + 1, len(cells), exc)
             continue
@@ -190,8 +217,10 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
         logger.warning("No global route features fetched")
         return 0
 
+    _halt()
     _report(80, "writing tiles…")
     _write_tiles(feats, output_path, min_zoom, max_zoom, _report)
+    _halt()
     forget_partial_build()
     _report(100, "done")
     return len(feats)
@@ -233,7 +262,62 @@ def _seen_add(seen: set, val) -> None:
         pass
 
 
-_build_lock = threading.Lock()
+# Which build is wanted, as a file on the map volume: a reset writes a new
+# ticket, and the build holding an older one stops at its next step. Not a
+# flag in memory, because the build runs in whichever worker started it at
+# startup and the reset is served by any of them. It says too whether a
+# build is wanted at all (a reset with map downloads off wants none).
+def _ticket_path() -> Path:
+    return Path(settings.map_data_dir) / ".routes-build-ticket"
+
+
+def _read_ticket() -> dict:
+    try:
+        return json.loads(_ticket_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_ticket(rebuild: bool) -> str:
+    ticket = uuid.uuid4().hex
+    path = _ticket_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"id": ticket, "build": rebuild}))
+    tmp.replace(path)
+    return ticket
+
+
+def supersede_global_routes_build(rebuild: bool) -> None:
+    """Stop the long-trail build wherever it is running, for a map-data reset.
+
+    With `rebuild`, a fresh build follows: started by the reset when no build
+    holds the lock, else by the stopped build itself as it lets go of it. The
+    overview is optional, so the reset is not refused while it builds — it
+    used to be, for the hour or more the crawl takes, which made "delete all
+    map data" unusable on a fresh install.
+    """
+    from app.services.global_download_tracker import global_download_tracker
+    _write_ticket(rebuild)
+    if rebuild:
+        global_download_tracker.start("routes")
+    else:
+        global_download_tracker.idle("routes")
+
+
+def _try_lock() -> int | None:
+    """An exclusive lock on the build, across every worker process (a
+    threading.Lock held in one says nothing to the others). Released with the
+    descriptor, so a process that dies holding it frees it."""
+    path = Path(settings.map_data_dir) / ".routes-build.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    return fd
 
 
 def routes_path() -> Path:
@@ -252,8 +336,13 @@ def start_global_routes_build() -> bool:
     never leaves a truncated archive that an exists() check would take for
     done. Returns False when a build is already running.
     """
-    if not _build_lock.acquire(blocking=False):
+    fd = _try_lock()
+    if fd is None:
         return False
+    ticket = _read_ticket().get("id") or _write_ticket(True)
+
+    def cancelled() -> bool:
+        return _read_ticket().get("id") != ticket
 
     def _run():
         from app.services import region_merger
@@ -265,7 +354,7 @@ def start_global_routes_build() -> bool:
         global_download_tracker.register("routes", "Building long-trail overview", "")
         global_download_tracker.start("routes")
         try:
-            build_global_routes(str(tmp), progress_cb=lambda pct, detail: (
+            build_global_routes(str(tmp), cancelled=cancelled, progress_cb=lambda pct, detail: (
                 global_download_tracker.set_progress("routes", pct, detail)))
             tmp.replace(out)
             global_download_tracker.complete("routes")
@@ -274,12 +363,22 @@ def start_global_routes_build() -> bool:
                 precompute_route_profiles()   # cache elevation profiles for the fresh routes
             except Exception:
                 logger.exception("Route profile precompute failed")
+        except BuildSuperseded:
+            logger.info("Long-trail build stopped by a map-data reset")
+            tmp.unlink(missing_ok=True)
         except Exception as exc:
             global_download_tracker.fail("routes", str(exc))
             logger.exception("Global routes build failed")
             tmp.unlink(missing_ok=True)
         finally:
-            _build_lock.release()
+            os.close(fd)
+        # A reset that came while this build held the lock could not start
+        # the next one; this build does, now the lock is free. Also after a
+        # build that finished just as the reset came: the reset deleted what
+        # it wrote.
+        wanted = _read_ticket()
+        if wanted.get("id") != ticket and wanted.get("build"):
+            start_global_routes_build()
 
     threading.Thread(target=_run, daemon=True, name="global-routes").start()
     return True
