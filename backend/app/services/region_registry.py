@@ -85,6 +85,9 @@ def list_active() -> list[dict]:
         db.close()
 
 
+_TEARDOWN = ("cancelling", "deleting")
+
+
 def update_status(region_id: int, status: str, *, error: str | None = None,
                   progress: float | None = None, size_bytes: int | None = None,
                   detail: str | None = None) -> None:
@@ -95,6 +98,15 @@ def update_status(region_id: int, status: str, *, error: str | None = None,
         r = db.query(MapRegion).filter(MapRegion.id == region_id,
                                        MapRegion.deleted == False).first()  # noqa: E712
         if not r:
+            return
+        # A row being torn down stays so until the teardown says otherwise.
+        # A build reports progress many times a second while downloading, and
+        # each report wrote its own phase back over "cancelling", so the
+        # build's cancel watcher (download_cancel), which reads this column,
+        # never saw the request: a deleted area went on downloading, and was
+        # built again after a restart. Only the teardown's own statuses, and
+        # its failure, may follow.
+        if r.status in _TEARDOWN and status not in _TEARDOWN and status != "error":
             return
         r.status = status
         if status == "installed":

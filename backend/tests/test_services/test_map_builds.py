@@ -261,6 +261,37 @@ class TestCancelSignal:
         assert download_cancel.is_cancel_requested(99), "a vanished area stops its build"
 
 
+def test_a_builds_progress_does_not_undo_a_cancel(db):
+    """A build reports progress many times a second while it downloads, and
+    each report wrote its phase back over "cancelling". The cancel watcher
+    reads that column, so it never saw the request: a deleted area went on
+    downloading 6.5 GB, and was built again after a restart."""
+    rid = region_registry.create("Area", [0, 0, 1, 1])["id"]
+    region_registry.update_status(rid, "trails", progress=30.0, detail="Downloading…")
+    region_registry.update_status(rid, "cancelling", progress=0.0, detail="Cancelling…")
+    region_registry.update_status(rid, "trails", progress=31.0, detail="Downloading…")
+    assert region_registry.get(rid)["status"] == "cancelling"
+    assert download_cancel.is_cancel_requested(rid)
+    # The teardown's own steps, and its failure, still land.
+    region_registry.update_status(rid, "error", error="Removing this area failed")
+    assert region_registry.get(rid)["status"] == "error"
+
+
+def test_a_tool_killed_by_a_cancel_ends_in_removal_not_an_error(reg, phases, monkeypatch):
+    """A cancel kills the build's running tool, which can surface as that
+    tool's failure rather than DownloadCancelled. Recorded as an error, the
+    area was left half-built with nothing to remove it."""
+    from app.routes.regions import thematic
+    job = reg.add(1, "queued", (0, 0, 1, 1))
+
+    def killed(*a, **k):
+        reg.rows[1]["status"] = "cancelling"
+        raise RuntimeError("tippecanoe exited -9")
+    monkeypatch.setattr(thematic, "build_overlay_part", killed)
+    map_builds.build(job)
+    assert reg.rows[1]["status"] == "deleted"
+
+
 @pytest.mark.real_transaction
 def test_only_one_process_builds_at_a_time(monkeypatch):
     """Two uvicorn workers each run a builder; the advisory lock lets exactly

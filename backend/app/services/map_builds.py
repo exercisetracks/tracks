@@ -358,6 +358,13 @@ def build(job: dict) -> None:
         teardown(region_registry.get(rid) or job)
     except Exception as e:
         settle_basemap()
+        if cancel.cancelled() or download_cancel.is_cancel_requested(rid):
+            # A cancel that killed a tool mid-run can surface as that tool's
+            # failure rather than DownloadCancelled. Recorded as an error,
+            # the area was left half-built with nothing to remove it.
+            logger.info("Area %s cancelled during %s (%s)", rid, phase, e)
+            teardown(region_registry.get(rid) or job)
+            return
         logger.exception("Area %s failed during %s", rid, phase)
         region_registry.update_status(rid, "error", error=f"{_PHASE_LABEL.get(phase, phase)}: {e}")
         map_store.write_reload_trigger()

@@ -69,6 +69,16 @@ def _geom_bbox(geom: dict) -> tuple[float, float, float, float] | None:
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _outline_covers(geom: dict, bbox) -> bool:
+    """Whether an extract's outline holds the whole of ``bbox``. A tiny
+    buffer, so a box touching the edge still counts."""
+    from shapely.geometry import box, shape
+    try:
+        return shape(geom).buffer(1e-6).covers(box(*bbox))
+    except Exception:
+        return False
+
+
 def find_extract(bbox: tuple[float, float, float, float]) -> tuple[str, str] | None:
     """Smallest Geofabrik extract (by bbox area) that fully covers ``bbox``.
 
@@ -94,7 +104,11 @@ def find_extract(bbox: tuple[float, float, float, float]) -> tuple[str, str] | N
         # small epsilon so a region touching the extract edge still counts
         if bw - 1e-6 <= w and bs - 1e-6 <= s and be + 1e-6 >= e and bn + 1e-6 >= n:
             area = (be - bw) * (bn - bs)
-            if area < best_area:
+            # By its outline, not only its bounding box: Canada's box reaches
+            # south to Lake Erie, so it "covered" a box over the northern US
+            # states, and an area across the border downloaded 6.5 GB of
+            # Canada and none of the states it was mostly over.
+            if area < best_area and _outline_covers(geom, bbox):
                 best_area = area
                 best = (props.get("id") or url, url)
     if best:
@@ -104,9 +118,21 @@ def find_extract(bbox: tuple[float, float, float, float]) -> tuple[str, str] | N
     return best
 
 
-# A cover of more extracts than this is slower to fetch and merge than the one
-# parent extract it would replace.
-MAX_COVER = 4
+# A bound on the cover, not the reason it is chosen: the cover is taken only
+# when its extracts are together smaller than the one extract that holds the
+# whole box (find_cover). It was 4, and four was too few for a big area: one
+# across the US-Canada border needs a dozen states, provinces and regions, so
+# it fell back to that one extract, which was all of Canada, or of North
+# America once that was judged by outline.
+MAX_COVER = 16
+# Ground the cover may leave out, as a share of the box: the open sea. The
+# states' and provinces' outlines follow their coasts; only the big regional
+# extracts' outlines (us-west, a whole province) reach far offshore, so a
+# coastal box was left a sliver of sea that nothing small covered, and was
+# judged uncovered for it. 1% of the box: a sliver of land at the box's edge
+# that only a big extract holds is the price, and it has none of the box's
+# middle.
+OFFSHORE_SLACK = 0.01
 
 
 def find_cover(bbox: tuple[float, float, float, float]) -> list[tuple[str, str]]:
@@ -140,6 +166,7 @@ def find_cover(bbox: tuple[float, float, float, float]) -> list[tuple[str, str]]
     cands.sort(key=lambda c: c[0])
 
     left = want
+    slack = max(1e-10, OFFSHORE_SLACK * want.area)
     chosen = []
     for area, ident, url, g in cands:
         if not g.intersects(left):
@@ -151,11 +178,11 @@ def find_cover(bbox: tuple[float, float, float, float]) -> list[tuple[str, str]]
             continue
         chosen.append((area, ident, url))
         left = cut
-        if left.is_empty or left.area < 1e-10:
+        if left.is_empty or left.area < slack:
             break
         if len(chosen) >= MAX_COVER:
             break
-    covered = left.is_empty or left.area < 1e-10
+    covered = left.is_empty or left.area < slack
     if not covered or not chosen:
         return [single] if single else []
     if single:

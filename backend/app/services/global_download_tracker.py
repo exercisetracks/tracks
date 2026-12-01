@@ -41,7 +41,10 @@ def _read() -> dict:
 def _write(state: dict) -> None:
     try:
         _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _STATE_FILE.with_suffix(".json.tmp")
+        # One temp file per process: the uvicorn workers all write at
+        # startup, and with one shared name the first rename took the file
+        # from under the others, whose writes were lost with a warning.
+        tmp = _STATE_FILE.with_suffix(f".json.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(state))
         os.replace(tmp, _STATE_FILE)
     except OSError as e:
