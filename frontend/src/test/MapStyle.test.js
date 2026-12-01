@@ -425,15 +425,20 @@ describe('public lands from the pack', () => {
   // The names are ranked when the tiles are built (backend
   // app.services.landuse_labels); nothing ranks them in the browser any more,
   // so the filter alone decides which show.
-  it('shows a centre name from its ranked zoom, and an unranked one from z11', () => {
+  // The zoom buttons step by whole zooms: a name due at z7 has to be whole
+  // there, so it is admitted at z6, where the tiles carry it, to fade in.
+  it('admits a centre name a zoom before its ranked zoom, and is whole at it', () => {
     const names = layerOf(buildStyle('', { merged: true }), 'publiclands_pack_labels');
     const point = (zoom) => ({ type: 1, zoom });
-    expect(passes(names, { label: 1, label_z: 7 }, point(6))).toBe(false);
-    expect(passes(names, { label: 1, label_z: 7 }, point(7))).toBe(true);
+    expect(passes(names, { label: 1, label_z: 7 }, point(5))).toBe(false);
+    expect(passes(names, { label: 1, label_z: 7 }, point(6))).toBe(true);
     expect(passes(names, { label: 1, label_z: 7 }, point(15))).toBe(true);
+    const opacity = (zoom) => paintAt(names, 'text-opacity', zoom, { label: 1, label_z: 7 });
+    expect(opacity(6)).toBe(0);
+    expect(opacity(7)).toBeCloseTo(0.95, 4);
     // From a pack built before the ranks were baked in.
-    expect(passes(names, { label: 1 }, point(10))).toBe(false);
-    expect(passes(names, { label: 1 }, point(11))).toBe(true);
+    expect(passes(names, { label: 1 }, point(9))).toBe(false);
+    expect(passes(names, { label: 1 }, point(10))).toBe(true);
     // The centre point only: the edge samples are the boundary labels'.
     expect(passes(names, { edge_label: 1, label_z: 4 }, point(15))).toBe(false);
     expect(passes(names, { label: 1, label_z: 4 }, { type: 3, zoom: 15 })).toBe(false);

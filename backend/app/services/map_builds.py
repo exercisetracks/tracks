@@ -100,7 +100,10 @@ PHASES = ("extract", "overlay", "dem", "contours", "basemap", "publish")
 #      area's ground is kept whole in a parcel file beside it, and
 #      master_publiclands is drawn from every area's (map_store); no `region`
 #      tag; nature reserves from z7.
-OVERLAY_VERSION = 4
+#   5: public land carried a zoom before its grade, to fade in there and be
+#      whole at it (tippecanoe_writer.FADE_LEAD). The part holds no public
+#      land, but its parcels are rewritten and master_publiclands with them.
+OVERLAY_VERSION = 5
 _BUILD_STATUSES = {"downloading", "downloading_dem", "merging", "trails", "contours"}
 _TEARDOWN_STATUSES = {"deleting", "cancelling"}
 

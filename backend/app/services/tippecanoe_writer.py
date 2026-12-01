@@ -56,17 +56,37 @@ OVERLAY_MAX_ZOOM = 15
 OVERLAY_DETAIL_MIN_ZOOM = 6
 OVERLAY_LAYER_MIN_ZOOM: dict[str, int] = {"landuse": OVERLAY_MIN_ZOOM}
 
+# A feature is drawn whole from the zoom it is graded (its `min_zoom`, or a
+# public-land name's `label_z`), and fades in over the zoom before it
+# (frontend style/fade.js). The map's zoom buttons step by whole zooms, so a
+# fade that ran on from the grade left every newly due name and area invisible
+# exactly where a press of + lands. For the fade to run before the grade, the
+# tiles must already hold the feature there: an overlay layer named here is
+# written FADE_LEAD zooms ahead of its grade. Each zoom carried early is weight
+# in every tile of it, so a layer is listed only where that weight was
+# measured and found worth it; the others still fade in after their grade.
+# Measured on a real area (2026-12): public land grows by a third to a half at
+# z4-6 and by a fifth or less above, tens of KB over the whole area at most,
+# 2% of its archive. The detail layers grow
+# far more, because each zoom grades in so much: trails at z9 doubled and z8
+# went from a sliver to 3.5 MB, water at z10 grew sixfold, areas and infra by
+# a third to most of again. They are not led. The frontend mirrors this list
+# (style/fade.js, OVERLAY_LEAD).
+FADE_LEAD: dict[str, int] = {"landuse": 1}
+
 
 def overlay_min_zoom(layer: str | None, mz: int, max_zoom: int = OVERLAY_MAX_ZOOM) -> int:
-    """The tile minzoom of a feature graded `mz` in overlay `layer`: no lower than
-    the layer's floor, no higher than `max_zoom`. A `layer` that is not an overlay
-    layer (the POI and long-trail archives write through features_to_ndjson too)
-    is only clamped to `max_zoom`."""
+    """The tile minzoom of a feature graded `mz` in overlay `layer`: its grade
+    less the layer's FADE_LEAD, no lower than the layer's floor, and no higher
+    than `max_zoom` (overzoomed, the last zoom's tiles serve the ones above). A
+    `layer` that is not an overlay layer (the POI and long-trail archives write
+    through features_to_ndjson too) is only clamped to `max_zoom`."""
     if layer in OVERLAY_ATTRIBUTES:
         floor = OVERLAY_LAYER_MIN_ZOOM.get(layer, OVERLAY_DETAIL_MIN_ZOOM)
+        lead = FADE_LEAD.get(layer, 0)
     else:
-        floor = 0
-    return max(floor, min(int(mz), max_zoom))
+        floor = lead = 0
+    return max(floor, min(int(mz) - lead, max_zoom))
 
 # ── Coordinate precision ─────────────────────────────────────────────────────
 #

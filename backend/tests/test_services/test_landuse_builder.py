@@ -15,7 +15,7 @@ import pytest
 from shapely.geometry import LineString, Point, box, mapping, shape
 
 from app.config import settings
-from app.services import landuse_builder, landuse_labels, map_store, osm_source, poi_builder
+from app.services import landuse_builder, landuse_labels, map_store, osm_source, poi_builder, tippecanoe_writer
 from tests.test_services.test_landuse_labels import CITY, write_planet
 
 FOREST = {"boundary": "protected_area", "name": "Example Forest",
@@ -236,7 +236,7 @@ def test_the_centre_label_sits_in_the_largest_part_and_takes_its_zoom():
     assert big.contains(point)
     assert props["min_zoom"] == 5
     # With nothing beside it, the name shows from its part's grade; the
-    # point's tile minzoom is its label_z.
+    # point is written at its label_z.
     assert props["label_z"] == mz == 5
 
 
@@ -249,7 +249,8 @@ def test_edge_points_are_only_in_the_tiles_that_draw_them():
     assert own and hosts
     # Each still carries its part's grade; only its tile minzoom moves.
     assert {p["min_zoom"] for _, p, _ in own} == {4, 6}
-    assert {mz for _, _, mz in own + hosts} == {landuse_builder._EDGE_MIN_ZOOM} == {12}
+    tile_zooms = {tippecanoe_writer.overlay_min_zoom("landuse", mz, 12) for _, _, mz in own + hosts}
+    assert tile_zooms == {landuse_builder._EDGE_MIN_ZOOM} == {12}
 
 
 # ── Names ────────────────────────────────────────────────────────────────────

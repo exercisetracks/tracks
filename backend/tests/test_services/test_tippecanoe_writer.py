@@ -240,8 +240,10 @@ def test_only_public_lands_are_written_below_z6(tmp_path):
     from app.routes.regions import thematic
 
     line = LineString([(-122.4, 37.7), (-122.3, 37.8)])
-    cases = [("trails", 3, 6), ("water", 5, 6), ("trails", 9, 9), ("landuse", 4, 4),
-             ("landuse", 3, 4), ("landuse", 30, 15), (None, 3, 3)]
+    # Public land is carried a zoom before its grade (FADE_LEAD), the rest
+    # from their grade.
+    cases = [("trails", 3, 6), ("water", 5, 6), ("trails", 9, 9), ("landuse", 5, 4),
+             ("landuse", 3, 4), ("landuse", 9, 8), ("landuse", 30, 15), (None, 3, 3)]
     for layer, mz, want in cases:
         out = tmp_path / f"{layer}-{mz}.ndjson"
         tw.features_to_ndjson([(line, {"kind": "path", "cat": "forest"}, mz)], out, layer=layer)
@@ -249,6 +251,28 @@ def test_only_public_lands_are_written_below_z6(tmp_path):
         if layer is not None:
             streamed = json.loads(thematic._ndjson_feature_line(line, {"kind": "path"}, mz, layer))
             assert streamed["tippecanoe"]["minzoom"] == want, (layer, mz)
+
+
+@pytest.mark.skipif(not HAS_TIPPECANOE, reason="tippecanoe not installed")
+def test_a_public_land_is_in_the_tiles_a_zoom_before_its_grade(tmp_path):
+    """The map's zoom buttons land on whole zooms, and a name or an area due at
+    the zoom one lands on must be there, whole. It fades in over the zoom
+    before (frontend style/fade.js), which it can only do if the tiles already
+    hold it then: a forest graded 8 and its name ranked for 9 are in the
+    tiles from 7 and 8."""
+    from app.scripts import overlay_attributes as inventory
+
+    landuse = tmp_path / "landuse.ndjson"
+    forest = Polygon([(-111, 39.5), (-109, 39.5), (-109, 41), (-111, 41), (-111, 39.5)])
+    tw.features_to_ndjson([
+        (forest, {"cat": "forest", "min_zoom": 8}, 8),
+        (forest.representative_point(), {"name": "A", "label": 1, "min_zoom": 8, "label_z": 9}, 9),
+    ], landuse, layer="landuse")
+    out = tmp_path / "publiclands.pmtiles"
+    assert tw.build_overlay({"landuse": landuse}, out, max_zoom=10) == 1
+    found = inventory.tile_attributes(out)
+    assert found["landuse"]["cat"][1:] == [7, 10]
+    assert found["landuse"]["label_z"][1:] == [8, 10]
 
 
 @pytest.mark.skipif(not HAS_TIPPECANOE, reason="tippecanoe not installed")

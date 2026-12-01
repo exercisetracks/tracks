@@ -237,8 +237,10 @@ export function buildLabels() {
         // Deterministic density: a town's name renders only once the camera
         // passes its baked min_zoom grade (metros first, hamlets last) —
         // collision is disabled style-wide (withStablePlacement), so this gate
-        // replaces the culling without the pan reshuffle.
-        "text-field": gateByMinZoom("min_zoom", 0, ["get", "name"], { from: 5 }),
+        // replaces the culling without the pan reshuffle. Admitted a zoom
+        // early, where the basemap's tiles already hold it, to fade in whole
+        // by its grade (zoomGate.js).
+        "text-field": gateByMinZoom("min_zoom", 0, ["get", "name"], { from: 5, early: 1 }),
         "text-font": ["Noto Sans Regular"],
         // Scaled by population_rank so a metropolis (rank ~14) reads clearly
         // larger than a small town (rank ~6) at the same zoom — the old flat

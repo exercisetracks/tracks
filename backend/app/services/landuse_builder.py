@@ -36,7 +36,7 @@ from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from app.services import landuse_labels, osm_source
+from app.services import landuse_labels, osm_source, tippecanoe_writer
 from app.services.area_builder import _relation_geometry, _way_polygon
 from app.services.trail_builder import (
     POLITE_DELAY_S, _overpass, _split_bbox,
@@ -439,6 +439,14 @@ LABEL_Z_MAX = 14
 _EDGE_MIN_ZOOM = 12
 
 
+def _edge_zoom(grade: int) -> int:
+    """The zoom an edge point is written at. Features are written at their
+    grade, and the tiles carry a public-land feature FADE_LEAD zooms before it
+    (tippecanoe_writer.overlay_min_zoom); this grade puts edge points in the
+    tiles from _EDGE_MIN_ZOOM and no sooner."""
+    return max(grade, _EDGE_MIN_ZOOM + tippecanoe_writer.FADE_LEAD.get("landuse", 0))
+
+
 def _area_m2(poly: Polygon, lat: float) -> float:
     """`poly`'s area on the ground, near enough to rank names by."""
     return poly.area * 111320.0 * 111320.0 * max(math.cos(math.radians(lat)), 0.0)
@@ -551,7 +559,8 @@ def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
     # Every name of the build ranked at once, against each other and the towns
     # (landuse_labels): one candidate per label, made from the part it sits in
     # (its ground area, and its grade, below which the name never shows). The
-    # point's tile minzoom is its label_z: below it the name is not drawn.
+    # point is written at its label_z, where the name is drawn whole; the tiles
+    # carry it a zoom before, where it fades in (tippecanoe_writer.FADE_LEAD).
     zooms = landuse_labels.rank_label_zooms(
         [c for _, _, c in labels], list(towns), min_zoom=LABEL_Z_MIN, max_zoom=LABEL_Z_MAX)
     for (pt, props, _), label_z in zip(labels, zooms):
@@ -584,7 +593,7 @@ def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
             deg, flipped = _bearing_for_text(ux, uy)
             props = dict(e["base"], min_zoom=grade, edge_label=1, bearing=deg,
                          side=_label_side(flipped, host=False))
-            feats.append((Point(x, y), props, max(grade, _EDGE_MIN_ZOOM)))
+            feats.append((Point(x, y), props, _edge_zoom(grade)))
 
     # Nested areas (a Wilderness fully inside its National Forest) don't share
     # a boundary with any OTHER feature by default — the wilderness's ring
@@ -648,7 +657,7 @@ def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
                     hp = dict(entries[hi]["base"], min_zoom=grade, edge_label=1,
                               boundary_host=1, bearing=deg,
                               side=_label_side(flipped, host=True))
-                    feats.append((Point(x, y), hp, max(grade, _EDGE_MIN_ZOOM)))
+                    feats.append((Point(x, y), hp, _edge_zoom(grade)))
 
     return feats
 

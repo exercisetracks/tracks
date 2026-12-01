@@ -45,15 +45,17 @@ const IS_CENTER_LABEL = ["all", IS_POINT, ["==", ["get", "label"], 1]];
 // app.services.landuse_labels: a 120 px grid, its 3×3 neighbourhood, town names
 // as blockers). A filter may read `zoom`, and MapLibre evaluates it at the
 // tile's integer zoom, which is the zoom the ranks are made for: a name ranked
-// for z9 shows from z9.0, and fades in over the zoom after (style/fade.js reads
-// the gate from this filter). With the ranks in the tiles, nothing ranks while the
+// for z9 is whole from z9.0. It is admitted a zoom sooner, where the tiles
+// already carry it (backend tippecanoe_writer.FADE_LEAD), and fades in over
+// that zoom (style/fade.js reads the start from this filter), so a press of +
+// that lands on z9 finds it there. With the ranks in the tiles, nothing ranks while the
 // map moves, and no name ever costs a setFilter or a source write, either of
 // which reloads tiles (docs/map-performance-audit.md, F1).
 //
 // A point without label_z is from a pack built before the ranks were baked in.
 // Unranked, its names show only from z11, the plan's fallback.
 const UNRANKED_LABEL_Z = 11;
-const FROM_LABEL_Z = [">=", ["zoom"], ["coalesce", ["get", "label_z"], UNRANKED_LABEL_Z]];
+const FROM_LABEL_Z = [">=", ["zoom"], ["-", ["coalesce", ["get", "label_z"], UNRANKED_LABEL_Z], 1]];
 
 // Each layer's id is `publiclands_pack_<name>`: the phone's layer groups
 // (LayerGroups.kt) and the web's toggles (useLayerToggles) name them so.

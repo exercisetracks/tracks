@@ -7,6 +7,16 @@
 // withFades() sweeps the assembled style once and rewrites every layer's opacity
 // as a fade: 0 where the thing first draws, its tuned value a moment later.
 //
+// That moment comes before the zoom the thing is due at wherever the tiles
+// allow, not after it: the zoom buttons step by whole zooms, and a name or a
+// layer still at 0 exactly where a press of + lands reads as missing. So a
+// layer is drawn from a fade's width below its minzoom, and a feature from a
+// zoom below its grade, where its tiles already carry it. Where they do not
+// (a layer at its tiles' first zoom, a feature our archives write at its grade
+// to keep their tiles light), it fades in after. A filter or a label that
+// admits features by zoom says itself where they start: the public-land names
+// and the towns are admitted a zoom early for this.
+//
 // MapLibre allows `["zoom"]` only as the input of a top-level `interpolate` or
 // `step`, so two zoom curves cannot be multiplied. fadeIn() builds the one curve
 // that is their product instead: its stops are the union of the layer's own and
@@ -71,31 +81,37 @@ const SYMBOL_PART = { "text-opacity": "text-field", "icon-opacity": "icon-image"
 
 // The zoom each archive's features first draw at, by `source/source-layer` as
 // the style names them before mergeSources. Read where the layer says nothing
-// of its own (a filter or a layout gate, below).
-//  • The overlay and the public-land pack put a feature in its tiles from its
-//    graded `min_zoom` (tippecanoe_writer.features_to_ndjson), so that is the
-//    zoom it arrives at.
+// of its own (a filter or a layout gate, below). A feature is meant to be whole
+// at its grade (`min_zoom`) and to fade in over the zoom before it, which it can
+// only do where its tiles already hold it there:
 //  • The planet basemap (Protomaps) carries `min_zoom` one above the first
 //    tile that holds the feature: every tile holds features up to its own zoom
-//    plus one, never more. So a lake or a county name arrives at min_zoom - 1,
-//    and fades in there, where it has always popped in.
-//  • Except the basemap's roads, which the style has always held back to their
-//    own min_zoom, a zoom after they arrive, so a minor road joins the map with
-//    the network it belongs to; their names wait for them.
+//    plus one. So a road, a lake or a county name arrives at min_zoom - 1, and
+//    fades in there.
+//  • Our archives write a feature into its tiles at its grade, less a lead in
+//    the layers that carry it early (backend tippecanoe_writer.FADE_LEAD,
+//    mirrored in OVERLAY_LEAD below). Those arrive at min_zoom - 1 too; the
+//    rest arrive at their grade and fade in over the zoom after it.
 // Layers on any other archive (contours, POIs, routes) have no per-feature zoom
 // in their tiles, and fade in with the layer.
 const OWN_ZOOM = ["ceil", ["coalesce", ["get", "min_zoom"], 0]];
-const BASEMAP_ARRIVAL = ["-", OWN_ZOOM, 1];
+const ARRIVAL = ["-", OWN_ZOOM, 1];
+
+// tippecanoe_writer.FADE_LEAD: the overlay layers written a zoom early.
+const OVERLAY_LEAD = new Set(["landuse"]);
+const ours = (layer) => (OVERLAY_LEAD.has(layer) ? ARRIVAL : OWN_ZOOM);
+
 const SOURCE_GATES = {
-  "basemap/roads": OWN_ZOOM,
-  "basemap/water": BASEMAP_ARRIVAL,
-  "basemap/places": BASEMAP_ARRIVAL,
-  "basemap/pois": BASEMAP_ARRIVAL,
-  "overlay/trails": OWN_ZOOM,
-  "overlay/water": OWN_ZOOM,
-  "overlay/infra": OWN_ZOOM,
-  "overlay/areas": OWN_ZOOM,
-  "publiclands/landuse": OWN_ZOOM,
+  "basemap/roads": ARRIVAL,
+  "basemap/water": ARRIVAL,
+  "basemap/places": ARRIVAL,
+  "basemap/pois": ARRIVAL,
+  "overlay/trails": ours("trails"),
+  "overlay/water": ours("water"),
+  "overlay/infra": ours("infra"),
+  "overlay/areas": ours("areas"),
+  // The public-land pack is written through the overlay's `landuse` layer.
+  "publiclands/landuse": ours("landuse"),
 };
 
 const round = (v) => Math.round(v * 10000) / 10000;
@@ -302,9 +318,16 @@ export function withFades(layers, sources = {}) {
     if (!props.length) return out;
 
     const sourceMin = sources[layer.source]?.minzoom ?? 0;
-    const layerFrom = declared.from ?? Math.max(layer.minzoom ?? 0, sourceMin);
+    const declaredMin = layer.minzoom ?? 0;
     const filtered = filterAppears(layer.filter);
     const sourceGate = SOURCE_GATES[`${layer.source}/${layer["source-layer"]}`];
+    // A layer whose own minzoom is where it starts (no filter or label holds
+    // it later) is whole there and fades in over the stretch before it, as
+    // far down as its tiles go: the zoom buttons land on whole zooms, and a
+    // layer at 0 exactly where + lands reads as missing. Not a layer placed
+    // with collision: its symbols would take room from others while still
+    // too faint to see.
+    const early = declared.from == null && declaredMin > sourceMin && !layer.metadata?.["tracks:collide"];
     const paint = { ...(layer.paint || {}) };
     let minzoom = layer.minzoom;
     let changed = false;
@@ -312,17 +335,26 @@ export function withFades(layers, sources = {}) {
       const cur = paint[prop];
       if (cur === 0 || reads(cur, "feature-state")) continue;
       const laid = layer.type === "symbol" ? layoutAppears(layer.layout[SYMBOL_PART[prop]]) : {};
-      let from = Math.max(layerFrom, filtered.from ?? 0, laid.from ?? 0) || null;
       let gate = "gate" in declared ? declared.gate : (filtered.gate ?? laid.gate ?? sourceGate ?? null);
       if (!DATA_DRIVEN.has(prop)) gate = null;
       const curve = readCurve(cur);
       const composite = gate != null || (curve && [curve.value, ...curve.stops.map(([, v]) => v)].some(Array.isArray));
+      const held = Math.max(filtered.from ?? 0, laid.from ?? 0);
+      let from;
+      if (declared.from != null) from = Math.max(declared.from, held);
+      else if (early && held <= declaredMin) {
+        from = composite ? Math.ceil(declaredMin) - 1 : round(declaredMin - FADE_ZOOMS);
+        from = Math.max(from, sourceMin);
+      } else from = Math.max(declaredMin, sourceMin, held);
+      from = from || null;
       if (composite && from != null && !Number.isInteger(from)) {
         // See the header: started at the integer below, so it is 0 where it
         // switches on.
         from = Math.floor(from);
-        if (minzoom > from) minzoom = from;
       }
+      // A declared start is the layer's own business (its range is moved at
+      // runtime); otherwise the layer has to be drawn from where it fades in.
+      if (declared.from == null && from != null && minzoom > from) minzoom = from;
       const faded = fadeIn(cur, { from, gate });
       if (faded !== cur) {
         paint[prop] = faded;

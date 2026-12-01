@@ -26,10 +26,15 @@
 //           below `from` the `from` case applies)
 //   hidden  emitted when the feature doesn't qualify ("" = no text/icon)
 //   lead    zooms ahead of its grade a feature shows (parks: one ahead)
-export function gateByMinZoom(prop, def, value, { from = 3, to = 16, hidden = "", lead = 0 } = {}) {
+//   early   zooms sooner still the feature is admitted, to fade in there and be
+//           whole where it shows (style/fade.js reads both off the gate).
+//           Only where the tiles already carry it then: the planet basemap
+//           holds a feature a zoom before its min_zoom, so 1 suits a lead of
+//           0 there; a park, shown a zoom ahead, arrives just as it shows.
+export function gateByMinZoom(prop, def, value, { from = 3, to = 16, hidden = "", lead = 0, early = 0 } = {}) {
   const valueAt = typeof value === "function" ? value : () => value;
   const caseFor = (z) =>
-    ["case", ["<=", ["coalesce", ["get", prop], def], z + lead], valueAt(z), hidden];
+    ["case", ["<=", ["coalesce", ["get", prop], def], z + lead + early], valueAt(z), hidden];
   const step = ["step", ["zoom"], caseFor(from)];
   for (let z = from + 1; z <= to; z++) step.push(z, caseFor(z));
   return step;
