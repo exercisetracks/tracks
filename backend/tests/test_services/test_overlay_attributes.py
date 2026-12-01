@@ -40,9 +40,10 @@ def _emitted_by_builders() -> dict[str, set[str]]:
     keys["infra"] |= set(infra_builder.classify_infra({"power": "line", "bridge": "yes"}, 900.0)[0])
     keys["areas"] |= set(area_builder.classify_feature({"natural": "wood"}, box(10.0, 45.0, 10.1, 45.1))[0])
     # A wilderness inside a forest: the nested case is the one that bakes the
-    # enclosing area's name onto the inner boundary.
-    groups = {("forest", "National Forest", "public", "A Forest"): [7, [box(10.0, 45.0, 10.6, 45.5)]],
-              ("wilderness", "Wilderness Area", "public", "A Wilderness"): [7, [box(10.2, 45.15, 10.4, 45.3)]]}
+    # enclosing area's name onto the inner boundary. Both in a region, so the
+    # `region` tag is emitted too.
+    groups = {("us", "forest", "National Forest", "public", "A Forest"): [4, [box(10.0, 45.0, 10.6, 45.5)]],
+              ("us", "wilderness", "Wilderness Area", "public", "A Wilderness"): [4, [box(10.2, 45.15, 10.4, 45.3)]]}
     for _, props, _ in landuse_builder.dissolve_groups(groups):
         keys["landuse"] |= set(props)
     return keys
@@ -80,7 +81,7 @@ def test_the_inventory_finds_reads_in_expressions_legacy_filters_and_text_tokens
          "filter": ["all", ["==", ["get", "kind"], "path"], ["has", "bridge"]],
          "layout": {"text-field": "{name}"}},
         {"id": "b", "source": "tiles", "source-layer": "ov_water", "filter": ["==", "intermittent", 1]},
-        {"id": "c", "source": "publicland_labels", "paint": {"text-color": ["get", "cat"]}},
+        {"id": "c", "source": "tiles", "source-layer": "ov_landuse", "paint": {"text-color": ["get", "cat"]}},
         {"id": "d", "source": "basemap", "source-layer": "roads", "filter": ["get", "surface"]},
     ]}
     reads = inventory.style_reads(style)
@@ -112,6 +113,20 @@ def test_features_to_ndjson_trims_only_an_overlay_layer(tmp_path):
     assert json.loads(trimmed.read_text())["properties"] == {
         "cat": "forest", "name": "A Forest", "side": 1, "min_zoom": 7}
     assert json.loads(kept.read_text())["properties"] == props
+
+
+def test_public_land_keeps_its_region_and_label_z(tmp_path):
+    """The style shows an overlay's public land only where no installed pack
+    holds its `region`, and a name from its `label_z`. Trimmed off, every
+    overlay feature would be drawn again under the pack, and every name would
+    wait for the z11 fall-back."""
+    groups = {("us", "forest", "National Forest", "public", "A Forest"): [4, [box(10.0, 45.0, 10.6, 45.5)]]}
+    out = tmp_path / "landuse.ndjson"
+    tw.features_to_ndjson(landuse_builder.dissolve_groups(groups), out, layer="landuse")
+    written = [json.loads(line) for line in out.read_text().splitlines()]
+    assert written and all(f["properties"]["region"] == "us" for f in written)
+    [label] = [f for f in written if f["properties"].get("label") == 1]
+    assert label["properties"]["label_z"] == label["tippecanoe"]["minzoom"]
 
 
 @pytest.mark.skipif(shutil.which("tippecanoe") is None, reason="tippecanoe not installed")

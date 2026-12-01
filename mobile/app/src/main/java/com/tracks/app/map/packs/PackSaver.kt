@@ -28,6 +28,29 @@ object PackSaver {
     }
 
     /**
+     * Bytes of what the saved areas' manifests offer that the phone has not
+     * taken in yet: versions that moved, and packs offered since an area was
+     * saved — a layer the server gained, or ground installed under the area
+     * after it. Each pack once, however many areas share it.
+     *
+     * The new packs count too because they once did not: an area saved before
+     * the public-land packs existed never asked for them, while the style
+     * hands each region's public land to its pack once the server has one, so
+     * offline that area showed none.
+     */
+    fun updateBytes(held: Map<String, PackStore.Pack>, manifests: List<PackManifest>): Long {
+        val offered = mutableMapOf<String, Long>()
+        fun take(key: String, version: String, bytes: Long) {
+            if (held[key]?.version != version) offered[key] = bytes
+        }
+        manifests.forEach { m ->
+            m.cells.forEach { c -> c.layers.forEach { (l, e) -> take("${c.cell}/$l", e.version, e.bytes) } }
+            m.shared.forEach { (n, e) -> take("shared/$n", e.version, e.bytes) }
+        }
+        return offered.values.sum()
+    }
+
+    /**
      * Fetch the manifest, check the budget and the volume's free space, and
      * queue the packs. Refused, with the numbers, when the area would not fit:
      * a download that fails a third of the way for want of space is the one

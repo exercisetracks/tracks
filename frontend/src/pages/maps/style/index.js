@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { buildSources, buildDemSources, buildPublicLandLabelSources } from "./sources";
+import { buildSources, buildDemSources } from "./sources";
 import { buildBackground } from "./layers/background";
 // Included only under `includeDem` — in the browser the DEM sources are added
 // at runtime once master_dem.pmtiles is confirmed present. See buildStyle.
@@ -121,8 +121,9 @@ function withFeatureFadeIn(layers) {
 // allow-overlap + ignore-placement disables the collision engine, so a symbol's
 // visibility depends only on the data — never on what else happens to be in the
 // viewport. Density is handled deterministically instead: dense layers gate
-// each feature on its baked importance grade (see ./zoomGate.js, and
-// utils/labelRank.js for the POI grid ranking), so the same features are
+// each feature on its baked importance grade (see ./zoomGate.js, and the grid
+// ranks baked into the tiles: backend app.services.poi_tiles for places,
+// app.services.landuse_labels for public-land names), so the same features are
 // visible at a given zoom no matter where you pan. Sort keys still control draw
 // order; the *-optional flags are deleted because they only mean anything under
 // collision. Pairs with fadeDuration: 0 on the Map (useMapInit) so nothing
@@ -169,17 +170,21 @@ function withStablePlacement(layers) {
  *   with better information. A native client cannot patch its own style after
  *   load, so for the phone this is the only way relief arrives at all.
  * @param merged  the web map's style: every vector archive in one source
- *   (mergeSources), and the ranked public-land names on a GeoJSON source of
- *   their own (buildPublicLandLabels). The served style leaves it off.
+ *   (mergeSources). The served style leaves it off.
+ * @param packRegions  the regions whose public-land pack is installed
+ *   (publiclands.js packRegions, from /api/tiles/version). The overlay's public
+ *   lands in them are filtered out, so the pack alone draws them. The web map
+ *   passes what its first version check found, so it never has to set the
+ *   filter after load; the served style is generated with none, and the plan
+ *   has the server write its own regions in as it serves it
+ *   (docs/public-lands-plan.md).
  */
-export function buildStyle(version = "", { includeDem = false, merged = false } = {}) {
+export function buildStyle(version = "", { includeDem = false, merged = false, packRegions = [] } = {}) {
   const built = {
     ...buildSources(version),
     ...(includeDem ? buildDemSources(version) : {}),
-    // The web map's ranked public-land names (publiclands.js), kept off the
-    // merged source so re-ranking them never reloads it.
-    ...(merged ? buildPublicLandLabelSources() : {}),
   };
+  const publicLands = { regions: packRegions };
   const layers = [
     ...buildBackground(),
     // Nature reserves under the water, so a reserve's lakes stay blue (landuse.js).
@@ -196,7 +201,7 @@ export function buildStyle(version = "", { includeDem = false, merged = false } 
     // opacity by z11 and were erasing the translucent wash exactly on the high
     // peaks ("mountains clipping through the wilderness tint"). The wash is
     // ≤22% alpha, so the veg patterns still read through it.
-    ...buildPublicLands(),
+    ...buildPublicLands(publicLands),
     // City parks, gardens and fields: green over the land washes, which dim
     // them otherwise (landuse.js).
     ...buildParks(),
@@ -234,11 +239,10 @@ export function buildStyle(version = "", { includeDem = false, merged = false } 
     // BELOW every other label: MapLibre places symbols top layer first, and
     // these are the only point labels that collide, so they must come last —
     // after the names they have to stay clear of have claimed their space.
-    ...buildPublicLandBoundaryLabels(),
+    ...buildPublicLandBoundaryLabels(publicLands),
     ...buildLabels(),
     // Public-land area names — after the main labels so place/POI names win.
-    // On the web map they come from a GeoJSON source of their own (`ranked`).
-    ...buildPublicLandLabels({ ranked: merged }),
+    ...buildPublicLandLabels(publicLands),
     // Past-activity tracks (heatmap) under the user's custom tracks.
     ...buildActivityTracks(),
     // User custom tracks (courses) above labels so the coloured line + selection
@@ -305,12 +309,17 @@ export function underLabels(layers, moved) {
  * sources, which its offline packs answer archive by archive.
  *
  * The tile server renames every layer but the basemap's with its archive's prefix
- * (two archives both have `water` and `landuse`), so each layer here moves to
- * the merged source under the prefixed name. The basemap's z0-7 overview
- * source reads the same URLs, which the browser has already cached.
+ * (archives share layer names: the basemap and the overlay both have `water`,
+ * and all three of basemap, overlay and public-land pack have `landuse`), so
+ * each layer here moves to the merged source under the prefixed name. The
+ * basemap's z0-7 overview source reads the same URLs, which the browser has
+ * already cached.
  */
 export const MERGED_SOURCE = "tiles";
-export const MERGED_PREFIX = { basemap: "", basemap_overview: "", overlay: "ov_", routes_osm: "rt_", contours: "ct_", pois: "po_" };
+export const MERGED_PREFIX = {
+  basemap: "", basemap_overview: "", overlay: "ov_", routes_osm: "rt_", contours: "ct_", pois: "po_",
+  publiclands: "pl_",
+};
 
 /**
  * Where a source's layer lives on this map: under its own name, or inside the
@@ -326,7 +335,7 @@ export function vectorRef(map, source, sourceLayer) {
 export function mergeSources(style, version = "") {
   const url = `/api/tiles/merged/{z}/{x}/{y}.mvt${version ? `?v=${version}` : ""}`;
   const sources = { ...style.sources };
-  for (const id of ["basemap", "overlay", "routes_osm", "contours", "pois"]) delete sources[id];
+  for (const id of ["basemap", "overlay", "routes_osm", "contours", "pois", "publiclands"]) delete sources[id];
   sources[MERGED_SOURCE] = {
     type: "vector",
     tiles: [url],

@@ -209,6 +209,12 @@ worth more than the code they explain:
   with the audit behind it in
   [docs/offline-maps-audit.md](docs/offline-maps-audit.md). Read both before
   touching region downloads on either side.
+- [docs/public-lands-plan.md](docs/public-lands-plan.md) — how public lands
+  are drawn: features tagged with a region when built, a downloadable
+  per-region pack that replaces the areas' copy, and names ranked at build
+  time (`label_z`). Changing the region table means bumping
+  `OVERLAY_VERSION`. Read it before touching `landuse_builder.py`, the
+  public-lands packs or their style layers.
 - [docs/map-screenshot-testing.md](docs/map-screenshot-testing.md) — driving
   the map headlessly, which is the only way to see what a tile change did.
 - [mobile/README.md](mobile/README.md) — module layout and what is verified on

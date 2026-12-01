@@ -10,15 +10,14 @@
 // It measures the map as shipped. The fixes it once simulated with knobs (the
 // public-land label source, the render-only 3D gate, the worker count, the
 // cache depth, the versioned first style, DEM maxzoom 12) are the real code
-// now. Five knobs remain, all off by default:
+// now, and the public-land names are ranked into the tiles when they are
+// built, so nothing ranks them in the page to leave out. Four knobs remain,
+// all off by default:
 //   workers=N      setWorkerCount(N) in place of lib/maplibre's choice, for a
 //                  worker sweep (audit section 3.3) on another machine;
 //   cacheLevels=N  maxTileCacheZoomLevels N on every tile manager, in place of
 //                  useMapInit's choice by deviceMemory (section 3.5);
 //   overview=0     basemap_overview and its layer removed (F9, not acted on);
-//   labels=0       usePublicLandLabelRank not mounted, so no public-land names
-//                  are drawn or ranked: the most that baking the ranks into the
-//                  tiles at build time (audit section 4.2) could gain;
 //   prefetch=0     useTilePrefetch not mounted, so no idle fetches of the
 //                  ground around the view: what the prefetch costs or saves
 //                  the steps after it, whose tile work it may contend with.
@@ -29,7 +28,6 @@ import { api } from "../src/api/client";
 import { useMapInit } from "../src/pages/maps/hooks/useMapInit";
 import { useLayerToggles } from "../src/pages/maps/hooks/useLayerToggles";
 import { useRegionDownload } from "../src/pages/maps/hooks/useRegionDownload";
-import { usePublicLandLabelRank } from "../src/pages/maps/hooks/usePublicLandLabelRank";
 import { use3D } from "../src/pages/maps/hooks/use3D";
 import { useTilePrefetch } from "../src/pages/maps/hooks/useTilePrefetch";
 
@@ -38,7 +36,6 @@ const opt = {
   workers: +(q.get("workers") || 0),
   cacheLevels: +(q.get("cacheLevels") || 0),
   overview: q.get("overview") !== "0",
-  labels: q.get("labels") !== "0",
   prefetch: q.get("prefetch") !== "0",
 };
 // Before the first Map: the worker pool is made on first use, and a count set
@@ -114,11 +111,7 @@ function instrument(map) {
   hookManagers(map);
 }
 
-// Components of their own so the knobs can leave the hooks out entirely.
-function LabelRank({ map, ready }) {
-  usePublicLandLabelRank(map, ready);
-  return null;
-}
+// A component of its own so the knob can leave the hook out entirely.
 function Prefetch({ map, ready }) {
   useTilePrefetch(map, ready);
   return null;
@@ -158,7 +151,6 @@ function Harness() {
   return (
     <>
       <div id="map" ref={ref} />
-      {opt.labels && <LabelRank map={map} ready={ready} />}
       {opt.prefetch && <Prefetch map={map} ready={ready} />}
     </>
   );

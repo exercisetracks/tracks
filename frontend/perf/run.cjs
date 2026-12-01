@@ -20,8 +20,6 @@ const VARIANTS = {
   shipped: ["as shipped", ""],
   // F9, not acted on: the landcover overview cut again for every tile z8-13.
   noov: ["without basemap_overview", "overview=0"],
-  // The ceiling for public-land label ranks baked in at build (audit 4.2).
-  nolabels: ["without the label ranking", "labels=0"],
   // What the idle prefetch costs the steps after it (useTilePrefetch).
   noprefetch: ["without the idle prefetch", "prefetch=0"],
   // Overrides of the shipped worker count and cache depth, for re-running the

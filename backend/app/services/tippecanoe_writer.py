@@ -39,11 +39,31 @@ logger = logging.getLogger(__name__)
 
 # Overlay archive zoom span. Per-feature minzoom (carried from each builder's
 # length/area grading) drives LOD — big public-land polygons are graded down to
-# z6 (see landuse_builder._area_min_zoom) so they can fade in long before the
-# detail band. Every zoom is assembled the same way (a real tile-join); see
-# region_merger.rebuild_master_overlay.
-OVERLAY_MIN_ZOOM = 6
+# z4 (see landuse_builder._area_min_zoom) so they fade in with the state labels,
+# long before the detail band (docs/public-lands-plan.md). Every zoom is
+# assembled the same way (a real tile-join); see region_merger.rebuild_master_overlay.
+OVERLAY_MIN_ZOOM = 4
 OVERLAY_MAX_ZOOM = 15
+
+# z4-5 are for public lands alone. Every other layer starts at z6, as the whole
+# archive used to: a z4 tile spans sixteen z6 tiles' ground, and the features
+# graded below z6 (the national trails, at 3) were drawn from z6 only because
+# the archive began there. A layer's floor is applied as its features are
+# written (overlay_min_zoom), not by tippecanoe, which has one range per run.
+OVERLAY_DETAIL_MIN_ZOOM = 6
+OVERLAY_LAYER_MIN_ZOOM: dict[str, int] = {"landuse": OVERLAY_MIN_ZOOM}
+
+
+def overlay_min_zoom(layer: str | None, mz: int, max_zoom: int = OVERLAY_MAX_ZOOM) -> int:
+    """The tile minzoom of a feature graded `mz` in overlay `layer`: no lower than
+    the layer's floor, no higher than `max_zoom`. A `layer` that is not an overlay
+    layer (the POI and long-trail archives write through features_to_ndjson too)
+    is only clamped to `max_zoom`."""
+    if layer in OVERLAY_ATTRIBUTES:
+        floor = OVERLAY_LAYER_MIN_ZOOM.get(layer, OVERLAY_DETAIL_MIN_ZOOM)
+    else:
+        floor = 0
+    return max(floor, min(int(mz), max_zoom))
 
 # ── Coordinate precision ─────────────────────────────────────────────────────
 #
@@ -122,6 +142,10 @@ OVERLAY_ATTRIBUTES: dict[str, frozenset[str]] = {
         "cat", "land_type", "ownership", "name", "min_zoom",
         # The baked public-land label points (landuse_builder.dissolve_groups).
         "label", "edge_label", "side", "bearing",
+        # Which region's pack also holds the feature (publiclands_regions): the
+        # style hides an overlay's copy where that pack is installed. And the
+        # zoom a centre label's name shows from (ranked by landuse_labels).
+        "region", "label_z",
     }),
 }
 
@@ -163,7 +187,8 @@ def features_to_ndjson(feats, path: str | Path, max_zoom: int = OVERLAY_MAX_ZOOM
     chunked (continent-scale) build can stream each cell's features into the same
     per-layer file. Returns the number of features written. An overlay
     ``layer`` name trims each feature to the attributes that layer keeps
-    (``OVERLAY_ATTRIBUTES``).
+    (``OVERLAY_ATTRIBUTES``) and holds it to the layer's zooms
+    (``overlay_min_zoom``).
     """
     path = Path(path)
     n = 0
@@ -173,7 +198,7 @@ def features_to_ndjson(feats, path: str | Path, max_zoom: int = OVERLAY_MAX_ZOOM
                 continue
             feat = {
                 "type": "Feature",
-                "tippecanoe": {"minzoom": max(0, min(int(mz), max_zoom))},
+                "tippecanoe": {"minzoom": overlay_min_zoom(layer, mz, max_zoom)},
                 "properties": overlay_properties(layer, props) if layer else props,
                 "geometry": mapping(geom),
             }

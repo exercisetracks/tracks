@@ -94,13 +94,15 @@ def _clipper(owned):
     return clip
 
 
-def _ndjson_feature_line(geom, props: dict, mz: int, layer: str, max_zoom: int = 15) -> str:
-    """One tippecanoe NDJSON Feature line (per-feature minzoom = appearance zoom),
-    with only the attributes `layer` keeps (tippecanoe_writer.OVERLAY_ATTRIBUTES)."""
+def _ndjson_feature_line(geom, props: dict, mz: int, layer: str,
+                         max_zoom: int = tippecanoe_writer.OVERLAY_MAX_ZOOM) -> str:
+    """One tippecanoe NDJSON Feature line (per-feature minzoom = appearance zoom,
+    held to the layer's zoom range: tippecanoe_writer.overlay_min_zoom), with only
+    the attributes `layer` keeps (tippecanoe_writer.OVERLAY_ATTRIBUTES)."""
     from shapely.geometry import mapping
     feat = {
         "type": "Feature",
-        "tippecanoe": {"minzoom": max(0, min(int(mz), max_zoom))},
+        "tippecanoe": {"minzoom": tippecanoe_writer.overlay_min_zoom(layer, mz, max_zoom)},
         "properties": tippecanoe_writer.overlay_properties(layer, props),
         "geometry": mapping(geom),
     }
@@ -192,6 +194,7 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
                 # cut to the ground this part owns.
                 poi_builder.collect_feature(tags, geom, poi_rows)
                 n_feat += 1
+                whole = geom
                 geom = clip(geom)
                 if geom is None:
                     continue
@@ -207,7 +210,9 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
                     if res:
                         props, mz = res
                         fhs["areas"].write(_ndjson_feature_line(geom, props, mz, "areas") + "\n")
-                    landuse_builder.collect_feature(tags, geom, landuse_groups)
+                    # Its region is the whole parcel's, not the cut piece's, so
+                    # every area's overlay and the region's pack agree on it.
+                    landuse_builder.collect_feature(tags, geom, landuse_groups, whole=whole)
                 if n_feat % 50000 == 0:
                     if cancel is not None:
                         cancel.raise_if_cancelled()
@@ -227,9 +232,12 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None) -> bool:
             for fh in fhs.values():
                 fh.close()
 
-        # Public lands: dissolve grouped parcels → one feature/label per area.
+        # Public lands: dissolve grouped parcels → one feature/label per area,
+        # every name of the area ranked in this one call, against the basemap's
+        # towns around them (landuse_builder.label_towns).
         try:
-            landuse_feats = _clip_all(landuse_builder.dissolve_groups(landuse_groups), clip)
+            landuse_feats = _clip_all(landuse_builder.dissolve_groups(
+                landuse_groups, landuse_builder.label_towns(landuse_groups)), clip)
             if landuse_feats:
                 tippecanoe_writer.features_to_ndjson(landuse_feats, ndjson["landuse"], layer="landuse")
         except Exception:

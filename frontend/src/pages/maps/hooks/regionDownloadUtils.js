@@ -18,10 +18,13 @@
 //                              refused as stale (a 409), or null
 //   • retryErroredTiles      — reload those tiles once the version is checked
 //   • ensureDemSource        — lazily add the DEM + hillshade layers once data exists
+//   • applyPackRegions       — hide the overlay's public lands where a pack draws them
+//   • sameFilter             — two layer filters compared by what they say (pure)
 // ---------------------------------------------------------------------------
 import { api } from "../../../api/client";
 import { buildSourceUrl, buildDemSources, TILESET_NAMES } from "../style/sources";
 import { buildHillshade, hillshadeBeforeId } from "../style/layers/hillshade";
+import { overlayPublicLandFilters, packRegions } from "../style/layers/publiclands";
 import { MERGED_SOURCE } from "../style";
 import {
   currentTileVersions, setTileVersions, diffTileVersions, tileChanged, anyTileChanged,
@@ -30,6 +33,40 @@ import {
 // The sources that read the merged tiles: the merged source itself, and the
 // z0-7 overview that reads the same URLs (mergeSources).
 export const MERGED_READERS = [MERGED_SOURCE, "basemap_overview"];
+
+// Filters compared by what they say. Both sides are plain JSON (a style
+// expression and MapLibre's clone of one), so their serialisations match
+// exactly when the filters do.
+export const sameFilter = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * Filters the overlay's public-land layers to [regions], the regions whose
+ * pack is installed (publiclands.js packRegions), so the pack alone draws
+ * them. Returns the ids of the layers it wrote.
+ *
+ * Written only where the filter differs. Those layers read the merged `tiles`
+ * source, and in MapLibre 6 a setFilter reloads that whole source: the
+ * out-of-view cache emptied and every tile on screen parsed again. The first
+ * style already carries the regions the first version check found (useMapInit,
+ * webStyle), so on a normal start nothing is written; the regions change, and
+ * the map reloads, once, when a pack is installed or removed. The layers are
+ * all written in the same task, which MapLibre turns into one reload. It also
+ * skips a filter equal to the current one, but the rule is kept here, where
+ * the cost is, rather than left to an engine detail (the trail mask's rule,
+ * in useRegionDownload, is the same).
+ */
+export function applyPackRegions(map, regions) {
+  const written = [];
+  for (const [id, filter] of Object.entries(overlayPublicLandFilters(regions))) {
+    try {
+      if (map.getLayer(id) && !sameFilter(map.getFilter(id), filter)) {
+        map.setFilter(id, filter);
+        written.push(id);
+      }
+    } catch { /* style reloading */ }
+  }
+  return written;
+}
 
 // Human-readable label for the estimated download size (basemap + DEM bytes).
 export function formatBytes(bytes) {
@@ -87,6 +124,9 @@ export async function refreshTiles(map) {
       const before = currentTileVersions();
       const after = setTileVersions(version);
       const perCell = !!(before && after);
+      // A pack installed or removed changes which archive draws its region's
+      // public lands; with the regions unchanged this writes nothing.
+      applyPackRegions(map, packRegions(version));
 
       for (const [key] of Object.entries(style.sources)) {
         if (TILESET_NAMES[key]) {

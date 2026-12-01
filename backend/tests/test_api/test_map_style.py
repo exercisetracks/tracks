@@ -3,8 +3,9 @@
 """GET /maps/style.json — the style document both clients render from.
 
 The interesting behaviour is the request-time substitution: a placeholder that
-must be gone, a base_url rewrite that must be safe to expose publicly, and zoom
-ranges narrowed to the archives that are actually on disk.
+must be gone, a base_url rewrite that must be safe to expose publicly, zoom
+ranges narrowed to the archives that are actually on disk, and the regions
+whose public land comes from a pack rather than the overlay.
 """
 import json
 
@@ -12,6 +13,7 @@ import pytest
 
 from app.config import settings
 from app.routes import map_style
+from tests.test_services.test_publiclands_packs import make_pack
 from tests.test_services.test_tile_coverage import write_archive
 
 
@@ -235,6 +237,69 @@ class TestRelief:
         assert not {"dem", "dem_overview"} & present
         assert [l["id"] for l in style["layers"] if l.get("source") in ("dem", "dem_overview")] == []
         assert style["layers"], "the rest of the map should be untouched"
+
+
+class TestPublicLandRegions:
+    """Public land is drawn from a region's pack where one is installed, and
+    from the area overlay everywhere else — never from both, which would print
+    every name twice and stack two washes. The overlay's layers skip the
+    regions listed in their filter, and that list is written here."""
+
+    PHONE = {"base_url": "https://tracks.example.com"}
+
+    def style(self, client):
+        return client.get("/maps/style.json", params=self.PHONE).json()
+
+    @staticmethod
+    def region_lists(style):
+        """{overlay public-land layer id: the regions it leaves to the pack}"""
+        return {l["id"]: map_style._region_list(l)[1] for l in style["layers"]
+                if l["id"].startswith(map_style._OVERLAY_PUBLIC_LANDS)}
+
+    @staticmethod
+    def from_the_pack(style):
+        return [l["id"] for l in style["layers"] if l.get("source") == map_style._PACK_SOURCE]
+
+    def test_with_no_pack_the_overlay_draws_every_region(self, client):
+        """And the pack's source is not in the style at all, so the phone never
+        asks for an archive that is not there."""
+        style = self.style(client)
+        assert map_style._PACK_SOURCE not in style["sources"]
+        assert self.from_the_pack(style) == []
+        lists = self.region_lists(style)
+        assert len(lists) == 4 and all(v == [] for v in lists.values())
+
+    def test_an_installed_pack_takes_its_region_from_the_overlay(self, client, map_archives):
+        make_pack(map_archives / "master_publiclands.pmtiles", region="us")
+        style = self.style(client)
+        assert map_style._PACK_SOURCE in style["sources"]
+        assert len(self.from_the_pack(style)) == 4
+        lists = self.region_lists(style)
+        assert len(lists) == 4 and all(v == ["us"] for v in lists.values())
+
+    def test_a_master_that_names_no_region_is_left_out(self, client, map_archives):
+        """The overlay then draws every region itself, so the pack would draw
+        each of them a second time."""
+        make_pack(map_archives / "master_publiclands.pmtiles", tag=None)
+        style = self.style(client)
+        assert map_style._PACK_SOURCE not in style["sources"]
+        assert self.from_the_pack(style) == []
+        assert all(v == [] for v in self.region_lists(style).values())
+
+    def test_an_overlay_layer_with_no_region_test_leaves_the_pack_out(self, client, map_archives,
+                                                                      monkeypatch, tmp_path):
+        """A built style out of step with this code: that layer would draw the
+        pack's regions too, and the map without the pack is at least right."""
+        make_pack(map_archives / "master_publiclands.pmtiles", region="us")
+        built = json.loads(map_style._STYLE_PATH.read_text())
+        layer = next(l for l in built["layers"] if l["id"] == "publiclands_overlay_fill")
+        layer["filter"] = layer["filter"][:-1]
+        stale = tmp_path / "map_style.json"
+        stale.write_text(json.dumps(built))
+        monkeypatch.setattr(map_style, "_STYLE_PATH", stale)
+        style = self.style(client)
+        assert map_style._PACK_SOURCE not in style["sources"]
+        assert self.from_the_pack(style) == []
 
 
 class TestMissingArtifact:

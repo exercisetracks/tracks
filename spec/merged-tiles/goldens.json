@@ -44,7 +44,7 @@
    ]
   },
   {
-   "name": "z3 routes only (their first zoom)",
+   "name": "z3 routes only (their first zoom); overlay and public lands below their bands",
    "request": {
     "z": 3,
     "x": 4,
@@ -106,13 +106,151 @@
    ]
   },
   {
-   "name": "z5 overlay tile out of band, nothing else: 204",
+   "name": "z4 overlay and public lands, both their first zoom, no packs listed: both kept",
+   "request": {
+    "z": 4,
+    "x": 8,
+    "y": 7,
+    "v": null,
+    "path": "/tiles/merged/4/8/7.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "fbc4ac0d57aadb4bfbf771fb5731e36ba4ee89078c914a4f8b7845e78e2e9423",
+   "layers": [
+    {
+     "name": "ov_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "1bbe93ef1e565ac83dca1e23d41b283abdd7f7ea00b94cce10cbb6bfd7948faa",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[800, 1800], [2500, 1800], [2500, 4200], [800, 4200]]], "properties": {"cat": "park", "land_type": "National Park", "ownership": "public", "name": "Parque Nulo", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": null, "type": "Point", "geometry": [[1600, 3000]], "properties": {"cat": "park", "land_type": "National Park", "ownership": "public", "name": "Parque Nulo", "min_zoom": 4, "region": "us", "label": 1, "label_z": 5}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "label": "int_value", "label_z": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "pl_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "5489c3ebfc588d8bcdcefdb69c874b9a0a2a67975d7d502b2a139c2f6ffb6a93",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[800, 1800], [3400, 1800], [3400, 4200], [800, 4200]]], "properties": {"cat": "park", "land_type": "National Park", "ownership": "public", "name": "Parque Nulo", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": null, "type": "Point", "geometry": [[2100, 3000]], "properties": {"cat": "park", "land_type": "National Park", "ownership": "public", "name": "Parque Nulo", "min_zoom": 4, "region": "us", "label": 1, "label_z": 4}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "label": "int_value", "label_z": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_publiclands"
+    }
+   ]
+  },
+  {
+   "name": "z4 the region's pack listed: the overlay's landuse left out, the pack's kept",
+   "request": {
+    "z": 4,
+    "x": 8,
+    "y": 7,
+    "v": null,
+    "path": "/tiles/merged/4/8/7.mvt",
+    "manifest": {
+     "schema": 1,
+     "cell_zoom": 8,
+     "low": "l0",
+     "default": "d0",
+     "cells": {},
+     "publiclands": {
+      "regions": ["us"]
+     }
+    }
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "fcc82f8559f4fd8457b09fef266d6b9a5bd93b1617c9a7089d917ae96b6f7e53",
+   "layers": [
+    {
+     "name": "pl_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "5489c3ebfc588d8bcdcefdb69c874b9a0a2a67975d7d502b2a139c2f6ffb6a93",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[800, 1800], [3400, 1800], [3400, 4200], [800, 4200]]], "properties": {"cat": "park", "land_type": "National Park", "ownership": "public", "name": "Parque Nulo", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": null, "type": "Point", "geometry": [[2100, 3000]], "properties": {"cat": "park", "land_type": "National Park", "ownership": "public", "name": "Parque Nulo", "min_zoom": 4, "region": "us", "label": 1, "label_z": 4}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "label": "int_value", "label_z": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_publiclands"
+    }
+   ]
+  },
+  {
+   "name": "z5 overlay landuse of two regions, one listed: kept whole",
    "request": {
     "z": 5,
     "x": 16,
     "y": 16,
     "v": null,
-    "path": "/tiles/merged/5/16/16.mvt"
+    "path": "/tiles/merged/5/16/16.mvt",
+    "manifest": {
+     "schema": 1,
+     "cell_zoom": 8,
+     "low": "l0",
+     "default": "d0",
+     "cells": {},
+     "publiclands": {
+      "regions": ["us"]
+     }
+    }
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "7f1a6bddd32d8615a14a0f2d0b5afd6ebdf8296a4db0bb9063c51a4a3218f8ca",
+   "layers": [
+    {
+     "name": "ov_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "4e699b98599b720e9f8b1fe584721128fe3ff8bb8ccfdd4dc6753e9e46e4b9a1",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[100, 100], [2000, 100], [2000, 1500], [100, 1500]]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Mata Nula", "min_zoom": 5, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": null, "type": "Polygon", "geometry": [[[2100, 100], [3900, 100], [3900, 1500], [2100, 1500]]], "properties": {"cat": "state", "land_type": "State public land", "ownership": "public", "min_zoom": 5, "region": "ca"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "min_zoom": "int_value", "region": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    }
+   ]
+  },
+  {
+   "name": "z5 overlay landuse of two regions, both listed: left out, nothing else: 204",
+   "request": {
+    "z": 5,
+    "x": 16,
+    "y": 16,
+    "v": null,
+    "path": "/tiles/merged/5/16/16.mvt",
+    "manifest": {
+     "schema": 1,
+     "cell_zoom": 8,
+     "low": "l0",
+     "default": "d0",
+     "cells": {},
+     "publiclands": {
+      "regions": ["ca", "us"]
+     }
+    }
    },
    "status": 204,
    "headers": {
@@ -121,7 +259,7 @@
    }
   },
   {
-   "name": "z6 overlay only (its first zoom)",
+   "name": "z6 overlay only",
    "request": {
     "z": 6,
     "x": 32,
@@ -457,8 +595,8 @@
     "z": 12,
     "x": 2048,
     "y": 2048,
-    "v": "1700000000-0-1700000001-0-0-0",
-    "path": "/tiles/merged/12/2048/2048.mvt?v=1700000000-0-1700000001-0-0-0"
+    "v": "1700000000-0-1700000001-0-0-0-0",
+    "path": "/tiles/merged/12/2048/2048.mvt?v=1700000000-0-1700000001-0-0-0-0"
    },
    "status": 200,
    "headers": {
@@ -598,8 +736,8 @@
     "z": 12,
     "x": 2048,
     "y": 2048,
-    "v": "0-0-0-0-0-0",
-    "path": "/tiles/merged/12/2048/2048.mvt?v=0-0-0-0-0-0"
+    "v": "0-0-0-0-0-0-0",
+    "path": "/tiles/merged/12/2048/2048.mvt?v=0-0-0-0-0-0-0"
    },
    "status": 200,
    "headers": {
@@ -956,6 +1094,118 @@
     "cache-control": "public, max-age=31536000, immutable",
     "vary": "Origin"
    }
+  },
+  {
+   "name": "z12 public lands at their last native zoom, no packs listed: overlay landuse kept",
+   "request": {
+    "z": 12,
+    "x": 2050,
+    "y": 2050,
+    "v": null,
+    "path": "/tiles/merged/12/2050/2050.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "2662b6c7fb8768eb15c350f3f60c9cc7a25ee6447f0acc80d3108348d410bfcb",
+   "layers": [
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "7b1b280eed9477f1577973c00f3bf576e1b4a603f8e26ecf0cd2eb2b254a6889",
+     "features": [
+      {"id": 241, "type": "LineString", "geometry": [[[0, 3000], [4096, 3100]]], "properties": {"name": "Trilha da Serra"}, "property_types": {"name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "ov_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "5fd046dd94361a4abf92155a27bdd92c4f9b4e89a37bda6e881495d0feff1a99",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[-64, -64], [2500, -64], [2500, 2600], [-64, 2600]], [[1200, 1200], [1200, 1500], [1600, 1500], [1600, 1200]]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": null, "type": "Point", "geometry": [[1500, 1900]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us", "label": 1, "label_z": 6}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "label": "int_value", "label_z": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "pl_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c96565d34d53d69a73a1653a559345145f59ac14a8510662696ad987070d9912",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[-64, -64], [3000, -64], [3000, 2600], [-64, 2600]], [[1200, 1200], [1200, 1500], [1600, 1500], [1600, 1200]]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": null, "type": "Point", "geometry": [[1800, 1900]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us", "label": 1, "label_z": 6}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "label": "int_value", "label_z": "int_value"}},
+      {"id": null, "type": "Point", "geometry": [[2060, 2580]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us", "edge_label": 1, "bearing": 12.5, "side": -1}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "edge_label": "int_value", "bearing": "double_value", "side": "int_value"}},
+      {"id": null, "type": "Polygon", "geometry": [[[2600, 2700], [3800, 2700], [3800, 3600], [2600, 3600]]], "properties": {"cat": "blm", "land_type": "BLM public land", "ownership": "public", "min_zoom": 7, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "min_zoom": "int_value", "region": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_publiclands"
+    }
+   ]
+  },
+  {
+   "name": "z12 the pack listed: the overlay's landuse left out, its trails kept",
+   "request": {
+    "z": 12,
+    "x": 2050,
+    "y": 2050,
+    "v": null,
+    "path": "/tiles/merged/12/2050/2050.mvt",
+    "manifest": {
+     "schema": 1,
+     "cell_zoom": 8,
+     "low": "l0",
+     "default": "d0",
+     "cells": {},
+     "publiclands": {
+      "regions": ["us"]
+     }
+    }
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "2ef581e49444a65d3c85af517d0834b754883137cfe0801632c0451dff07c921",
+   "layers": [
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "7b1b280eed9477f1577973c00f3bf576e1b4a603f8e26ecf0cd2eb2b254a6889",
+     "features": [
+      {"id": 241, "type": "LineString", "geometry": [[[0, 3000], [4096, 3100]]], "properties": {"name": "Trilha da Serra"}, "property_types": {"name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "pl_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c96565d34d53d69a73a1653a559345145f59ac14a8510662696ad987070d9912",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[-64, -64], [3000, -64], [3000, 2600], [-64, 2600]], [[1200, 1200], [1200, 1500], [1600, 1500], [1600, 1200]]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": null, "type": "Point", "geometry": [[1800, 1900]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us", "label": 1, "label_z": 6}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "label": "int_value", "label_z": "int_value"}},
+      {"id": null, "type": "Point", "geometry": [[2060, 2580]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us", "edge_label": 1, "bearing": 12.5, "side": -1}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "edge_label": "int_value", "bearing": "double_value", "side": "int_value"}},
+      {"id": null, "type": "Polygon", "geometry": [[[2600, 2700], [3800, 2700], [3800, 3600], [2600, 3600]]], "properties": {"cat": "blm", "land_type": "BLM public land", "ownership": "public", "min_zoom": 7, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "min_zoom": "int_value", "region": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_publiclands"
+    }
+   ]
   },
   {
    "name": "z13 detail, overlay, pois native; routes and contours cut from z12",
@@ -1365,6 +1615,71 @@
    }
   },
   {
+   "name": "z13 public lands cut from z12, not their z13 tile; overlay landuse with an untagged parcel kept whole",
+   "request": {
+    "z": 13,
+    "x": 4100,
+    "y": 4100,
+    "v": null,
+    "path": "/tiles/merged/13/4100/4100.mvt",
+    "manifest": {
+     "schema": 1,
+     "cell_zoom": 8,
+     "low": "l0",
+     "default": "d0",
+     "cells": {},
+     "publiclands": {
+      "regions": ["us"]
+     }
+    }
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "2505b1ac433123e747c3eff167b41170de13f3cc8cee2d799c10d3f7728d52c9",
+   "layers": [
+    {
+     "name": "ov_trails",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "0d035838044a7970785f9e9054196d34344829956f7f5178366d58ee02e33e4e",
+     "features": [
+      {"id": 251, "type": "LineString", "geometry": [[[0, 2000], [4096, 2200]]], "properties": {"name": "Trilha da Serra"}, "property_types": {"name": "string_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "ov_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "c577f4929855069b9a9c0ff516b7655f93c63bcac45b3c2b0f8fa337897452b8",
+     "features": [
+      {"id": null, "type": "Polygon", "geometry": [[[-128, -128], [4224, -128], [4224, 4224], [-128, 4224]]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": null, "type": "Polygon", "geometry": [[[3000, 3000], [3600, 3000], [3600, 3500], [3000, 3500]]], "properties": {"cat": "reserve", "land_type": "Nature reserve", "ownership": "public", "min_zoom": 9}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "min_zoom": "int_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_overlay"
+    },
+    {
+     "name": "pl_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "6e1a1d5e4ac2589d939be486c09aaef324e7baa0646c9548953d3e4ac362e357",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[-128, -128], [4352, -128], [4352, 4352], [-128, 4352]], [[3200, 2400], [2400, 2400], [2400, 3000], [3200, 3000]]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": 0, "type": "Point", "geometry": [[3600, 3800]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us", "label": 1, "label_z": 6}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "label": "int_value", "label_z": "int_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
    "name": "z14 detail native; routes, contours from z12, pois from z13",
    "request": {
     "z": 14,
@@ -1586,6 +1901,38 @@
    ]
   },
   {
+   "name": "z14 public lands cut two zooms down: a hole inside the child",
+   "request": {
+    "z": 14,
+    "x": 8201,
+    "y": 8201,
+    "v": null,
+    "path": "/tiles/merged/14/8201/8201.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "e04b84a8e4215a60a6aafc4b157d87809fe040fc62314edbb0f5dc2ee9cecea6",
+   "layers": [
+    {
+     "name": "pl_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "9eec81ea75a4136dc18d38aa8ea45622f0e524af485ceacfeb6006f8dc55a8aa",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[-256, -256], [4352, -256], [4352, 4352], [-256, 4352]], [[2304, 704], [704, 704], [704, 1904], [2304, 1904]]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": 0, "type": "Point", "geometry": [[3104, 3504]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us", "label": 1, "label_z": 6}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "label": "int_value", "label_z": "int_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
    "name": "z15 detail and overlay native; the rest cut, pois from z13",
    "request": {
     "z": 15,
@@ -1697,6 +2044,38 @@
      "layer_sha256": "b2d13c6f1bc68977a54e250788fe028fbba982ceef9f55c0c17c6106ae7923b8",
      "features": [
       {"id": 331, "type": "LineString", "geometry": [[[-256, 419], [4352, 1033]]], "properties": {"feat_key": "pct:1", "network": "nwn", "length_km": 4265.5, "is_loop": false, "grade": 1.5, "rank": -3, "segments": 7}, "property_types": {"feat_key": "string_value", "network": "string_value", "length_km": "double_value", "is_loop": "bool_value", "grade": "double_value", "rank": "int_value", "segments": "int_value"}}
+     ],
+     "how": "overzoom",
+     "archive": null
+    }
+   ]
+  },
+  {
+   "name": "z15 public lands cut three zooms down: an edge label in the margin",
+   "request": {
+    "z": 15,
+    "x": 16403,
+    "y": 16404,
+    "v": null,
+    "path": "/tiles/merged/15/16403/16404.mvt"
+   },
+   "status": 200,
+   "headers": {
+    "cache-control": "no-cache",
+    "content-encoding": "gzip",
+    "content-type": "application/vnd.mapbox-vector-tile",
+    "vary": "Origin"
+   },
+   "body_sha256": "d30d53ed8f6bf41ba9723e5d0368eef43d1daf77314b7547f4c2d056ae2cd588",
+   "layers": [
+    {
+     "name": "pl_landuse",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "40275b919c085c36a7b108e45beec985c98e14f6a09fe306bbd27fa75ca45a87",
+     "features": [
+      {"id": 0, "type": "Polygon", "geometry": [[[-256, -256], [4352, -256], [4352, 4352], [-256, 4352]]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us"}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value"}},
+      {"id": 0, "type": "Point", "geometry": [[4192, 4256]], "properties": {"cat": "forest", "land_type": "National Forest", "ownership": "public", "name": "Floresta Nula", "min_zoom": 4, "region": "us", "edge_label": 1, "bearing": 12.5, "side": -1}, "property_types": {"cat": "string_value", "land_type": "string_value", "ownership": "string_value", "name": "string_value", "min_zoom": "int_value", "region": "string_value", "edge_label": "int_value", "bearing": "double_value", "side": "int_value"}}
      ],
      "how": "overzoom",
      "archive": null

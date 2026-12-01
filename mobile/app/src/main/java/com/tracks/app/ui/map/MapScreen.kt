@@ -511,25 +511,6 @@ fun MapScreen(
                     }
                 }
 
-                // Grants public-land area names (BLM, wilderness, national
-                // forest/park) their turn to print — see [PublicLandLabelRank]
-                // for why the layer shows nothing on its own until this runs
-                // at least once.
-                val labelRankScope = rememberCoroutineScope()
-                val labelRank = remember { PublicLandLabelRank(labelRankScope) }
-                DisposableEffect(map, style) {
-                    val ready = map
-                    val loaded = style
-                    if (ready == null || loaded == null) {
-                        onDispose {}
-                    } else {
-                        labelRank.schedule(ready, loaded)
-                        val idle = MapLibreMap.OnCameraIdleListener { labelRank.schedule(ready, loaded) }
-                        ready.addOnCameraIdleListener(idle)
-                        onDispose { ready.removeOnCameraIdleListener(idle) }
-                    }
-                }
-
                 // Redrawn on every change to the list, so a region appears the
                 // moment its download starts and firms up when it finishes.
                 LaunchedEffect(style, regions.rows, highlightedArea) {
@@ -678,9 +659,13 @@ fun MapScreen(
                         )
                     }
                 }
+                // The switches as they are when a layer is created, not when
+                // this effect was keyed: the layers can first appear long after
+                // the style loaded, past the pass that applied the switches.
+                val hiddenNow by rememberUpdatedState(hiddenGroups)
                 LaunchedEffect(style, tools.courseGeoJson, placesShown) {
                     val loaded = style ?: return@LaunchedEffect
-                    drawLibrary(context, loaded, tools.courseGeoJson, placesShown)
+                    drawLibrary(context, loaded, tools.courseGeoJson, placesShown, hiddenNow)
                 }
 
                 LaunchedEffect(style, tools.route.geoJson, tools.route.waypoints) {
@@ -803,12 +788,11 @@ fun MapScreen(
 
                 // Re-applied whenever either side changes: switching a group off
                 // is remembered across a style reload, which a region download
-                // causes.
+                // causes. Every layer from every switch, never one group's: a
+                // layer in two groups (the public-land names) needs both.
                 LaunchedEffect(style, hiddenGroups) {
                     val loaded = style ?: return@LaunchedEffect
-                    LAYER_GROUPS.forEach { group ->
-                        applyGroupVisibility(loaded, group, group.id !in hiddenGroups)
-                    }
+                    applyLayerVisibility(loaded, hiddenGroups)
                 }
 
                 if (choosingArea) {
@@ -1399,12 +1383,7 @@ private fun drawRecordingLine(
 private const val EMPTY_COLLECTION = """{"type":"FeatureCollection","features":[]}"""
 
 private const val LIBRARY_TRACKS_SOURCE = "tracks_saved_tracks"
-private const val LIBRARY_TRACKS_LAYER = "tracks_saved_tracks_line"
-private const val LIBRARY_TRACKS_CASING = "tracks_saved_tracks_casing"
 private const val LIBRARY_PLACES_SOURCE = "tracks_saved_places"
-private const val LIBRARY_PLACES_LAYER = "tracks_saved_places_dot"
-private const val LIBRARY_PLACES_LABEL = "tracks_saved_places_label"
-private const val LIBRARY_PLACES_PIN = "tracks_saved_places_pin"
 
 /**
  * The tracks and places you have saved, on the map they are about.
@@ -1431,6 +1410,7 @@ internal fun drawLibrary(
     style: Style,
     courseGeoJson: String?,
     waypoints: List<Waypoint>,
+    hidden: Set<String>,
 ) {
     // A style object is only valid until a newer one starts loading, and every
     // accessor afterwards throws rather than returning null. This is keyed on
@@ -1443,6 +1423,7 @@ internal fun drawLibrary(
             style.addSource(GeoJsonSource(LIBRARY_TRACKS_SOURCE, tracks))
             style.addLayer(
                 LineLayer(LIBRARY_TRACKS_CASING, LIBRARY_TRACKS_SOURCE).withProperties(
+                    PropertyFactory.visibility(visibilityOf(LIBRARY_TRACKS_CASING, hidden)),
                     PropertyFactory.lineColor("#1f2937"),
                     PropertyFactory.lineWidth(6.5f),
                     PropertyFactory.lineOpacity(0.55f),
@@ -1452,6 +1433,7 @@ internal fun drawLibrary(
             )
             style.addLayer(
                 LineLayer(LIBRARY_TRACKS_LAYER, LIBRARY_TRACKS_SOURCE).withProperties(
+                    PropertyFactory.visibility(visibilityOf(LIBRARY_TRACKS_LAYER, hidden)),
                     PropertyFactory.lineColor(Expression.get("color")),
                     PropertyFactory.lineWidth(3.5f),
                     PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -1496,6 +1478,7 @@ internal fun drawLibrary(
             style.addSource(GeoJsonSource(LIBRARY_PLACES_SOURCE, places))
             style.addLayer(
                 SymbolLayer(LIBRARY_PLACES_LAYER, LIBRARY_PLACES_SOURCE).withProperties(
+                    PropertyFactory.visibility(visibilityOf(LIBRARY_PLACES_LAYER, hidden)),
                     // The symbol *is* the mark now, drawn in the colour its
                     // owner chose. It used to be a monochrome sprite sitting on
                     // a coloured disc, because MapLibre cannot tint an ordinary
@@ -1512,6 +1495,7 @@ internal fun drawLibrary(
             )
             style.addLayer(
                 SymbolLayer(LIBRARY_PLACES_PIN, LIBRARY_PLACES_SOURCE).withProperties(
+                    PropertyFactory.visibility(visibilityOf(LIBRARY_PLACES_PIN, hidden)),
                     PropertyFactory.iconImage(Expression.get("pin")),
                     // Standing on its point, which is the position it marks —
                     // a pin centred on its coordinate points at the ground a
@@ -1523,6 +1507,7 @@ internal fun drawLibrary(
             )
             style.addLayer(
                 SymbolLayer(LIBRARY_PLACES_LABEL, LIBRARY_PLACES_SOURCE).withProperties(
+                    PropertyFactory.visibility(visibilityOf(LIBRARY_PLACES_LABEL, hidden)),
                     // Text only. The symbol and the pin are drawn by their own
                     // layers, which anchor differently — a name shares neither
                     // anchoring and would drag one of them around.

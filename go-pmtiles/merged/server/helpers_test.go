@@ -28,7 +28,7 @@ const specDir = "../../../spec/merged-tiles"
 
 // goldenVersion is the version the golden capture's "versioned" case
 // carries; fixtureArchives sets the copies' mtimes so that it is current.
-const goldenVersion = "1700000000-0-1700000001-0-0-0"
+const goldenVersion = "1700000000-0-1700000001-0-0-0-0"
 
 var goldenMtimes = map[string]int64{"planet_basemap": 1700000000, "master_overlay": 1700000001}
 

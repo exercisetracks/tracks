@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## Status, 2026-11-29
 
-Phases 1–4 are built, but not committed. Phase 6 is partly done: the harness is in `frontend/perf/`. Phase 5 is not started; it begins with a design for the maintainer to review.
+Phases 1–4 are built and committed. Phase 6 is partly done: the harness is in `frontend/perf/`. Phase 5 is not started; it begins with a design for the maintainer to review.
 
 Measured with `frontend/perf/`: the 31-step scenario, medians of 3, on the dev machine.
 
@@ -30,7 +30,7 @@ Cold and warm runs now take the same time on a LAN, so the server is no longer w
 - **Two more start-up reloads removed:** saved layer visibility and the installed-area trail mask are now in the first style, so neither reloads `tiles` once the map has loaded.
 
 **Still open:**
-- The public-land label source still empties its own out-of-view cache on each new grant. It does that about 10 times per scenario, and it is most of the remaining gap to variant F. The ways round it change how the labels look; see the comment in `usePublicLandLabelRank.js`.
+- ~~The public-land label source still empties its own out-of-view cache on each new grant~~ (about 10 times per scenario, most of the remaining gap to variant F). Resolved by the [public-lands rework](public-lands-plan.md): names are ranked when the tiles are built (`label_z`), and the runtime ranking and its source are gone.
 - **For the release notes:**
   - Each phone refetches its POI packs once, because the version string changed format.
   - The all-in-one image gains the `tiles-merged` program, which adds 34 MB to the image.

@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Hawk Fugagli
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-> Written 2026-11-28 as step 2A of [map-performance-plan.md](map-performance-plan.md) (Phase 2), from the code as it stood at release 1.9.4. It describes what the Python did, not what it should have done. Suspected bugs are listed separately at the end, so a Go port could choose to match them or fix them on purpose.
+> Written 2026-11-28 as step 2A of [map-performance-plan.md](map-performance-plan.md) (Phase 2), from the code as it stood at release 1.9.4. It describes what the Python did, not what it should have done. Suspected bugs are listed separately at the end, so a Go port could choose to match them or fix them on purpose. §10, the public lands, was added on 2026-11-30: the Python never had them, and that section is the Go server's rule.
 
 # The merged vector tile: what the Python did
 
@@ -23,24 +23,25 @@ The Python has since been removed from the backend. Its last commit is `12f5e8d`
 
 ## 2. The archives
 
-Every archive is `{map_data_dir}/{name}.pmtiles` (mt:84-85). `map_data_dir` is `/map-data` (`backend/app/config.py:20`). There are six, in this order (mt:60-67):
+Every archive is `{map_data_dir}/{name}.pmtiles` (mt:84-85). `map_data_dir` is `/map-data` (`backend/app/config.py:20`). The Python had six, in this order (mt:60-67); the public-lands packs were added after it as a seventh, last (§10):
 
 | # | Archive | Layer prefix | Read natively at | Overzoomed at |
 |---|---|---|---|---|
 | 1 | `planet_basemap` | none | z0–12 | z13–15, only where #2 has no tile (§4) |
 | 2 | `master_basemap_detail` | none | z13–15 | never |
-| 3 | `master_overlay` | `ov_` | z6–15 | never |
+| 3 | `master_overlay` | `ov_` | z4–15 (z6–15 in the Python; §10) | never |
 | 4 | `master_routes` | `rt_` | z3–12 | z13–15, from z12 |
 | 5 | `master_contours` | `ct_` | z9–12 | z13–15, from z12 |
 | 6 | `master_pois` | `po_` | z4–13 | z14–15, from z13 |
+| 7 | `master_publiclands` | `pl_` | z4–12 | z13–15, from z12 (§10) |
 
-The prefixes match the frontend's `MERGED_PREFIX` (`index.js`: overlay `ov_`, routes_osm `rt_`, contours `ct_`, pois `po_`, basemap none). The style refers to the joined layers by those names, and `promoteId: { rt_routes: "feat_key" }` keys route hover on `feat_key`.
+The prefixes match the frontend's `MERGED_PREFIX` (`index.js`: overlay `ov_`, routes_osm `rt_`, contours `ct_`, pois `po_`, publiclands `pl_`, basemap none). The style refers to the joined layers by those names, and `promoteId: { rt_routes: "feat_key" }` keys route hover on `feat_key`.
 
 The zoom bands are **hard-coded**. The archive's own header `min_zoom`/`max_zoom` are never consulted (mt:263-276):
 
 - Below the band's first zoom, the archive gives nothing, even if it has a tile there (mt:264-265).
 - Inside the band, the tile at exactly z/x/y is read (mt:266-268).
-- Above the band's last zoom, the tile at the last zoom is read and cut down (mt:269-276). A tile the archive has at the requested zoom is **ignored**. The fixtures put a z13 tile in `master_routes`, and it must not appear.
+- Above the band's last zoom, the tile at the last zoom is read and cut down (mt:269-276). A tile the archive has at the requested zoom is **ignored**. The fixtures put a z13 tile in `master_routes` and one in `master_publiclands`, and neither must appear.
 
 A missing archive file contributes nothing (mt:100-101, mt:119-121). It is not an error. A corrupt one raises, and the request fails with a 500.
 
@@ -72,7 +73,7 @@ At z13–15 the planet has no tiles, and the detail archive only covers download
 
 ## 5. Overzoom: decode, scale, clip, re-encode
 
-Used for the planet at z13–15 (from z12), routes and contours at z13–15 (from z12), and POIs at z14–15 (from z13). So `dz = z − last zoom` is 1, 2 or 3 (mt:270).
+Used for the planet at z13–15 (from z12), routes and contours at z13–15 (from z12), and POIs at z14–15 (from z13); and since the Python, public lands at z13–15 (from z12, §10). So `dz = z − last zoom` is 1, 2 or 3 (mt:270).
 
 - **Parent and offset** (mt:271-275): the parent is (`x >> dz`, `y >> dz`) at the band's last zoom, and the child's offset among its parent's children is `cx = x − ((x >> dz) << dz)`, likewise `cy`. If the parent is absent or empty, the part is empty (mt:272-273).
 - **Decode** with mapbox-vector-tile, y down (mt:209): coordinates are taken as stored, in the layer's own extent. Layers come out in the tile's order. Features without an id decode as id **0** (the decoder reads `feature.id`, a proto2 field whose default is 0).
@@ -99,9 +100,9 @@ Used for the planet at z13–15 (from z12), routes and contours at z13–15 (fro
 
 ## 6. Joining and the empty tile
 
-- Parts are joined in the archive order of §2: planet (or nothing), detail, overlay, routes, contours, POIs (mt:290-299). The body is the **concatenation** of the parts' bytes (mt:299), which is a valid MVT whose layers are each part's layers in turn. Layer order in the output is therefore archive order, then each tile's own layer order.
+- Parts are joined in the archive order of §2: planet (or nothing), detail, overlay, routes, contours, POIs (mt:290-299), and public lands last (§10). The body is the **concatenation** of the parts' bytes (mt:299), which is a valid MVT whose layers are each part's layers in turn. Layer order in the output is therefore archive order, then each tile's own layer order.
 - Nothing checks for layer-name collisions across parts. The prefixes prevent them, and the planet/detail rule keeps the two unprefixed archives apart.
-- If the concatenation is empty, the tile is "none", and the route answers **204** (mt:300, mt:305, rt:45-46). This includes a z5 request where only an out-of-band overlay tile exists.
+- If the concatenation is empty, the tile is "none", and the route answers **204** (mt:300, mt:305, rt:45-46). In the Python this included a z5 request where only an out-of-band overlay tile existed; now it includes a tile whose only layer §10 left out (the goldens' z5 case with both regions listed).
 - Otherwise the body is `gzip.compress(body, compresslevel=6)` (mt:300). Its bytes are not a contract (gzip headers and levels differ between implementations), but the goldens' `body_sha256` is the SHA-256 of the **ungzipped** body. A Go server reproduces it when every layer is passthrough and it frames each top-level layer field minimally.
 
 ## 7. Zoom bounds
@@ -122,7 +123,7 @@ Used for the planet at z13–15 (from z12), routes and contours at z13–15 (fro
 - **`v`** is only looked at for the header. Any non-empty value, current, stale or made up, gets the immutable header on the **current** bytes (rt:44). Missing or `v=` (empty) gets `no-cache`. `v` plays no part in which bytes are served or in the server's cache key.
 - **`Accept-Encoding` is ignored**: the body is gzipped even for a client that sent `identity`. Starlette's GZipMiddleware (main:480) leaves the response alone because it already has a `Content-Encoding`, and so does Caddy's `encode zstd gzip`.
 - `Content-Length` is set by Starlette for 200s, and absent on 204s.
-- What the browser sends as `v` comes from `/api/tiles/version`'s `merged` field, which was `merged_tiles.version()` and is now `map_store.merged_version()`, unchanged. That is the six archives' mtimes in §2's order, as integer seconds, `-`-joined, with `0` for a missing file (mt:88-94, rt:64-66), e.g. `1732752000-0-1732752100-…`. Phase 2 keeps that endpoint in Python, so the Go server need not hand it out (it rebuilds it only as its fallback version), but anything that changes the bytes it serves must change some archive's mtime, or browsers keep the old tile for a year.
+- What the browser sends as `v` comes from `/api/tiles/version`'s `merged` field, which was `merged_tiles.version()` and is now `map_store.merged_version()`, unchanged. That is the archives' mtimes in §2's order, as integer seconds, `-`-joined, with `0` for a missing file (mt:88-94, rt:64-66), e.g. `1732752000-0-1732752100-…`: six parts in the Python, seven since the public-lands packs, which were appended last (`map_store.MERGED_ARCHIVES`) so the six parts before them kept their places. Phase 2 keeps that endpoint in Python, so the Go server need not hand it out (it rebuilds it only as its fallback version), but anything that changes the bytes it serves must change some archive's mtime, or browsers keep the old tile for a year.
 
 ## 9. Picking up a rewritten archive, and the cache
 
@@ -131,7 +132,23 @@ Used for the planet at z13–15 (from z12), routes and contours at z13–15 (fro
 - Joined tiles, including "none" results, are kept in a per-process LRU of 2048 entries, keyed by (`version()`, z, x, y) (mt:78-79, mt:283-288, mt:301-304). Because `version()` changes with any archive's mtime, a rewrite makes every key new. The old entries simply age out.
 - Readers are per process, and so is the cache: production runs two uvicorn workers, each with its own.
 
-For the Go server this means it may cache whatever it likes, but must never serve bytes from an archive that has since been replaced. Reopening on an mtime or inode change, or on the reload trigger, both meet that.
+For the Go server this means it may cache whatever it likes, but must never serve bytes from an archive that has since been replaced. Reopening on an mtime or inode change, or on the reload trigger, both meet that. Since §10 the same holds for the regions the manifest lists: a tile joined under one list is never served under another.
+
+## 10. Public lands: the packs, and the overlay's landuse
+
+Added after the Python, which never had it ([public-lands-plan.md](public-lands-plan.md), "The Go join" under "Contracts"). The golden cases for it come from the reference join that `spec/merged-tiles/make_fixtures.py` carries, and they name their manifest (`request.manifest`).
+
+- **The archive.** `master_publiclands`, prefix `pl_`, read natively at z4–12 and cut down from z12 at z13–15 (§5), joined last (§6). It holds the installed public-lands packs, one per region, each with every public-land parcel of its region, unclipped, in a layer `landuse`, so it reaches the map as `pl_landuse`. Most installs have no pack, and then it is missing like any other archive (§2): no layer, `0` in the archives' version (§8).
+- **The overlay from z4.** The overlay is built from z4 now, its z4–5 tiles holding only landuse, so its band is z4–15 where the Python's was z6–15.
+- **The regions.** The versions manifest's `publiclands.regions` lists the regions whose pack is installed ([merged-tiles-versions.md](merged-tiles-versions.md)). A manifest without it, no manifest, and a field of any other shape all mean none.
+- **The rule.** Inside its band, the overlay's tile leaves out its layer `landuse` when the manifest lists at least one region, the layer has at least one feature, and every feature's `region` is a string the manifest lists. Otherwise the layer is kept whole, byte for byte (§3). In detail:
+  - Only a layer named exactly `landuse`, only the overlay's, and only on the native path. The overlay is never cut down: its band ends at `MAX_ZOOM`.
+  - A feature's last `region` tag is the one that counts, since every reader builds a feature's properties as a map. The value must hold `string_value` and no other field.
+  - A feature outside every region has no `region`, and keeps the layer; so does one whose region has no pack.
+  - Only the layer's keys, values and each feature's tags are read. The geometry is never decoded.
+  - Anything unexpected keeps the layer: tags that are not packed (which MapLibre's vector-tile-js cannot read), an index past the keys or values, a malformed layer.
+- **Why.** An area's overlay holds its public lands clipped to the area's ground; a region's pack holds all of them. Where a region's pack is installed, the pack is the only source of that region's public lands: the style hides every overlay feature whose `region` the manifest lists (`!(region in regions)`), and shows every pack feature. Nothing in the browser can choose between the two another way: MapLibre's `within` is false for every polygon, an area's ground is a polygon rather than whole cells, and overlay features carry no id to deduplicate by (public-lands-plan.md, "Why the design is what it is"). So a layer whose every feature is in a listed region is bytes nobody draws, and is left out. A layer with any other feature is kept whole: the style's filter already hides its packed features, and cutting those out here would mean decoding and re-encoding the layer, which the native path exists not to do. The rule therefore never changes what is drawn. It only saves the bytes.
+- **Caching.** The regions change tiles' bytes without any archive changing, so they are in the key of the server's joined-tile cache (Caching and reloading, below). Browsers cache under the versions, and every version moves with the pack master's identity (public-lands-plan.md: the master is in `MERGED_ARCHIVES`), from which the backend also reads the regions.
 
 ---
 
@@ -165,13 +182,13 @@ The format of `spec/merged-tiles/goldens.json` is in [its README](../spec/merged
 
 ## Go server deviations
 
-The Go server (`go-pmtiles/merged/`) gives the Python's answer everywhere above except where this section says otherwise. Each departure is on purpose and has a test of its own (named in brackets); `TestEveryGoldenTileIsAnsweredAsThePythonAnsweredIt` holds the rest to the goldens. All 28 golden cases match, 4 of them after the expected 409 of item 3.
+The Go server (`go-pmtiles/merged/`) gives the Python's answer everywhere above except where this section says otherwise, and §10's answer to the public lands. Each departure is on purpose and has a test of its own (named in brackets); `TestEveryGoldenTileIsAnsweredAsThePythonAnsweredIt` holds the rest to the goldens. All 36 golden cases match, 4 of them after the expected 409 of item 3.
 
 1. **x or y outside `[0, 2^z)` is a 400**, with `Cache-Control: no-store`, before any archive is read. The Python's 500 (Suspected bugs, 1) and its aliasing of negative numbers onto other tiles (2) are both gone: no URL off the grid serves a tile. [`TestATileOffTheGridIsRefusedNotWrapped`]
 2. **Strong ETags and 304s.** Every 200 carries `ETag`, the first 16 bytes of the SHA-256 of the gzipped body, hex, quoted. The gzip stream has no name or mtime, so the same archives always give the same bytes and two servers agree on the tag. `If-None-Match` is compared weakly (RFC 9110 §13.1.2): a listed tag with or without `W/`, or `*`, gets a 304 with the `ETag` and `Cache-Control` and no body. That matters for unversioned (`no-cache`) tiles, which the Python sends again in full on every revalidation. [`TestAnUnchangedTileIsAnsweredWithNotModified`]
 3. **A non-empty `v` that is not the tile's current version is a 409** with `Cache-Control: no-store`, where the Python serves the current bytes cached for a year (Suspected bugs, 3). A missing or empty `v` is served with `no-cache`, as in the Python. A mismatched `v` first forces a re-stat of the archives, because the backend may have seen a replaced file before this server's once-a-second check: a client that learned the new version is never refused for being early. [`TestAStaleVersionIsRefusedRatherThanCached`, `TestANewVersionIsServedTheMomentTheBackendAnnouncesIt`]
    - The 409 is safe because nothing stores it, and MapLibre treats it as a failed tile, not an empty one. The web map takes a merged-tile 409 as a cue to re-read `/api/tiles/version` at once (at most one such check every few seconds), move the changed cells to their new URLs and retry the tiles that failed. A stale page shows a blank tile for about one round trip, never a wrong one kept for a year.
-   - The current version comes from a `Versions` interface (`server/versions.go`), so the handler does not know where it comes from. [`TestTheVersionATileIsCheckedAgainstComesFromItsVersions`] The server runs `CellManifest`: the per-cell versions of [merged-tiles-versions.md](merged-tiles-versions.md), read from `tile-versions.json` (item 9). Without a usable manifest it is `ArchiveMtimes`, which is `version()` exactly, including CPython's rounding of `sec + nsec·1e-9` to a double. [`TestAnMtimeJustBelowASecondIsVersionedAsPythonRoundsIt`] The goldens' `v` is that version, and the fixtures have no manifest, so the golden test runs through this fallback.
+   - The current version comes from a `Versions` interface (`server/versions.go`), so the handler does not know where it comes from. [`TestTheVersionATileIsCheckedAgainstComesFromItsVersions`] The server runs `CellManifest`: the per-cell versions of [merged-tiles-versions.md](merged-tiles-versions.md), read from `tile-versions.json` (item 9). Without a usable manifest it is `ArchiveMtimes`, which is `version()` exactly, including CPython's rounding of `sec + nsec·1e-9` to a double. [`TestAnMtimeJustBelowASecondIsVersionedAsPythonRoundsIt`] The goldens' `v` is that version. Only the public-lands cases carry a manifest (§10), for its regions, and none of them a `v`, so every versioned case runs through this fallback.
 4. **A line or polygon that only touches the clip box is dropped.** In the Python, GEOS turns it into a bare `Point` or `LineString`, which is then written into a line or polygon layer (Suspected bugs, 4). Here, a line with no length inside the box, or a polygon with no area there, is not in the child. That includes a line ending on the box's edge, and a polygon sharing only an edge or a vertex with it. No golden case depends on this. [`TestALineThatOnlyTouchesTheClipBoxIsDropped`, `TestAPolygonThatOnlyTouchesTheClipBoxIsDropped`]
 5. **Lines are not noded.** GEOS splits a clipped line where it crosses itself and at every point where it touches the box boundary. The Go clipper (Liang–Barsky per segment) splits only where the line leaves the box, so a self-crossing line stays one part. The pixels drawn are the same. Only the number of parts of a `MultiLineString` differs, and no golden case has a self-crossing or boundary-grazing line.
 6. **Polygons are clipped by a rectangle walk, not a GEOS overlay.** For valid input the result is the same ring set, up to start vertex and part order, as the goldens allow. Invalid input (self-intersecting rings), which GEOS can reject with a `TopologyException` and a 500, is clipped anyway, ring by ring.
@@ -181,13 +198,14 @@ The Go server (`go-pmtiles/merged/`) gives the Python's answer everywhere above 
 9. **Per-cell versions, and no-cache while the manifest catches up.** The Python has one version for every tile. This server reads `tile-versions.json` and checks each tile against its z8 cell's entry, `default` for an unlisted cell, and `low` below z8. [`TestATileKeysOnItsZ8CellAndOneBelowZ8OnLow`, `TestACellTheManifestDoesNotListHasTheDefaultVersion`, `TestAStalePerCellVersionIsRefused`, `TestTheCurrentPerCellVersionIsServedImmutable`]
    - The manifest is part of the archive snapshot: stat'ed in the same once-a-second round, **before** the archives, and reread when its device, inode, mtime or size changes. It is read through one open descriptor, and the backend renames a whole file into place, so a read sees the old file or the new one, never part of either. Reading it first matters because the backend renames an archive and then rewrites the manifest. A manifest seen in a round was therefore written after any archive rename it describes, and the archive stats that follow see that rename. The other order could pair an old archive with the new manifest and serve old bytes under a new version. A stale `v` forces this round at once, as in item 3. [`TestTheManifestIsReadAgainAfterARename`]
    - A missing manifest, one that does not parse, one whose `schema` is not 1, or one with a malformed field (a bad cell key, no `default`) means `ArchiveMtimes`, the version the backend hands out then. A manifest read earlier is not kept once the file has gone, since the backend removes it when its versions may be stale. [`TestWithoutAUsableManifestTheArchiveMtimesAreTheVersion`]
+   - The one exception is `publiclands` (§10): of any other shape, it means no packs, and the rest of the file is used. The strictness protects the versions, and the regions are not versions: read as none, they cost the bytes of a layer the style hides, while rejecting the file would refuse every per-cell `v` the backend hands out. [`TestAPackListOfAnotherShapeCountsAsNoPacks`]
    - **The window between the two renames.** Unless every archive the tile reads is the file the manifest's `archives` record names (inode, size and mtime in nanoseconds, from the stat the snapshot opened it with), the tile's current `v` is served with `Cache-Control: no-cache` rather than immutable, ETag and 304 included. In that window the manifest still names the old versions while the bytes are new. Cached for good, they would sit under a version that can be handed out again, for example a cell that returns to `default` when its only area is removed. A rename is always a new inode, so a renamed-in archive never matches. An archive the record does not list, or one it lists that is gone, is a mismatch; missing on both sides matches. The backend reads the record before it hashes anything, under the manifest lock, so the record never names a file newer than the versions describe. Only archives whose band starts at or below the tile's zoom count. Once the manifest records the new file, the same `v` is immutable again. Times are not compared because the archive time that would close the window is its ctime (its mtime can be well before its rename), and ctime also moves on `chown` and `chmod`: the backend's entrypoint chowns `/map-data` on every start, as a restore, a backup tool or an admin's `chmod` can, and under a time rule each sent every tile to no-cache until the manifest was next rewritten. A manifest without `archives`, from a backend older than the record, still gets that time rule (no-cache while an archive's later of ctime and mtime is at or after the manifest's mtime; a tie counts); the backend replaces such a file at its first start. [`TestAnArchiveRenamedInIsNoCacheUntilTheManifestRecordsIt`, `TestAChmodOrChownOfAnArchiveKeepsItsTilesImmutable`, `TestAnArchiveTheRecordDoesNotListIsNotSettled`, `TestAManifestWithoutAnArchiveRecordFallsBackToComparingTimes`]
 
 ### Caching and reloading
 
 - Each archive is opened once. Its header and directories are cached in a shared LRU bounded in bytes (`-dir-cache-mb`, default 64).
 - The archives are re-stat'ed at most once a second. One whose device, inode, mtime or size changed is reopened. Requests in flight keep the files they started with until they finish, so a replace never mixes two builds in one tile, and never reads a closed file. [`TestAnArchiveRewrittenUnderTheServerIsPickedUp`, `TestARequestKeepsTheArchivesItStartedWith`]
-- Built tiles, and "none" results, are kept in an LRU bounded in bytes (`-tile-cache-mb`, default 256; 0 for none), keyed on z/x/y plus every archive's identity. A replace therefore makes every key new, as `version()` does for the Python's cache. A new manifest does not: it changes versions, not bytes.
+- Built tiles, and "none" results, are kept in an LRU bounded in bytes (`-tile-cache-mb`, default 256; 0 for none), keyed on z/x/y plus every archive's identity, plus the manifest's public-lands regions when it lists any (§10). A replace therefore makes every key new, as `version()` does for the Python's cache, and so does a change of the regions, which changes bytes. A manifest that only moves versions does not. [`TestAChangeOfTheListedRegionsIsNeverAnsweredFromTheOldTiles`]
 - There is no global lock: tile builds run on every core. [`TestManyRequestsDuringReplacesNeitherRaceNorFail`, run with `-race`]
 
 ### How it is served

@@ -5,7 +5,9 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -251,7 +253,8 @@ func TestTheManifestIsReadAgainAfterARename(t *testing.T) {
 
 // recordedManifest is cellManifest with the archive record the backend
 // writes (map_store._archive_identities): each fixture archive in dir as it
-// is now, by inode, size and mtime in nanoseconds.
+// is now, by inode, size and mtime in nanoseconds, and none for one that is
+// missing, which the backend leaves out.
 func recordedManifest(t testing.TB, dir, cell string) string {
 	t.Helper()
 	type rec struct {
@@ -262,6 +265,9 @@ func recordedManifest(t testing.TB, dir, cell string) string {
 	archives := map[string]rec{}
 	for _, s := range Sources {
 		info, err := os.Stat(filepath.Join(dir, s.Name+".pmtiles"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -368,9 +374,9 @@ func TestAnArchiveRenamedInIsNoCacheUntilTheManifestRecordsIt(t *testing.T) {
 		t.Errorf("revalidated in the window: %d %q, want 304 no-cache", r.Code, r.Header().Get("Cache-Control"))
 	}
 
-	// A low tile reads the overlay only from z6, so a z5 tile is not touched.
-	if r := get(h, "/tiles/merged/5/16/16.mvt?v=l0"); r.Header().Get("Cache-Control") != immutable {
-		t.Errorf("a z5 tile, which does not read the overlay: %d %q, want immutable", r.Code, r.Header().Get("Cache-Control"))
+	// A low tile reads the overlay only from z4, so a z3 tile is not touched.
+	if r := get(h, "/tiles/merged/3/4/4.mvt?v=l0"); r.Code != http.StatusOK || r.Header().Get("Cache-Control") != immutable {
+		t.Errorf("a z3 tile, which does not read the overlay: %d %q, want 200 immutable", r.Code, r.Header().Get("Cache-Control"))
 	}
 
 	writeManifest(t, dir, recordedManifest(t, dir, "c1"), fresh())

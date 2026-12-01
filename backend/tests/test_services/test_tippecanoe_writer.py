@@ -230,3 +230,45 @@ def test_a_coarse_build_is_one_archive_with_full_detail_from_z13(tmp_path):
     layer = next(vl for vl in metadata["vector_layers"] if vl["id"] == "trails")
     assert (layer["minzoom"], layer["maxzoom"]) == (11, 14)
     assert max(seen) <= 100.0
+
+
+def test_only_public_lands_are_written_below_z6(tmp_path):
+    """The overlay starts at z4 for public lands alone. The national trails are
+    graded 3 and regional ones 5; written as graded, they would fill the z4-5
+    tiles that the archive's old z6 start kept them out of. Archives that are
+    not the overlay keep the zoom they pass."""
+    from app.routes.regions import thematic
+
+    line = LineString([(-122.4, 37.7), (-122.3, 37.8)])
+    cases = [("trails", 3, 6), ("water", 5, 6), ("trails", 9, 9), ("landuse", 4, 4),
+             ("landuse", 3, 4), ("landuse", 30, 15), (None, 3, 3)]
+    for layer, mz, want in cases:
+        out = tmp_path / f"{layer}-{mz}.ndjson"
+        tw.features_to_ndjson([(line, {"kind": "path", "cat": "forest"}, mz)], out, layer=layer)
+        assert json.loads(out.read_text())["tippecanoe"]["minzoom"] == want, (layer, mz)
+        if layer is not None:
+            streamed = json.loads(thematic._ndjson_feature_line(line, {"kind": "path"}, mz, layer))
+            assert streamed["tippecanoe"]["minzoom"] == want, (layer, mz)
+
+
+@pytest.mark.skipif(not HAS_TIPPECANOE, reason="tippecanoe not installed")
+def test_an_overlay_holds_nothing_but_public_lands_at_z4_and_z5(tmp_path):
+    """The overlay is built from z4 (OVERLAY_MIN_ZOOM), and its z4-5 tiles hold
+    the landuse layer only: a national trail there would be drawn at a zoom
+    no trail style was written for, and weigh down tiles that span a state."""
+    from app.scripts import overlay_attributes as inventory
+
+    trails, landuse = tmp_path / "trails.ndjson", tmp_path / "landuse.ndjson"
+    tw.features_to_ndjson([(LineString([(-110.4, 40.0), (-109.6, 40.4)]),
+                            {"kind": "route", "route": 1, "min_zoom": 3}, 3)], trails, layer="trails")
+    tw.features_to_ndjson([(Polygon([(-111, 39.5), (-109, 39.5), (-109, 41), (-111, 41), (-111, 39.5)]),
+                            {"cat": "forest", "min_zoom": 4, "region": "us"}, 4)], landuse, layer="landuse")
+    out = tmp_path / "overlay.pmtiles"
+    assert tw.build_overlay({"trails": trails, "landuse": landuse}, out, max_zoom=7) == 2
+    from pmtiles.reader import MmapSource, Reader
+    with open(out, "rb") as f:
+        assert Reader(MmapSource(f)).header()["min_zoom"] == tw.OVERLAY_MIN_ZOOM == 4
+    found = inventory.tile_attributes(out)
+    assert found["landuse"]["cat"][1:] == [4, 7]
+    assert found["landuse"]["region"][1:] == [4, 7]
+    assert found["trails"]["kind"][1:] == [6, 7]

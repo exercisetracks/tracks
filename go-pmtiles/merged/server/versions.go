@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,24 @@ const ManifestFile = "tile-versions.json"
 // in each snapshot as a *manifest, or nil when it is missing, unreadable, or
 // of a schema this server does not know.
 func ManifestSidecar() pmt.Sidecar {
-	return pmt.Sidecar{Name: ManifestFile, Parse: parseManifest, MaxBytes: 32 << 20}
+	return pmt.Sidecar{Name: ManifestFile, Parse: parseManifest, MaxBytes: 32 << 20, Key: manifestKey}
+}
+
+// manifestKey is the part of the manifest that changes tiles' bytes, for the
+// snapshot's key and so for every joined tile's cache key: the regions with
+// an installed pack, which decide whether the overlay's landuse is in a tile
+// (packedLanduse). A change to them must never be answered from tiles
+// joined under the old list. Nothing else in the manifest changes a byte, so
+// a manifest that only moves versions keeps the tiles already built. "" with
+// no regions, so the key is the archives' alone, as before packs existed.
+// JSON, because a region's name could hold any separator.
+func manifestKey(value any) string {
+	m, _ := value.(*manifest)
+	if m == nil || len(m.regions) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(m.regions)
+	return "publiclands=" + string(b)
 }
 
 type manifest struct {
@@ -59,6 +77,20 @@ type manifest struct {
 	// missing then is not in it. nil when the manifest has no record, which
 	// only a backend from before it writes (settledUnder).
 	archives map[string]archiveID
+	// regions is `publiclands.regions`, the regions whose public-lands pack
+	// is installed: sorted, without repeats or empty names, empty for none
+	// (packRegions).
+	regions []string
+}
+
+// listed says whether region is one of the manifest's regions with a pack.
+func (m *manifest) listed(region []byte) bool {
+	for _, r := range m.regions {
+		if string(region) == r {
+			return true
+		}
+	}
+	return false
 }
 
 // archiveID is an archive file as the backend records it: the three fields
@@ -92,6 +124,7 @@ func parseManifest(data []byte) (any, error) {
 			Size    *int64  `json:"size"`
 			MtimeNs *int64  `json:"mtime_ns"`
 		} `json:"archives"`
+		Publiclands json.RawMessage `json:"publiclands"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, err
@@ -126,7 +159,37 @@ func parseManifest(data []byte) (any, error) {
 			m.archives[name] = archiveID{ino: *a.Ino, size: *a.Size, mtimeNs: *a.MtimeNs}
 		}
 	}
+	m.regions = packRegions(doc.Publiclands)
 	return m, nil
+}
+
+// packRegions is the manifest's `publiclands.regions` (docs/merged-tiles-
+// versions.md): the regions whose public-lands pack is installed, sorted,
+// without repeats or empty names. Absent means none, so an older manifest
+// lists none.
+//
+// A field of any other shape also means none, while the rest of the file is
+// used: an exception to parseManifest's strictness, on purpose. That
+// strictness protects the versions, and the regions are not versions. They
+// only decide whether a tile carries an overlay layer that the style hides
+// anyway (packedLanduse), so reading them as none costs bytes and draws the
+// same map. Rejecting the file would cost the map: every per-cell `v` the
+// backend hands out would then be refused.
+func packRegions(raw json.RawMessage) []string {
+	var field struct {
+		Regions []string `json:"regions"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &field) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(field.Regions))
+	for _, r := range field.Regions {
+		if r != "" {
+			out = append(out, r)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // version is the manifest's version for z/x/y: the cell_zoom ancestor's

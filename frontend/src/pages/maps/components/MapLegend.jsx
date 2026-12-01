@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect, useMemo } from "react";
 import { COLORS } from "../style/palette";
+import { FILL_BY_CAT } from "../style/layers/publiclands";
 import { spriteFile, spriteVersion } from "../utils/sprite";
 
 // USGS-quad legend. A floating button toggles a scrollable panel that mirrors
@@ -158,16 +159,18 @@ const SMOKE_DENSITIES = [
   ["Smoke — heavy", "rgba(110, 100, 90, 0.32)"],
 ];
 
-// Public-land overlay tints (must match style/layers/publiclands.js FILL).
+// Public-land tints, read from the style's own table (style/layers/publiclands.js)
+// rather than copied: copied, every swatch had drifted a shade from the wash
+// it names.
 const PUBLIC_LANDS = [
-  ["National Park / Monument", "#7FBE86"],
-  ["National Forest", "#A6D199"],
-  ["Wilderness Area", "#74B187"],
-  ["BLM public land", "#E3CB80"],
-  ["State public land", "#C2D98C"],
-  ["Nature reserve", "#93C7BC"],
-  ["Military land", "#D7968E"],
-  ["Tribal / reservation", "#E0B17E"],
+  ["National Park / Monument", FILL_BY_CAT.park],
+  ["National Forest", FILL_BY_CAT.forest],
+  ["Wilderness Area", FILL_BY_CAT.wilderness],
+  ["BLM public land", FILL_BY_CAT.blm],
+  ["State public land", FILL_BY_CAT.state],
+  ["Nature reserve", FILL_BY_CAT.reserve],
+  ["Military land", FILL_BY_CAT.military],
+  ["Tribal / reservation", FILL_BY_CAT.tribal],
 ];
 
 // ── inline-SVG line swatches ──────────────────────────────────────────────────

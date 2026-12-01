@@ -26,6 +26,8 @@ export const TILESET_NAMES = {
   dem_overview: "planet_dem_z7",
   contours: "master_contours",
   pois: "master_pois",
+  // The public-land pack: one region's, or the join of several.
+  publiclands: "master_publiclands",
   // The web map's merged vector source (style mergeSources), one request per
   // tile for every vector archive. Its `merged` version is the template's and
   // the fallback; refreshTiles re-points it only when there is no per-cell
@@ -40,6 +42,7 @@ const TILE_EXT = {
   dem_overview: ".webp",
   contours: ".mvt",
   pois: ".mvt",
+  publiclands: ".mvt",
   tiles: ".mvt",
 };
 
@@ -52,25 +55,6 @@ export function buildSourceUrl(key, version) {
 }
 
 const EMPTY_FC = { type: "FeatureCollection", features: [] };
-
-/**
- * The public-land names the web map ranks, as a GeoJSON source of their own,
- * fed by usePublicLandLabelRank with one point per granted name.
- *
- * They used to be a filter on the merged `tiles` layer, and in MapLibre 6 a
- * setFilter reloads the layer's whole source: every in-view tile re-parsed and
- * the out-of-view cache emptied, after almost every zoom. With every archive in
- * that one source, that is why a city zoomed back into loaded again
- * (docs/map-performance-audit.md, F1). A write here reloads only these few
- * hundred points, and after the first only the tiles a new name falls in
- * (usePublicLandLabelRank). Web only (buildStyle `merged`): the phone ranks against its
- * own tile layer (PublicLandLabelRank.kt), and the served style stays as it is.
- */
-export const PUBLICLAND_LABEL_SOURCE = "publicland_labels";
-
-export function buildPublicLandLabelSources() {
-  return { [PUBLICLAND_LABEL_SOURCE]: { type: "geojson", data: EMPTY_FC } };
-}
 
 /**
  * The two elevation sources, kept apart from `buildSources` on purpose.
@@ -206,7 +190,7 @@ export function buildSources(version = "") {
     // Single multi-layer OSM overlay for downloaded regions — trails, water,
     // areas (vegetation/wetland), infra, and landuse (public lands) in ONE
     // tippecanoe-built archive (master_overlay), each exposed as its own
-    // `source-layer`. One continuous z3-15 source (replacing the old five, which
+    // `source-layer`. One continuous z4-15 source (replacing the old five, which
     // each cut off at a different minzoom) so overlays no longer pop in at
     // different per-source zoom thresholds — per-feature LOD (tippecanoe minzoom)
     // plus the layers' own opacity fades handle appearance. The layers still read
@@ -216,14 +200,30 @@ export function buildSources(version = "") {
     overlay: {
       type: "vector",
       tiles: [`/api/tiles/master_overlay/{z}/{x}/{y}.mvt${v}`],
-      // Region overlays start at z6: big public-land polygons are graded down
-      // that low (landuse_builder._area_min_zoom) so they can fade in well
-      // before the z9 detail band; trails/water/areas/infra still only carry
-      // real data from z9+ (their own per-feature minzoom), the z3-5 long-trail
-      // overview comes from the separate routes_osm source. minzoom 6 stops
-      // MapLibre requesting non-existent z3-5 overlay tiles.
-      minzoom: 6,
+      // Region overlays start at z4: the largest public lands are graded down
+      // that low (landuse_builder), so a national forest reads from the
+      // country view, together with the state names, and the z4-5 tiles hold
+      // nothing but landuse; trails/water/areas/infra still only carry real
+      // data from z9+ (their own per-feature minzoom), the z3-5 long-trail
+      // overview comes from the separate routes_osm source. minzoom 4 stops
+      // MapLibre requesting overlay tiles below the archive's first zoom.
+      minzoom: 4,
       maxzoom: 15,
+      attribution:
+        '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors',
+    },
+    // The public-land pack (docs/public-lands-plan.md): every public-land
+    // parcel of a region, unclipped, so the land shows outside the downloaded
+    // areas too, and with no seam at their edges. The overlay's own public
+    // lands give way to it wherever its region is installed (publiclands.js).
+    // Archive is z4-12; maxzoom 12 so MapLibre overzooms it to z15. Until a
+    // pack is installed there is no archive: the served style then drops this
+    // source, layers and all (_fit_to_available_tiles), as it does the DEM's.
+    publiclands: {
+      type: "vector",
+      tiles: [`/api/tiles/master_publiclands/{z}/{x}/{y}.mvt${v}`],
+      minzoom: 4,
+      maxzoom: 12,
       attribution:
         '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors',
     },

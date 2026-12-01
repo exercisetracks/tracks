@@ -51,6 +51,18 @@ data class LayerGroup(
 /** The ones the sheet offers, in the order it offers them. */
 val TOGGLEABLE_GROUPS: List<LayerGroup> get() = LAYER_GROUPS.filter { it.toggleable }
 
+// The layers drawLibrary (MapScreen) adds for the saved library. Here rather
+// than beside it so the My Tracks group can name them, and declared before
+// LAYER_GROUPS, which reads them as it is built.
+internal const val LIBRARY_TRACKS_LAYER = "tracks_saved_tracks_line"
+internal const val LIBRARY_TRACKS_CASING = "tracks_saved_tracks_casing"
+internal const val LIBRARY_PLACES_LAYER = "tracks_saved_places_dot"
+internal const val LIBRARY_PLACES_LABEL = "tracks_saved_places_label"
+internal const val LIBRARY_PLACES_PIN = "tracks_saved_places_pin"
+internal val LIBRARY_LAYERS = listOf(
+    LIBRARY_TRACKS_CASING, LIBRARY_TRACKS_LAYER, LIBRARY_PLACES_LAYER, LIBRARY_PLACES_PIN, LIBRARY_PLACES_LABEL,
+)
+
 val LAYER_GROUPS: List<LayerGroup> = listOf(
     LayerGroup(
         id = "hillshade",
@@ -81,6 +93,10 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
             "roads_primary_fill", "roads_primary_median", "roads_rail",
             "roads_bridges_casing", "roads_bridges_fill", "osm_tracks_track_casing",
             "osm_tracks_track", "osm_tracks_service_casing", "osm_tracks_service",
+            // Road names go with the roads, as trail names go with Trails:
+            // under Place Labels they hid with the town names and floated
+            // over a map with its roads switched off.
+            "labels_roads_major",
         ),
     ),
     LayerGroup(
@@ -112,9 +128,16 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         label = "My Tracks",
         onByDefault = true,
         toggleable = true,
-        layers = listOf(
+        // What this screen draws the library with (drawLibrary in MapScreen):
+        // the switch named only the style's layers below, which the phone
+        // never feeds, so turning it off hid nothing.
+        layers = LIBRARY_LAYERS + listOf(
             "custom_tracks_hit", "custom_tracks_hover", "custom_tracks_casing",
             "custom_tracks_line", "custom_tracks_line_external", "custom_tracks_arrows",
+            // The style's place layers, where the web puts them. This screen
+            // feeds neither these nor the track layers above.
+            "saved_places_selected", "saved_places_selected_pin", "saved_places_icon",
+            "saved_places_label",
         ),
     ),
     LayerGroup(
@@ -143,8 +166,15 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         onByDefault = true,
         toggleable = true,
         layers = listOf(
-            "publiclands_fill", "publiclands_outline", "publiclands_labels",
-            "publiclands_boundary_labels",
+            // Each piece twice: from the region's public-land pack and from
+            // the area overlay, whose copy gives way where a pack is
+            // installed (style/layers/publiclands.js). One switch for both,
+            // as on the web — which archive drew a forest is not the person's
+            // concern.
+            "publiclands_pack_fill", "publiclands_overlay_fill",
+            "publiclands_pack_outline", "publiclands_overlay_outline",
+            "publiclands_pack_labels", "publiclands_overlay_labels",
+            "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels",
         ),
     ),
     LayerGroup(
@@ -165,13 +195,22 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         ),
     ),
     LayerGroup(
+        // One switch for every place name: countries to towns, water bodies,
+        // parks and public lands, as on the web. The park and public-land
+        // names were once under no switch at all, so they stayed when every
+        // other name was turned off. The id is still "labels", so a saved
+        // choice carries over.
         id = "labels",
-        label = "Labels",
+        label = "Place Labels",
         onByDefault = true,
         layers = listOf(
             "labels_water_ocean", "labels_water_lakes", "labels_water_seas",
-            "labels_place_country", "labels_place_region", "labels_place_locality",
-            "labels_place_county", "labels_roads_major",
+            "labels_water_gnis", "labels_place_country", "labels_place_region",
+            "labels_place_locality", "labels_place_county", "labels_parks",
+            // Also under Public Lands: these show only while both are on
+            // (layerVisibility).
+            "publiclands_pack_labels", "publiclands_overlay_labels",
+            "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels",
         ),
     ),
     LayerGroup(
@@ -179,7 +218,9 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         label = "POI Icons",
         onByDefault = true,
         layers = listOf(
-            "poi_db_icons", "poi_water_icons",
+            // Trailheads have a layer of their own only so collision never
+            // culls them; they are POI icons like the water sources beside them.
+            "poi_db_icons", "poi_water_icons", "poi_trailhead_icons",
         ),
     ),
     LayerGroup(
@@ -209,9 +250,10 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         onByDefault = true,
         layers = listOf(
             "infra_power_minor", "infra_power_line", "infra_power_pylons",
-            "infra_pipeline", "infra_pipeline_label", "infra_dam",
-            "infra_levee", "infra_levee_ticks", "infra_rail_minor",
-            "infra_rail_casing", "infra_rail_line", "infra_rail_ties",
+            "infra_pipeline", "infra_pipeline_label", "infra_pipeline_beads",
+            "infra_dam", "infra_levee", "infra_levee_ticks",
+            "infra_rail_minor", "infra_rail_casing", "infra_rail_line",
+            "infra_rail_ties",
         ),
     ),
     LayerGroup(
@@ -228,24 +270,51 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
 )
 
 /**
- * Show or hide every layer a group owns.
+ * Whether each layer the groups name is shown, with the groups in [hidden]
+ * switched off.
  *
- * Each layer is set individually and failures are swallowed per layer, because
- * the group table is a superset of any one style: a group legitimately names
- * layers that only exist once a region has been downloaded, and one missing id
- * must not stop the rest of the group from toggling.
+ * A layer in more than one group shows only while every group it is in is
+ * on: the public-land names are under Public Lands and under Place Labels,
+ * and turning off either one hides them. Set group by group instead, as the
+ * map once was, the group listed last decided, and Place Labels being on
+ * brought back the names of public land that was switched off. The web
+ * decides the same way (`layerVisibility` in useLayerToggles.js).
  */
-internal fun applyGroupVisibility(
-    style: org.maplibre.android.maps.Style,
-    group: LayerGroup,
-    visible: Boolean,
-) {
-    val value = if (visible) {
-        org.maplibre.android.style.layers.Property.VISIBLE
-    } else {
-        org.maplibre.android.style.layers.Property.NONE
+internal fun layerVisibility(hidden: Set<String>, groups: List<LayerGroup> = LAYER_GROUPS): Map<String, Boolean> {
+    val shown = LinkedHashMap<String, Boolean>()
+    groups.forEach { group ->
+        val on = group.id !in hidden
+        group.layers.forEach { id -> shown[id] = on && shown[id] != false }
     }
-    group.layers.forEach { id ->
+    return shown
+}
+
+/**
+ * Show or hide every layer the groups name, as [layerVisibility] decides.
+ *
+ * Every layer at once rather than one group's, because a layer in two groups
+ * needs both switches to decide it, so one switch changing is applied this way
+ * too. Each layer is set individually and failures are swallowed per layer,
+ * because the group table is a superset of any one style: a group legitimately
+ * names layers that only exist once a region has been downloaded, and one
+ * missing id must not stop the rest from toggling.
+ */
+/**
+ * The visibility a layer is created with: what [applyLayerVisibility] would
+ * give it. For a layer added after the style loaded, which that pass, run
+ * when the style or a switch changed, never saw.
+ */
+internal fun visibilityOf(id: String, hidden: Set<String>): String =
+    if (layerVisibility(hidden)[id] == false) org.maplibre.android.style.layers.Property.NONE
+    else org.maplibre.android.style.layers.Property.VISIBLE
+
+internal fun applyLayerVisibility(style: org.maplibre.android.maps.Style, hidden: Set<String>) {
+    layerVisibility(hidden).forEach { (id, shown) ->
+        val value = if (shown) {
+            org.maplibre.android.style.layers.Property.VISIBLE
+        } else {
+            org.maplibre.android.style.layers.Property.NONE
+        }
         runCatching {
             style.getLayer(id)?.setProperties(
                 org.maplibre.android.style.layers.PropertyFactory.visibility(value)

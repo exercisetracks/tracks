@@ -24,21 +24,30 @@ tiles under it and any number of them sit side by side on a phone.
 | `contours` | 9-12 | master_contours |
 | `dem` | 6-12 | planet_dem_z7 z6-7 (the cell's parents) + master_dem z8-12 |
 | `pois` | 8-13 | master_pois (poi_tiles): the map's places, ranked |
+| `publiclands` | 8-12 | master_publiclands: the public-lands packs (publiclands_packs) |
 
 Below z8 a tile spans many cells, so those zooms come as **shared** packs, one
 of each per phone: `world` (basemap z0-7), `world-dem` (terrain z0-5),
-`overlay-low` (overlay z6-7), `routes` (the long-trail overview), and
-`assets` (glyphs and sprite, so labels and icons draw offline too).
+`overlay-low` (overlay z4-7), `publiclands-low` (public lands z4-7), `routes`
+(the long-trail overview), and `assets` (glyphs and sprite, so labels and
+icons draw offline too).
+
+The public lands are offered on every cell they reach, like the basemap and
+unlike the other layers: their master covers its regions whole, inside the
+installed areas and out, and the map shows them outside the areas too
+(docs/public-lands-plan.md). A phone's saved area that runs past the server's
+ground keeps its public lands offline as it has them online.
 
 ## Versions and the cache
 
 A pack's version is a hash of what went into it: for the cell layers, the
 installed areas near the cell (id and last change), and for places the POI
-build's digest of the cell's own places (poi_tiles); for the static ones, the
-source file. A rebuild somewhere else does not invalidate a phone's packs for
-the rest of the country. Packs are cut with `pmtiles extract` on first request
-— seconds each — and kept in a size-capped cache (`/map-data/packs`, least
-recently used first out), never as a permanent second copy of the map.
+build's digest of the cell's own places (poi_tiles); for the static ones, and
+for the public lands, which no area changes, the source file. A rebuild
+somewhere else does not invalidate a phone's packs for the rest of the
+country. Packs are cut with `pmtiles extract` on first request — seconds each
+— and kept in a size-capped cache (`/map-data/packs`, least recently used
+first out), never as a permanent second copy of the map.
 """
 
 from __future__ import annotations
@@ -60,8 +69,11 @@ from app.services import map_store, region_registry, tile_archives
 logger = logging.getLogger(__name__)
 
 CELL_ZOOM = 8
-CELL_LAYERS = ("basemap", "overlay", "contours", "dem", "pois")
-SHARED = ("world", "world-dem", "overlay-low", "routes", "assets")
+CELL_LAYERS = ("basemap", "overlay", "contours", "dem", "pois", "publiclands")
+SHARED = ("world", "world-dem", "overlay-low", "publiclands-low", "routes", "assets")
+# The cell layers whose archive is not cut to the installed areas, so they are
+# offered on any cell where it has tiles (see the module docstring).
+_ANYWHERE = ("basemap", "publiclands")
 # The cache keeps at most this share of the masters' size, and never less than
 # the floor — enough for a few states being saved at once.
 CACHE_FRACTION = 0.10
@@ -123,6 +135,12 @@ def _areas_near(x: int, y: int, areas: list[dict]) -> list[dict]:
 
 def cell_version(layer: str, x: int, y: int, areas: list[dict]) -> str:
     parts = [layer, str(x), str(y)]
+    if layer == "publiclands":
+        # The master alone, and no areas: it is the region's pack, which no
+        # area build touches, so a rebuild nearby would only send phones the
+        # same public land again.
+        parts.append(_file_identity(map_store.master_path(map_store.MASTER_PUBLICLANDS)))
+        return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
     parts += [f"{a['id']}@{a.get('updated_at')}" for a in sorted(_areas_near(x, y, areas), key=lambda a: a["id"])]
     if layer == "basemap":
         parts.append(_file_identity(_planet("planet_basemap")))
@@ -165,6 +183,7 @@ def _shared_source(name: str) -> Path:
         "world": _planet("planet_basemap"),
         "world-dem": _planet("planet_dem_z7"),
         "overlay-low": map_store.master_path(map_store.MASTER_OVERLAY),
+        "publiclands-low": map_store.master_path(map_store.MASTER_PUBLICLANDS),
         "routes": map_store.master_path("master_routes"),
     }[name]
 
@@ -175,9 +194,10 @@ def manifest(bbox: list[float]) -> dict:
     """What a phone needs for `bbox`: its cells' packs and the shared ones.
 
     A cell layer is offered only where the server has it: the basemap
-    everywhere (z8-12 is the planet's), the rest only on installed ground. Sizes
-    are those of the built pack when it is cached, else an estimate from the
-    archives' directories — exact enough to budget storage with.
+    everywhere (z8-12 is the planet's), the public lands wherever their master
+    has tiles, the rest only on installed ground. Sizes are those of the built
+    pack when it is cached, else an estimate from the archives' directories —
+    exact enough to budget storage with.
     """
     from shapely.geometry import box
     areas = [a for a in region_registry.list_active() if a["status"] == "installed"]
@@ -189,7 +209,7 @@ def manifest(bbox: list[float]) -> dict:
         on_ground = covered is not None and covered.intersects(cb)
         layers = {}
         for layer in CELL_LAYERS:
-            if layer != "basemap" and not on_ground:
+            if layer not in _ANYWHERE and not on_ground:
                 continue
             if layer == "dem" and not map_store.master_path(map_store.MASTER_DEM).exists():
                 continue
@@ -198,6 +218,8 @@ def manifest(bbox: list[float]) -> dict:
             if layer == "overlay" and not map_store.master_path(map_store.MASTER_OVERLAY).exists():
                 continue
             if layer == "pois" and not _planet("master_pois").exists():
+                continue
+            if layer == "publiclands" and not map_store.master_path(map_store.MASTER_PUBLICLANDS).exists():
                 continue
             v = cell_version(layer, x, y, areas)
             entry = _entry(f"{CELL_ZOOM}/{x}/{y}/{layer}", v, lambda: _estimate_cell(layer, x, y, dir_cache))
@@ -260,6 +282,8 @@ def _cell_sources(layer: str) -> list[tuple[Path, int, int]]:
         "dem": [(_planet("planet_dem_z7"), 6, 7),
                 (map_store.master_path(map_store.MASTER_DEM), 8, 12)],
         "pois": [(_planet("master_pois"), 8, 13)],
+        # The pack's whole depth: the style overzooms its z12 to z15.
+        "publiclands": [(map_store.master_path(map_store.MASTER_PUBLICLANDS), 8, 12)],
     }[layer]
 
 
@@ -267,7 +291,11 @@ def _shared_slice(name: str) -> tuple[Path, int, int]:
     return {
         "world": (_planet("planet_basemap"), 0, 7),
         "world-dem": (_planet("planet_dem_z7"), 0, 5),
-        "overlay-low": (map_store.master_path(map_store.MASTER_OVERLAY), 6, 7),
+        # From z4, where the overlay now starts: its z4-5 tiles hold the
+        # largest public lands (landuse_builder). An overlay built before
+        # that starts at z6, and the same cut takes its z6-7.
+        "overlay-low": (map_store.master_path(map_store.MASTER_OVERLAY), 4, 7),
+        "publiclands-low": (map_store.master_path(map_store.MASTER_PUBLICLANDS), 4, 7),
     }[name]
 
 
@@ -417,7 +445,8 @@ def _drop_older_versions(key: str, keep: Path) -> None:
 
 def cache_cap() -> int:
     masters = sum(map_store.master_path(n).stat().st_size
-                  for n in (*map_store.AREA_INDEPENDENT, map_store.MASTER_OVERLAY)
+                  for n in (*map_store.AREA_INDEPENDENT, map_store.MASTER_OVERLAY,
+                            map_store.MASTER_PUBLICLANDS)
                   if map_store.master_path(n).exists())
     return max(CACHE_FLOOR, int(masters * CACHE_FRACTION))
 

@@ -54,8 +54,8 @@ internal object PendingRegions {
     }
 
     /**
-     * The set of areas the server was serving at full detail last time we
-     * looked, so a change can be noticed rather than assumed.
+     * What the server was serving last time we looked, as [coverageKey] writes
+     * it, so a change can be noticed rather than assumed.
      *
      * Persisted for the same reason as the wants: the interesting comparison is
      * against what this phone last *saw*, not against what it saw this session.
@@ -64,16 +64,38 @@ internal object PendingRegions {
      * is nothing there", and it is invisible to any check that only remembers
      * as far back as the last launch.
      */
-    fun lastServerCoverage(context: Context): Set<Int> =
-        prefs(context).getStringSet(KEY_COVERAGE, emptySet())
-            .orEmpty()
-            .mapNotNull(String::toIntOrNull)
-            .toSet()
+    fun lastServerCoverage(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_COVERAGE, emptySet()).orEmpty().toSet()
 
-    fun rememberServerCoverage(context: Context, ids: Set<Int>) {
-        prefs(context).edit()
-            .putStringSet(KEY_COVERAGE, ids.map(Int::toString).toSet())
-            .apply()
+    fun rememberServerCoverage(context: Context, key: Set<String>) {
+        prefs(context).edit().putStringSet(KEY_COVERAGE, key).apply()
+    }
+
+    /**
+     * What the served style is written from, as one key: the areas the server
+     * serves at full detail, and the regions whose public land it draws from
+     * its public-lands pack.
+     *
+     * Both change the style (the server's routes/map_style.py). An area adds
+     * the overlay's sources and layers; a region decides which archive draws
+     * its public land, the overlay's copy giving way to the pack's. Installing
+     * a pack changes no area, so with the areas alone the phone kept a style
+     * naming the old regions until a cold start. A region packed since was then
+     * drawn by both archives wherever the style already had a pack, and a
+     * region whose pack was removed by neither.
+     *
+     * [publicLands] is null when the server could not be asked, and the
+     * regions in [last] then stand: a failed request says nothing about them,
+     * and read as none it would refetch the style on every dropped request and
+     * again on the next good one.
+     *
+     * Areas are written as their ids, as this key was before regions were in
+     * it, so where the server has no pack an updated app refetches nothing.
+     */
+    fun coverageKey(areas: Set<Int>, publicLands: Collection<String>?, last: Set<String> = emptySet()): Set<String> {
+        val regions = publicLands
+            ?: last.filter { it.startsWith(PUBLIC_LANDS) }.map { it.removePrefix(PUBLIC_LANDS) }
+        return areas.map(Int::toString).toSet() + regions.map { PUBLIC_LANDS + it }
     }
 
     private fun write(context: Context, requests: Map<Int, Request>) {
@@ -90,4 +112,7 @@ internal object PendingRegions {
     private const val PREFS = "tracks_offline_maps"
     private const val KEY_REQUESTS = "requested_areas"
     private const val KEY_COVERAGE = "server_coverage_ids"
+
+    /** Marks a public-land region in the coverage key, which otherwise holds area ids. */
+    private const val PUBLIC_LANDS = "publiclands:"
 }

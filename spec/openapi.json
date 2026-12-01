@@ -750,6 +750,18 @@
             "description": "Filter by activity name (case-insensitive)"
           },
           {
+            "name": "hidden",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "List only hidden activities instead of the visible ones",
+              "default": false,
+              "title": "Hidden"
+            },
+            "description": "List only hidden activities instead of the visible ones"
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -2060,7 +2072,7 @@
           "coaching"
         ],
         "summary": "Update Goal",
-        "description": "Partial update of a goal. Use is_active=true/false to toggle focus.",
+        "description": "Partial update of a goal. Use is_active=true/false to toggle focus,\ncompleted_at to mark it done.",
         "operationId": "update_goal_coaching_goals__goal_id__patch",
         "security": [
           {
@@ -2350,7 +2362,7 @@
           "coaching"
         ],
         "summary": "Upload Course Gpx",
-        "description": "Parse an uploaded GPX file and store the elevation profile.",
+        "description": "Parse an uploaded GPX file and store the elevation profile — as the\nwhole course, or with `leg` as one triathlon leg's own.",
         "operationId": "upload_course_gpx_coaching_goals__goal_id__race_plan_course_post",
         "security": [
           {
@@ -2365,6 +2377,22 @@
             "schema": {
               "type": "integer",
               "title": "Goal Id"
+            }
+          },
+          {
+            "name": "leg",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Leg"
             }
           }
         ],
@@ -2404,7 +2432,7 @@
           "coaching"
         ],
         "summary": "Delete Course Gpx",
-        "description": "Remove the uploaded GPX course profile.",
+        "description": "Remove the uploaded GPX course profile — the whole course, or with\n`leg` one triathlon leg's own file (the leg falls back to its stretch of\nthe whole course).",
         "operationId": "delete_course_gpx_coaching_goals__goal_id__race_plan_course_delete",
         "security": [
           {
@@ -2419,6 +2447,22 @@
             "schema": {
               "type": "integer",
               "title": "Goal Id"
+            }
+          },
+          {
+            "name": "leg",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Leg"
             }
           }
         ],
@@ -2469,6 +2513,22 @@
             "schema": {
               "type": "integer",
               "title": "Track Id"
+            }
+          },
+          {
+            "name": "leg",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Leg"
             }
           }
         ],
@@ -12075,6 +12135,105 @@
         ]
       }
     },
+    "/maps/publiclands": {
+      "get": {
+        "tags": [
+          "maps",
+          "maps"
+        ],
+        "summary": "Publiclands Status",
+        "description": "The installed packs, what the index offered at its last check, the\nregions the map serves from packs, and the download, if one runs.",
+        "operationId": "publiclands_status_maps_publiclands_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/maps/publiclands/refresh": {
+      "post": {
+        "tags": [
+          "maps",
+          "maps"
+        ],
+        "summary": "Publiclands Refresh",
+        "description": "Check for packs now: import any dropped in, read the index, fetch what\nthe areas want. Runs in the background; progress shows as the \"publiclands\"\nglobal download. Fetches again any region an admin removed.",
+        "operationId": "publiclands_refresh_maps_publiclands_refresh_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/maps/publiclands/{region}": {
+      "delete": {
+        "tags": [
+          "maps",
+          "maps"
+        ],
+        "summary": "Publiclands Remove",
+        "description": "Remove a region's pack and rebuild the map without it. The region is\nnot fetched again by automatic checks; a refresh brings it back.",
+        "operationId": "publiclands_remove_maps_publiclands__region__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "region",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/maps/packs/manifest": {
       "get": {
         "tags": [
@@ -14852,6 +15011,11 @@
             "title": "Is Merged",
             "default": false
           },
+          "hidden": {
+            "type": "boolean",
+            "title": "Hidden",
+            "default": false
+          },
           "notes": {
             "anyOf": [
               {
@@ -15282,6 +15446,11 @@
             "type": "boolean",
             "title": "Is Merged",
             "default": false
+          },
+          "hidden": {
+            "type": "boolean",
+            "title": "Hidden",
+            "default": false
           }
         },
         "type": "object",
@@ -15325,6 +15494,17 @@
               }
             ],
             "title": "Sport"
+          },
+          "hidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden"
           }
         },
         "type": "object",
@@ -19769,6 +19949,11 @@
             "title": "Sodium Mg",
             "default": 0
           },
+          "potassium_mg": {
+            "type": "integer",
+            "title": "Potassium Mg",
+            "default": 0
+          },
           "caffeine_mg": {
             "type": "integer",
             "title": "Caffeine Mg",
@@ -19827,6 +20012,11 @@
           "sodium_mg": {
             "type": "integer",
             "title": "Sodium Mg",
+            "default": 0
+          },
+          "potassium_mg": {
+            "type": "integer",
+            "title": "Potassium Mg",
             "default": 0
           },
           "caffeine_mg": {
@@ -20141,6 +20331,33 @@
             ],
             "title": "Use Gpx Distance"
           },
+          "tri_transitions_m": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tri Transitions M"
+          },
+          "intensity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.2,
+                "minimum": 0.8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intensity"
+          },
           "fuel_carbs_per_hour": {
             "anyOf": [
               {
@@ -20174,6 +20391,17 @@
             ],
             "title": "Fuel Sodium Mg Per Hour"
           },
+          "fuel_potassium_mg_per_hour": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fuel Potassium Mg Per Hour"
+          },
           "fuel_interval_min": {
             "anyOf": [
               {
@@ -20198,6 +20426,28 @@
               }
             ],
             "title": "Fuel Product Uids"
+          },
+          "fuel_mix_preset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fuel Mix Preset"
+          },
+          "fuel_mix_bottle_ml": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fuel Mix Bottle Ml"
           }
         },
         "type": "object",
@@ -21657,6 +21907,18 @@
             "type": "boolean",
             "title": "Is Active"
           },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
           "event_name": {
             "anyOf": [
               {
@@ -21869,6 +22131,18 @@
               }
             ],
             "title": "Is Active"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
           },
           "event_name": {
             "anyOf": [

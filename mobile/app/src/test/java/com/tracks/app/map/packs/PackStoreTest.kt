@@ -21,8 +21,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowStatFs
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import okhttp3.ResponseBody.Companion.toResponseBody
 
@@ -243,5 +246,105 @@ class PackStoreTest {
         val p = store.state.value.packs.getValue("8/4/4/basemap")
         assertEquals(PackStore.State.QUEUED, p.state)
         assertTrue(downloader(server).run())
+    }
+
+    /**
+     * A pack offered since an area was saved counts as an update, and each
+     * pack once. The check counted only held packs whose version moved, so an
+     * area saved before the public-land packs existed was never offered them
+     * (and lost its public land offline once the style gave it to the pack),
+     * and a shared pack was counted once per area.
+     */
+    @Test
+    fun packs_offered_since_an_area_was_saved_count_as_an_update_once_each() {
+        store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/4" to "v1"))
+        store.addArea("B", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/5" to "v1"))
+        fun later(cell: String) = PackManifest(
+            cells = listOf(PackCell(cell, covered = true, layers = mapOf(
+                "basemap" to PackEntry("v1", 100, null, "/api/maps/packs/$cell/basemap?v=v1"),
+                "publiclands" to PackEntry("p1", 30, null, "/api/maps/packs/$cell/publiclands?v=p1"),
+            ))),
+            shared = mapOf(
+                "world" to PackEntry("s1", 100, null, "/api/maps/packs/shared/world?v=s1"),
+                "publiclands-low" to PackEntry("q1", 7, null, "/api/maps/packs/shared/publiclands-low?v=q1"),
+            ),
+        )
+        val held = store.state.value.packs
+        assertEquals("nothing new", 0L, PackSaver.updateBytes(held, listOf(manifest("8/4/4" to "v1"), manifest("8/4/5" to "v1"))))
+        assertEquals("a moved version", 100L, PackSaver.updateBytes(held, listOf(manifest("8/4/4" to "v2"))))
+        assertEquals("new packs, the shared one once", 30L + 30L + 7L,
+                     PackSaver.updateBytes(held, listOf(later("8/4/4"), later("8/4/5"))))
+    }
+
+    /**
+     * Public lands have packs of their own: the region's whole archive below
+     * z8, shared, and a pack per cell from z8. Without the mapping the phone
+     * held the packs and still asked the server for every public-land tile —
+     * so offline, no public land at all.
+     */
+    @Test
+    fun public_land_tiles_come_from_the_low_pack_below_z8_and_the_cell_pack_from_z8() = runBlocking {
+        // Both archives hold the same tiles, so only the routing decides which
+        // one answers — and each tile names its archive. 9/132/260 lies in
+        // the next cell over, which no pack here is for.
+        val tiles = arrayOf(5 to Pair(9, 15), 9 to Pair(130, 260), 9 to Pair(132, 260))
+        val low = archive("low", *tiles)
+        val cell = archive("cell", *tiles)
+        val bodies = mapOf("shared/publiclands-low" to low, "8/65/130/publiclands" to cell)
+        store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), PackManifest(
+            cells = listOf(PackCell("8/65/130", covered = true, layers = mapOf(
+                "publiclands" to PackEntry("c1", cell.size.toLong(), null, "/api/maps/packs/8/65/130/publiclands?v=c1")))),
+            shared = mapOf("publiclands-low" to PackEntry("p1", low.size.toLong(), null, "/api/maps/packs/shared/publiclands-low?v=p1")),
+        ))
+        val server = PackDownloader.Fetch { url, _, _, onStatus, sink ->
+            val body = bodies.entries.single { "/${it.key}?" in url }.value
+            onStatus(200, "\"${sha(body)}\"")
+            sink(body, body.size)
+            PackResponse(200, "\"${sha(body)}\"", body.size.toLong())
+        }
+        assertTrue(downloader(server).run())
+
+        assertArrayEquals("low 5/9/15".toByteArray(), store.tile("master_publiclands", 5, 9, 15))
+        assertArrayEquals("cell 9/130/260".toByteArray(), store.tile("master_publiclands", 9, 130, 260))
+        assertNull("another cell's tile is not this cell's to answer", store.tile("master_publiclands", 9, 132, 260))
+        assertNull("public land is not the overlay", store.tile("master_overlay", 9, 130, 260))
+    }
+
+    /**
+     * A PMTiles v3 archive holding just `tiles` (z to x/y), uncompressed, each
+     * tile's bytes "$name z/x/y". The fixture stops at z7, and a cell pack
+     * starts at z8.
+     */
+    private fun archive(name: String, vararg tiles: Pair<Int, Pair<Int, Int>>): ByteArray {
+        val sorted = tiles.map { (z, xy) -> Triple(z, xy.first, xy.second) }
+            .sortedBy { (z, x, y) -> PmTiles.tileId(z, x, y) }
+        val bodies = sorted.map { (z, x, y) -> "$name $z/$x/$y".toByteArray() }
+        val dir = ByteArrayOutputStream()
+        fun varint(v: Long) {
+            var n = v
+            while (n >= 0x80) { dir.write(((n and 0x7f) or 0x80).toInt()); n = n ushr 7 }
+            dir.write(n.toInt())
+        }
+        varint(sorted.size.toLong())
+        var last = 0L
+        sorted.forEach { (z, x, y) -> PmTiles.tileId(z, x, y).let { varint(it - last); last = it } }
+        sorted.forEach { varint(1) }                                 // run lengths
+        bodies.forEach { varint(it.size.toLong()) }                  // lengths
+        var offset = 0L
+        bodies.forEach { varint(offset + 1); offset += it.size }     // offsets, + 1
+        val root = dir.toByteArray()
+        val data = bodies.fold(ByteArray(0)) { acc, b -> acc + b }
+        val header = ByteBuffer.allocate(PmTiles.HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("PMTiles".toByteArray()); put(3)
+            val start = PmTiles.HEADER_BYTES.toLong()
+            putLong(start); putLong(root.size.toLong())                     // root directory
+            putLong(start + root.size); putLong(0)                          // metadata
+            putLong(start + root.size); putLong(0)                          // leaf directories
+            putLong(start + root.size); putLong(data.size.toLong())         // tile data
+            repeat(3) { putLong(sorted.size.toLong()) }                     // addressed, entries, contents
+            put(1); put(PmTiles.COMPRESSION_NONE.toByte()); put(PmTiles.COMPRESSION_NONE.toByte()); put(1)
+            put(sorted.minOf { it.first }.toByte()); put(sorted.maxOf { it.first }.toByte())
+        }
+        return header.array() + root + data
     }
 }

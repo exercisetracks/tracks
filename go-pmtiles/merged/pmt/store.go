@@ -113,6 +113,11 @@ type Sidecar struct {
 	Parse func([]byte) (any, error)
 	// MaxBytes bounds the read; a larger file is an error like any other.
 	MaxBytes int64
+	// Key is what of the parsed file changes tiles' bytes, as a string that
+	// differs whenever that does, and is added to the snapshot's Key; ""
+	// for nothing. It is given what Parse returned, or nil when there is no
+	// usable file. A nil Key means the file never changes a tile.
+	Key func(value any) string
 }
 
 // sideState is the sidecar in one snapshot: its identity (Present false when
@@ -149,8 +154,9 @@ func (s *Snapshot) Archive(i int) (*Archive, error) {
 // Identity is archive i's identity in this snapshot.
 func (s *Snapshot) Identity(i int) Identity { return s.slots[i].ident }
 
-// Key identifies every archive in the snapshot at once: equal keys mean the
-// same bytes for every tile, so it is what a cache of joined tiles is keyed on.
+// Key identifies every archive in the snapshot at once, with what of the
+// sidecar changes tiles (Sidecar.Key): equal keys mean the same bytes for
+// every tile, so it is what a cache of joined tiles is keyed on.
 func (s *Snapshot) Key() string { return s.key }
 
 // Release lets go of the snapshot. Every Acquire needs exactly one.
@@ -309,9 +315,18 @@ func (s *Store) refreshLocked(now int64) {
 			a.retain() // carried over: the new snapshot holds it too
 		}
 	}
-	// The key is the archives' alone: a new manifest changes no tile's
-	// bytes, so the built tiles stay cached across it.
-	next := &Snapshot{slots: slots, side: side, key: snapshotKey(slots)}
+	// The key is the archives', and the part of the sidecar that changes
+	// tiles' bytes (Sidecar.Key: the manifest's public-lands regions). A new
+	// manifest that changes only versions keeps the built tiles cached
+	// across it; one that changes what a tile holds makes every key new, as
+	// a replaced archive does.
+	key := snapshotKey(slots)
+	if s.side.Key != nil {
+		if k := s.side.Key(side.value); k != "" {
+			key += "|" + k
+		}
+	}
+	next := &Snapshot{slots: slots, side: side, key: key}
 	next.refs.Store(1)
 	s.cur.Store(next)
 	old.Release()

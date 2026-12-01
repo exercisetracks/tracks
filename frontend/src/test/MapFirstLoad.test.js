@@ -10,10 +10,11 @@ vi.mock('../api/client', () => ({ api: { getTileVersion: vi.fn() } }));
 
 import { api } from '../api/client';
 import { workerCountFor } from '../lib/maplibre';
-import { webStyle, firstTileVersion, tileCacheZoomLevels } from '../pages/maps/hooks/useMapInit';
+import { webStyle, firstStyle, firstTileVersion, tileCacheZoomLevels } from '../pages/maps/hooks/useMapInit';
 import { refreshTiles } from '../pages/maps/hooks/regionDownloadUtils';
 import { buildDemSources } from '../pages/maps/style/sources';
 import { buildStyle } from '../pages/maps/style';
+import { overlayPublicLandFilters } from '../pages/maps/style/layers/publiclands';
 import { setTileVersions } from '../pages/maps/tileVersions';
 
 // What /api/tiles/version answers on an install with an area downloaded.
@@ -39,6 +40,13 @@ function mapFrom(style) {
     getStyle: () => ({ ...style, layers }),
     getSource: (id) => sources[id],
     getLayer: (id) => layers.find((l) => l.id === id),
+    // MapLibre hands back a copy of a layer's filter, and reloads the layer's
+    // whole source for each one set.
+    getFilter: (id) => structuredClone(layers.find((l) => l.id === id)?.filter),
+    setFilter: vi.fn((id, filter) => {
+      const at = layers.findIndex((l) => l.id === id);
+      if (at >= 0) layers[at] = { ...layers[at], filter };
+    }),
     addSource: vi.fn((id, def) => { sources[id] = { tiles: def.tiles, setTiles: vi.fn() }; }),
     addLayer: vi.fn((layer, beforeId) => {
       const at = layers.findIndex((l) => l.id === beforeId);
@@ -170,6 +178,59 @@ describe('the first style', () => {
     const style = webStyle('https://maps.example.org');
     expect(style.sources.tiles.tiles[0]).toBe('/api/tiles/merged/{z}/{x}/{y}.mvt');
     expect(style.sources.dem).toBeUndefined();
+  });
+});
+
+// Where a region's public-land pack is installed, the overlay's copy of that
+// land is filtered out (style/layers/publiclands.js). The filter is on the
+// merged source, where each setFilter reloads every tile, so the first style
+// carries the regions the version names, and refreshTiles writes the filters
+// only when the installed regions change: once, when a pack comes or goes.
+describe('the first style with a public-land pack', () => {
+  const WITH_PACK = { ...VERSION, publiclands: { regions: ['xa'] } };
+  const overlayIds = Object.keys(overlayPublicLandFilters([]));
+  const filterOf = (map, id) => map.getFilter(id);
+
+  beforeEach(() => {
+    localStorage.clear();
+    setTileVersions(null);
+    api.getTileVersion.mockReset();
+  });
+
+  it('carries the installed regions, so nothing is refiltered after load', async () => {
+    api.getTileVersion.mockResolvedValue(WITH_PACK);
+    const map = mapFrom(firstStyle('https://maps.example.org', null, WITH_PACK, []));
+    for (const [id, filter] of Object.entries(overlayPublicLandFilters(['xa']))) expect(filterOf(map, id)).toEqual(filter);
+    await refreshTiles(map);
+    expect(map.setFilter).not.toHaveBeenCalled();
+  });
+
+  it('refilters each overlay layer once when a pack is installed, and never a pack layer', async () => {
+    const map = mapFrom(webStyle('https://maps.example.org', null, VERSION));
+    api.getTileVersion.mockResolvedValue(WITH_PACK);
+    await refreshTiles(map);
+    expect(map.setFilter.mock.calls.map(([id]) => id).sort()).toEqual([...overlayIds].sort());
+    for (const [id, filter] of Object.entries(overlayPublicLandFilters(['xa']))) expect(filterOf(map, id)).toEqual(filter);
+
+    // The next checks name the same regions: nothing more to write.
+    map.setFilter.mockClear();
+    api.getTileVersion.mockResolvedValue(structuredClone(WITH_PACK));
+    await refreshTiles(map);
+    expect(map.setFilter).not.toHaveBeenCalled();
+  });
+
+  // The field is optional: a server without packs, or from before them,
+  // leaves it out, and that means no pack, not "unknown".
+  it('reads a version without the field as no pack, and puts the overlay back when it goes', async () => {
+    const plain = webStyle('https://maps.example.org', null, VERSION);
+    for (const [id, filter] of Object.entries(overlayPublicLandFilters([]))) {
+      expect(plain.layers.find((l) => l.id === id).filter).toEqual(filter);
+    }
+    const map = mapFrom(webStyle('https://maps.example.org', null, WITH_PACK));
+    api.getTileVersion.mockResolvedValue(VERSION);
+    await refreshTiles(map);
+    expect(map.setFilter).toHaveBeenCalledTimes(overlayIds.length);
+    for (const [id, filter] of Object.entries(overlayPublicLandFilters([]))) expect(filterOf(map, id)).toEqual(filter);
   });
 });
 

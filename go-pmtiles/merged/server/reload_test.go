@@ -61,7 +61,7 @@ func TestAnArchiveRewrittenUnderTheServerIsPickedUp(t *testing.T) {
 	}
 }
 
-// TestARequestKeepsTheArchivesItStartedWith: a tile is read from up to six
+// TestARequestKeepsTheArchivesItStartedWith: a tile is read from up to seven
 // archives, and a replace can land between two of those reads. A request
 // holds a snapshot, and the files in it stay open until it is done, so it
 // never mixes two builds' files or reads from a closed one.
@@ -102,8 +102,10 @@ func TestManyRequestsDuringReplacesNeitherRaceNorFail(t *testing.T) {
 	paths := []string{}
 	want := map[string][]byte{}
 	for _, c := range loadGoldens(t) {
-		if c.Request.V != nil {
-			continue // unversioned only: the version moves under them
+		if c.Request.V != nil || c.Request.Manifest != nil {
+			// Unversioned only: the version moves under them. And without a
+			// manifest, which this directory does not have.
+			continue
 		}
 		rec := get(h, c.Request.Path)
 		paths = append(paths, c.Request.Path)

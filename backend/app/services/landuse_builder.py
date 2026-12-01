@@ -13,6 +13,12 @@ to a land type + ownership category, and writes them to a `landuse` MVT layer
 panel queries for the land type at a point.
 
 Mirrors area_builder; reuses its polygon assembly + the shared polygon tile writer.
+
+The same pipeline builds a region's public-lands pack (docs/public-lands-plan.md):
+`build_landuse_features` runs it over a whole extract, uncut, keeping one
+region's parcels. Every feature carries the `region` its parcel belongs to
+(publiclands_regions), which is what lets the style draw each one from exactly
+one of an overlay and a pack.
 """
 
 from __future__ import annotations
@@ -22,11 +28,14 @@ import math
 import re
 import time
 
-from shapely.geometry import MultiPolygon, Point, Polygon
+import numpy as np
+import shapely
+from shapely.geometry import MultiPolygon, Point, Polygon, shape
+from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from app.services import osm_source
+from app.services import landuse_labels, osm_source, publiclands_regions
 from app.services.area_builder import _relation_geometry, _way_polygon
 from app.services.trail_builder import (
     POLITE_DELAY_S, _overpass, _split_bbox,
@@ -40,6 +49,13 @@ _SELECTORS = [
     ("leisure", "nature_reserve"),
     ("landuse", "military"),
 ]
+
+
+def osmium_tag_filters() -> list[str]:
+    """``osmium tags-filter`` expressions for what _SELECTORS picks: what a
+    pack build (scripts/build_publiclands_pack.py) cuts a whole country's
+    extract down to before exporting it, so the two cannot disagree."""
+    return [f"nwr/{k}={v.replace('|', ',')}" for k, v in _SELECTORS]
 
 # Area-defining tags that mark an element as an actual public-land AREA (mirrors
 # the Overpass `_SELECTORS` query). REQUIRED before classify_landuse runs on the
@@ -62,6 +78,56 @@ def _is_landuse_area(tags: dict) -> bool:
     return False
 
 
+# A BLM field office (or district office) polygon: OSM has polygons named for
+# one — "… Field Office", run or owned by the BLM, protect_class 5. The plan
+# took them for the offices' administrative districts, which would take in
+# private land too, and dropped them (docs/public-lands-plan.md). The data
+# says they are the BLM's land: where this was checked they were many-holed
+# multipolygons with hardly a town or any housing inside — the holes are
+# where the private land is — a seventh of the BLM land there, and nothing
+# else covered their ground. Dropped, all that land left the map.
+#
+# So they are drawn as BLM land, and only the office's name is set aside
+# (area_name): it names who manages the land, not a place, and printed as an
+# area's name it would sit over parcels miles apart. Unnamed, they dissolve
+# with the unnamed BLM land around them, which is what they are. Matched by
+# the name together with a BLM operator or owner, so another agency's office
+# is left to the other rules.
+_BLM_OFFICE_RE = re.compile(r"\b(field|district) office\b", re.IGNORECASE)
+
+
+def _names_blm(value: str) -> bool:
+    """Does an operator/owner string (lower-cased) name the BLM?"""
+    return "bureau of land management" in value or "blm" in value
+
+
+def _is_blm_office(tags: dict) -> bool:
+    """Is this one of the polygons named for a BLM office (_BLM_OFFICE_RE)?"""
+    if not _BLM_OFFICE_RE.search(tags.get("name") or ""):
+        return False
+    return (_names_blm((tags.get("operator") or "").lower())
+            or _names_blm((tags.get("owner") or "").lower()))
+
+
+def area_name(tags: dict) -> str:
+    """The name an area is dissolved and labelled by: its own, or "" for a
+    BLM office's polygon (see _BLM_OFFICE_RE)."""
+    if _is_blm_office(tags):
+        return ""
+    return tags.get("name") or ""
+
+
+# The category floors: the earliest zoom a category is drawn from, however
+# large an area of it is (the area grade, _area_min_zoom, decides the rest). The
+# large federal and state lands may start at z4, with the state labels, so a
+# big National Forest or Wilderness reads at overview (docs/public-lands-plan.md);
+# the grade keeps their small parcels late. Tribal and military land and the
+# nature reserves keep the later floors they had: none of them is public land
+# in the sense the overview is about, and "nature reserve" tags everything from
+# a pocket park to a ranch easement.
+_FLOOR_LARGE = 4
+
+
 def classify_landuse(tags: dict) -> tuple[str, str, str, int] | None:
     """(cat, land_type, ownership, min_zoom_floor) for an area's tags, or None.
 
@@ -77,14 +143,28 @@ def classify_landuse(tags: dict) -> tuple[str, str, str, int] | None:
     own = (tags.get("ownership") or "").lower()
     title = (tags.get("protection_title") or "").lower()
 
+    # First, so an office polygon is BLM land whatever else its tags say (some
+    # carry an owner only, or leisure=nature_reserve as well).
+    if _is_blm_office(tags):
+        return ("blm", "BLM public land", "public", _FLOOR_LARGE)
     # Monument name checked BEFORE the generic boundary=national_park match below —
     # OSM tags nearly all NPS units (parks AND monuments alike) with
     # boundary=national_park, so a tag-only check would swallow monuments into
-    # "National Park" and its z6 floor; the name is the true signal here.
+    # "National Park"; the name is the true signal here.
     if "national monument" in nl and "national monument of" not in nl:
-        return ("park", "National Monument", "public", 7)
+        return ("park", "National Monument", "public", _FLOOR_LARGE)
     if b == "national_park" or "national park" in nl:
-        return ("park", "National Park", "public", 6)
+        return ("park", "National Park", "public", _FLOOR_LARGE)
+    # A Wilderness Study Area is not wilderness: it is land being studied for
+    # designation, managed as it was until Congress decides, and drawing it in
+    # wilderness green claims a protection it does not have. So it is checked
+    # BEFORE the wilderness test below, whose "wilderness" substring it would
+    # otherwise match (by name or by protection_title "Wilderness Study Area").
+    # Most are the BLM's; the Forest Service's go to their national forest.
+    if "wilderness study area" in nl or "wilderness study area" in title:
+        if "forest service" in op and not _names_blm(op):
+            return ("forest", "National Forest", "public", _FLOOR_LARGE)
+        return ("blm", "BLM public land", "public", _FLOOR_LARGE)
     # Name/title checked BEFORE the generic "forest service" operator match below —
     # wildernesses, BLM parcels, etc. are routinely *operated* by the Forest
     # Service too, so an operator-substring check alone would swallow them into
@@ -92,26 +172,25 @@ def classify_landuse(tags: dict) -> tuple[str, str, str, int] | None:
     # Forest Service", protection_title "Wilderness Area" — name/title is the
     # true signal here, operator is not).
     if "wilderness" in nl or "wilderness" in title:
-        return ("wilderness", "Wilderness Area", "public", 7)
-    if ("bureau of land management" in op or "blm" in op
-            or "national conservation area" in nl or "wilderness study area" in nl):
-        return ("blm", "BLM public land", "public", 7)
+        return ("wilderness", "Wilderness Area", "public", _FLOOR_LARGE)
+    if _names_blm(op) or "national conservation area" in nl:
+        return ("blm", "BLM public land", "public", _FLOOR_LARGE)
     if "national forest" in nl or "national grassland" in nl or "forest service" in op:
-        return ("forest", "National Forest", "public", 7)
+        return ("forest", "National Forest", "public", _FLOOR_LARGE)
     if b == "aboriginal_lands" or "indian reservation" in nl:
         return ("tribal", "Tribal / reservation land", "tribal", 7)
     if lu == "military" or b == "military":
         return ("military", "Military land", "restricted", 7)
     if "state park" in nl or "state forest" in nl or "state recreation" in nl \
             or "state wildlife" in nl or own == "state":
-        return ("state", "State public land", "public", 8)
+        return ("state", "State public land", "public", _FLOOR_LARGE)
     if lei == "nature_reserve":
         if own in ("private", "ngo"):
             return ("reserve", "Private nature reserve", "private", 9)
         return ("reserve", "Nature Reserve", "public", 9)
     if b == "protected_area":
         if own == "national":
-            return ("federal", "Federal public land", "public", 7)
+            return ("federal", "Federal public land", "public", _FLOOR_LARGE)
         if own in ("private", "ngo"):
             return ("reserve", "Private protected area", "private", 9)
         return ("federal", "Protected area", "public", 8)
@@ -129,13 +208,13 @@ def fetch_landuse(bbox: tuple[float, float, float, float], timeout: int = 180) -
     return _overpass(q, timeout)
 
 
-def _largest_part(geom):
-    """The biggest single Polygon of a (Multi)Polygon — used to anchor one label."""
-    if isinstance(geom, MultiPolygon):
-        return max(geom.geoms, key=lambda p: p.area, default=None)
+def _polygon_parts(geom) -> list[Polygon]:
+    """The connected parts of a (Multi)Polygon, or of a collection a cut left."""
+    if geom is None or geom.is_empty:
+        return []
     if isinstance(geom, Polygon):
-        return geom
-    return None
+        return [geom]
+    return [p for g in getattr(geom, "geoms", ()) for p in _polygon_parts(g)]
 
 
 def _oriented(geom):
@@ -227,35 +306,44 @@ def _label_side(flipped: bool, host: bool) -> int:
     return -inward if host else inward
 
 
-def _exterior_rings(geom):
-    if isinstance(geom, Polygon):
-        return [geom.exterior]
-    if isinstance(geom, MultiPolygon):
-        return [p.exterior for p in geom.geoms]
-    return []
-
-
-def _merged_bounds(parts):
-    """(minx, miny, maxx, maxy) covering every part — cheap bbox test used to
-    reject non-nested candidate pairs before an expensive Shapely intersection."""
-    minx = min(p.bounds[0] for p in parts)
-    miny = min(p.bounds[1] for p in parts)
-    maxx = max(p.bounds[2] for p in parts)
-    maxy = max(p.bounds[3] for p in parts)
-    return (minx, miny, maxx, maxy)
+# ── Area grades ─────────────────────────────────────────────────────────────
+# A connected part's grade is the zoom its polygon is first drawn from: big
+# public lands (a National Forest's main block) read at overview, small
+# reserves later. Areas are in square degrees, which follow the size on screen
+# more closely than ground area does: Web Mercator draws a square degree larger
+# by sec(lat) as latitude grows, a square kilometre by sec²(lat).
+#
+# Grades 4 and 5 are about a 10 px square at their zoom (512 px tiles) at 40° N:
+# 37.5 km and 18.8 km across, so ≈ 1,400 km² and 350 km² (docs/public-lands-
+# plan.md). Checked on the first pack build (task P1 there, a regional extract
+# of about a fifth of the lower 48, 2026-11-30) and kept: grade 4 took 155
+# parts, all national forests, wildernesses and parks but six large BLM and
+# state blocks; grade 5 took 286 more, the smallest a ~19 km square, which is
+# still a 10 px mark at z5. Their z4-7 tiles were at most 28 KB compressed, so
+# size is no reason to show less; lowering grade 4 to 1,000 km² would add 53
+# parts of about 8 px each, marks too small to read as areas at z4. The grades
+# from 6 on are as they were.
+_KM2_PER_SQ_DEG_AT_40N = 111.32 * 111.32 * math.cos(math.radians(40.0))  # ≈ 9,493
+GRADE_Z4_KM2_AT_40N = 1400.0
+GRADE_Z5_KM2_AT_40N = 350.0
+# (least area in deg², zoom), largest first.
+_AREA_GRADES = (
+    (GRADE_Z4_KM2_AT_40N / _KM2_PER_SQ_DEG_AT_40N, 4),  # ≈ 0.147 deg²
+    (GRADE_Z5_KM2_AT_40N / _KM2_PER_SQ_DEG_AT_40N, 5),  # ≈ 0.037 deg²
+    (4e-3, 6),      # ≳ 40 km² at 40° N
+    (4e-4, 7),      # ≳ 4 km²
+    (8e-5, 9),      # ≳ 0.8 km²
+)
+_SMALLEST_GRADE = 11
 
 
 def _area_min_zoom(area_deg2: float, floor: int) -> int:
-    """Big public lands (a National Forest) read at overview; small reserves later."""
-    if area_deg2 >= 4e-3:      # ≳ 50 km²
-        mz = 6
-    elif area_deg2 >= 4e-4:    # ≳ 5 km²
-        mz = 7
-    elif area_deg2 >= 8e-5:    # ≳ 1 km²
-        mz = 9
-    else:
-        mz = 11
-    return max(mz, floor)
+    """The grade of one connected part of `area_deg2`, never below its
+    category's `floor`."""
+    for least, zoom in _AREA_GRADES:
+        if area_deg2 >= least:
+            return max(zoom, floor)
+    return max(_SMALLEST_GRADE, floor)
 
 
 def fetch_landuse_chunked(bbox) -> list[dict]:
@@ -288,11 +376,32 @@ def fetch_landuse_chunked(bbox) -> list[dict]:
     return out
 
 
-def collect_feature(tags: dict, geom, groups: dict) -> None:
+def parcel_region(geom) -> str | None:
+    """The region a parcel belongs to: the first that holds its representative
+    point (publiclands_regions). Ask it of the whole parcel, never of a piece."""
+    try:
+        p = geom.representative_point()
+    except Exception:
+        return None
+    if p.is_empty:
+        return None
+    return publiclands_regions.region_for(p.x, p.y)
+
+
+def collect_feature(tags: dict, geom, groups: dict, *, whole=None,
+                    region: str | None = None) -> None:
     """Streaming-path: gate + classify ONE public-land (Multi)Polygon into ``groups``
-    (mutated in place: gkey → [floor, [geoms]]). osmium export pre-assembles the
-    polygon, so no _way_polygon/_relation_geometry is needed. Dissolve happens once
-    at the end via dissolve_groups()."""
+    (mutated in place: (region, cat, land_type, ownership, name) → [floor, [geoms]]).
+    osmium export pre-assembles the polygon, so no _way_polygon/_relation_geometry
+    is needed. Dissolve happens once at the end via dissolve_groups().
+
+    `geom` is what is drawn. `whole` is the parcel it was cut from, when an
+    overlay has cut it to its area's ground, and the region is decided from
+    `whole`: a piece's own point can lie in another region than its parcel's,
+    and then an overlay and the pack would disagree about which of them draws
+    it. Grouping by region before the dissolve keeps each feature in one region.
+    `region` keeps only that region's parcels (a pack); None keeps them all.
+    """
     if geom is None or getattr(geom, "is_empty", True):
         return
     if not _is_landuse_area(tags):
@@ -300,18 +409,76 @@ def collect_feature(tags: dict, geom, groups: dict) -> None:
     cls = classify_landuse(tags)
     if not cls:
         return
+    parcel = parcel_region(whole if whole is not None else geom)
+    if region is not None and parcel != region:
+        return
     cat, land_type, ownership, floor = cls
-    name = tags.get("name", "")
-    gkey = (cat, land_type, ownership, name)
+    gkey = (parcel, cat, land_type, ownership, area_name(tags))
     groups.setdefault(gkey, [floor, []])[1].append(geom)
 
 
-def dissolve_groups(groups: dict) -> list[tuple]:
+#: The range of a centre label's `label_z` (docs/public-lands-plan.md).
+LABEL_Z_MIN = 4
+LABEL_Z_MAX = 14
+
+# Edge points are drawn from z12.5 only: the boundary-label layers start there
+# on the web (style/layers/publiclands.js) and on the phone, whose
+# map_style.json is generated from the same layer modules. In any tile below
+# z12 they are weight with nothing on screen to show for it, and a lot of it: a
+# ring is sampled every 3.6 km, so a big forest's edge points outnumber its
+# other features many times over. So every edge point starts at z12, whatever
+# its part's grade (`min_zoom` still carries that grade). A pack's last zoom is
+# z12, so its overzoomed tiles still have them.
+_EDGE_MIN_ZOOM = 12
+
+
+def _area_m2(poly: Polygon, lat: float) -> float:
+    """`poly`'s area on the ground, near enough to rank names by."""
+    return poly.area * 111320.0 * 111320.0 * max(math.cos(math.radians(lat)), 0.0)
+
+
+def label_towns(groups: dict) -> list:
+    """The basemap's towns the names in `groups` (collect_feature's) are ranked
+    against: the ones around the named areas (landuse_labels.basemap_towns).
+    None without a named area, and none without the planet basemap.
+
+    The named areas' bounds are taken on each side of the antimeridian apart:
+    one box around a region with parts on both (the Aleutians) would span the
+    world, and every tile of the planet would be read for it.
+    """
+    geoms = [g for (_, _, _, _, name), (_, gs) in groups.items() if name for g in gs]
+    if not geoms:
+        return []
+    b = shapely.bounds(shapely.get_parts(geoms))
+    b = b[~np.isnan(b).any(axis=1)]
+    # A part across the antimeridian (broken data: OSM splits there) spans the
+    # world in lon/lat; its name goes unblocked rather than read the planet.
+    b = b[b[:, 2] - b[:, 0] <= 180.0]
+    east = b[:, 0] + b[:, 2] >= 0.0
+    boxes = [tuple(float(v) for v in (s[:, 0].min(), s[:, 1].min(), s[:, 2].max(), s[:, 3].max()))
+             for s in (b[~east], b[east]) if len(s)]
+    return landuse_labels.basemap_towns(boxes, min_zoom=LABEL_Z_MIN)
+
+
+def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
     """Dissolve grouped public-land geometries → `(geom, props, min_zoom)` features
     (+ one center-label point per named area, + precomputed boundary-label points
-    along each ring — see below). See build_region_landuse_features."""
+    along each ring — see below). `groups` is collect_feature's. See
+    build_region_landuse_features.
+
+    Grades are given per connected part, after the dissolve: a National Forest's
+    main block reads at overview while a scrap of it far off comes in with the
+    other small parcels, instead of every scrap taking the whole forest's zoom.
+    An area's parts of one grade stay one feature, so the feature count grows by
+    the grades an area spans, not by its parts.
+
+    `towns` (landuse_labels.Town; label_towns reads them) are the place names
+    the centre labels are ranked against. Call this once per build, with all of
+    its groups: the names are ranked against each other here, so a build
+    dissolved in batches would rank each batch as if the others were not there.
+    """
     entries: list[dict] = []
-    for (cat, land_type, ownership, name), (floor, geoms) in groups.items():
+    for (region, cat, land_type, ownership, name), (floor, geoms) in groups.items():
         try:
             merged = geoms[0] if len(geoms) == 1 else unary_union(geoms)
         except Exception:
@@ -322,40 +489,67 @@ def dissolve_groups(groups: dict) -> list[tuple]:
                      if g is not None and not g.is_empty]
         # Smooth raw OSM vertex noise (both for a cleaner drawn line and for
         # stable label tangents — see _SIMPLIFY_TOLERANCE_DEG above).
-        parts = []
+        polys: list[Polygon] = []
         for g in raw_parts:
             try:
                 sg = g.simplify(_SIMPLIFY_TOLERANCE_DEG, preserve_topology=True)
             except Exception:
                 sg = g
-            if sg is not None and not sg.is_empty:
-                parts.append(_oriented(sg))
-        if not parts:
+            polys.extend(_oriented(p) for p in _polygon_parts(sg))
+        if not polys:
             continue
-        # min_zoom from the TOTAL managed area, so a big (even scattered) area
-        # reads at overview while a small reserve comes in late.
-        total_area = sum(g.area for g in parts)
-        mz = _area_min_zoom(total_area, floor)
-        entries.append({"cat": cat, "land_type": land_type, "ownership": ownership,
-                         "name": name, "mz": mz, "parts": parts, "area": total_area})
+        # What every feature of the area carries. `name` and `region` only when
+        # there is one, as the layer's contract has them: an empty name would
+        # stop the labels' fall-back to `land_type`, and an empty region would
+        # read as a region.
+        base = {"cat": cat, "land_type": land_type, "ownership": ownership}
+        if name:
+            base["name"] = name
+        if region is not None:
+            base["region"] = region
+        entries.append({"base": base, "cat": cat, "name": name, "polys": polys,
+                        "grades": [_area_min_zoom(p.area, floor) for p in polys],
+                        "area": sum(p.area for p in polys),
+                        # A union's parts are disjoint, so joining them adds no
+                        # edge; the parts of a failed one may overlap.
+                        "joinable": merged is not None})
 
     feats: list[tuple] = []
+    labels: list[tuple] = []
     for e in entries:
-        props = {"cat": e["cat"], "land_type": e["land_type"], "ownership": e["ownership"],
-                  "name": e["name"], "min_zoom": e["mz"]}
-        # Polygon fill/outline: the dissolved (Multi)Polygon — one clean wash + edge.
-        for geom in e["parts"]:
-            feats.append((geom, dict(props), e["mz"]))
+        # Polygon fill/outline: one feature per grade — one clean wash + edge.
+        by_grade: dict[int, list[Polygon]] = {}
+        for poly, grade in zip(e["polys"], e["grades"]):
+            by_grade.setdefault(grade, []).append(poly)
+        for grade in sorted(by_grade):
+            same = by_grade[grade]
+            props = dict(e["base"], min_zoom=grade)
+            if len(same) == 1 or not e["joinable"]:
+                feats.extend((poly, dict(props), grade) for poly in same)
+            else:
+                feats.append((MultiPolygon(same), props, grade))
         # ONE label point per NAMED area, anchored in its largest part — so a
         # multi-part area (scattered BLM / national-forest parcels) gets a single
         # label instead of one per part. Unnamed areas get the wash but no label
         # (the colour carries the meaning; the click panel still reports the type).
+        # The label takes the grade of the part it sits in, which is drawn then.
         if e["name"]:
-            anchor = _largest_part(max(e["parts"], key=lambda g: g.area))
-            if anchor is not None and not anchor.is_empty:
-                lprops = dict(props)
-                lprops["label"] = 1
-                feats.append((anchor.representative_point(), lprops, e["mz"]))
+            i = max(range(len(e["polys"])), key=lambda k: e["polys"][k].area)
+            anchor, grade = e["polys"][i], e["grades"][i]
+            pt = anchor.representative_point()
+            if not pt.is_empty:
+                labels.append((pt, dict(e["base"], min_zoom=grade, label=1),
+                               landuse_labels.LabelCandidate(
+                                   pt.x, pt.y, _area_m2(anchor, pt.y), e["cat"], grade)))
+    # Every name of the build ranked at once, against each other and the towns
+    # (landuse_labels): one candidate per label, made from the part it sits in
+    # (its ground area, and its grade, below which the name never shows). The
+    # point's tile minzoom is its label_z: below it the name is not drawn.
+    zooms = landuse_labels.rank_label_zooms(
+        [c for _, _, c in labels], list(towns), min_zoom=LABEL_Z_MIN, max_zoom=LABEL_Z_MAX)
+    for (pt, props, _), label_z in zip(labels, zooms):
+        props["label_z"] = label_z
+        feats.append((pt, props, label_z))
 
     # Boundary-edge labels: precomputed (point, bearing, side) samples along
     # each area's own ring, baked exactly ON the line (see
@@ -370,96 +564,128 @@ def dissolve_groups(groups: dict) -> list[tuple]:
     # borders one-sided. Unnamed entries still carry a meaningful `land_type`
     # (e.g. "BLM public land") from classify_landuse, and the frontend's
     # text-field already falls back to it when `name` is absent — so every
-    # entry gets edge samples, not just named ones.
-    named = entries
-    tangents_by_entry: dict[int, list] = {}
-    for e in named:
+    # entry gets edge samples, not just named ones. Each sample takes the grade
+    # of the part whose ring it is on.
+    tangents: list[list[tuple]] = []
+    for e in entries:
         samples = []
-        for geom in e["parts"]:
-            for ring in _exterior_rings(geom):
-                samples.extend(_ring_tangent_samples(ring))
-        tangents_by_entry[id(e)] = samples
-        props = {"cat": e["cat"], "land_type": e["land_type"], "ownership": e["ownership"],
-                  "min_zoom": e["mz"], "edge_label": 1}
-        if e["name"]:
-            props["name"] = e["name"]
-        for (x, y, ux, uy) in samples:
+        for poly, grade in zip(e["polys"], e["grades"]):
+            samples.extend((x, y, ux, uy, grade)
+                           for (x, y, ux, uy) in _ring_tangent_samples(poly.exterior))
+        tangents.append(samples)
+        for (x, y, ux, uy, grade) in samples:
             deg, flipped = _bearing_for_text(ux, uy)
-            eprops = dict(props)
-            eprops["bearing"] = deg
-            eprops["side"] = _label_side(flipped, host=False)
-            feats.append((Point(x, y), eprops, e["mz"]))
+            props = dict(e["base"], min_zoom=grade, edge_label=1, bearing=deg,
+                         side=_label_side(flipped, host=False))
+            feats.append((Point(x, y), props, max(grade, _EDGE_MIN_ZOOM)))
 
     # Nested areas (a Wilderness fully inside its National Forest) don't share
     # a boundary with any OTHER feature by default — the wilderness's ring
     # sits entirely inside the forest's interior, not on the forest's own
     # outer ring, so only the wilderness's name would ever print there. Fix:
     # reuse the CHILD's own tangent samples verbatim (same points, same side
-    # of the line) and tag them with the HOST's identity (`boundary_host`) —
-    # the frontend's OUTWARD offset layer mirrors them to the other side.
+    # of the line) and tag them with the HOST's identity (`boundary_host`),
+    # region included — the frontend's OUTWARD offset layer mirrors them to the
+    # other side.
     #
     # Matching is done PER SAMPLE POINT, not as a single whole-area containment
     # test — a child can straddle two hosts (e.g. Glacier Peak Wilderness is
     # split between two National Forests, so no single host's
     # polygon covers even 90% of it) and an all-or-nothing test would silently
-    # drop the host label for the whole area. A bbox-overlap pre-check (near-
-    # free tuple math) shrinks the candidate list before the per-point Shapely
-    # containment test, which is what actually decides each sample's host —
+    # drop the host label for the whole area. Each sample's host is the
+    # smallest area larger than the child that has a part within reach of it —
     # different stretches of the same child ring can legitimately pick
-    # different hosts. Host polygons are buffered by a few simplify-tolerances
-    # of slack so boundary-coincident points (the child and host were
-    # simplified INDEPENDENTLY, so a shared edge can miss exact containment by
-    # a hair) still register as "inside".
+    # different hosts. The reach is a few simplify-tolerances of slack so
+    # boundary-coincident points (the child and host were simplified
+    # INDEPENDENTLY, so a shared edge can miss exact containment by a hair)
+    # still register as "inside".
+    #
+    # One indexed query over every sample, each part prepared once: a pack
+    # holds a whole region's areas, and testing each child against every
+    # larger area's parts in turn grows with the square of their number.
     _BBOX_SLACK = _SIMPLIFY_TOLERANCE_DEG * 5
-    for e in named:
-        e["bounds"] = _merged_bounds(e["parts"])
-    for child in named:
-        if child["area"] <= 0:
+    owner: list[tuple[int, int]] = []
+    xs: list[float] = []
+    ys: list[float] = []
+    for ci, samples in enumerate(tangents):
+        if entries[ci]["area"] <= 0:
             continue
-        cminx, cminy, cmaxx, cmaxy = child["bounds"]
-        candidates = []
-        for candidate in named:
-            if candidate is child or candidate["area"] <= child["area"]:
+        for k, s in enumerate(samples):
+            owner.append((ci, k))
+            xs.append(s[0])
+            ys.append(s[1])
+    if owner:
+        part_entry = [ei for ei, e in enumerate(entries) for _ in e["polys"]]
+        tree = shapely.STRtree(shapely.points(xs, ys))
+        part_idx, sample_idx = tree.query([p for e in entries for p in e["polys"]],
+                                          predicate="dwithin", distance=_BBOX_SLACK)
+        best: dict[int, int] = {}
+        for pi, si in zip(part_idx.tolist(), sample_idx.tolist()):
+            hi, ci = part_entry[pi], owner[si][0]
+            if hi == ci or entries[hi]["area"] <= entries[ci]["area"]:
                 continue
-            hminx, hminy, hmaxx, hmaxy = candidate["bounds"]
-            if (hmaxx < cminx - _BBOX_SLACK or hminx > cmaxx + _BBOX_SLACK
-                    or hmaxy < cminy - _BBOX_SLACK or hminy > cmaxy + _BBOX_SLACK):
-                continue  # bboxes don't even overlap
-            try:
-                buffered = [hg.buffer(_BBOX_SLACK) for hg in candidate["parts"]]
-            except Exception:
-                continue
-            candidates.append((candidate, buffered))
-        if not candidates:
-            continue
-        by_host: dict[int, tuple] = {}
-        for (x, y, ux, uy) in tangents_by_entry[id(child)]:
-            pt = Point(x, y)
-            best, best_area = None, None
-            for candidate, buffered in candidates:
-                try:
-                    inside = any(bg.contains(pt) for bg in buffered)
-                except Exception:
-                    continue
-                if inside and (best_area is None or candidate["area"] < best_area):
-                    best, best_area = candidate, candidate["area"]
-            if best is None:
-                continue
-            entry = by_host.setdefault(id(best), (best, []))
-            entry[1].append((x, y, ux, uy))
-        for host, samples in by_host.values():
-            hprops = {"cat": host["cat"], "land_type": host["land_type"],
-                      "ownership": host["ownership"],
-                      "min_zoom": child["mz"], "edge_label": 1, "boundary_host": 1}
-            if host["name"]:
-                hprops["name"] = host["name"]
-            for (x, y, ux, uy) in samples:
-                deg, flipped = _bearing_for_text(ux, uy)
-                hp = dict(hprops)
-                hp["bearing"] = deg
-                hp["side"] = _label_side(flipped, host=True)
-                feats.append((Point(x, y), hp, child["mz"]))
+            b = best.get(si)
+            # Ties go to the earlier area, as they always have.
+            if b is None or (entries[hi]["area"], hi) < (entries[b]["area"], b):
+                best[si] = hi
+        # Written child by child, each child's hosts in the order its ring
+        # meets them.
+        by_child: dict[int, dict[int, list[int]]] = {}
+        for si in sorted(best):
+            ci, k = owner[si]
+            by_child.setdefault(ci, {}).setdefault(best[si], []).append(k)
+        for ci, hosts in by_child.items():
+            for hi, ks in hosts.items():
+                for k in ks:
+                    x, y, ux, uy, grade = tangents[ci][k]
+                    deg, flipped = _bearing_for_text(ux, uy)
+                    hp = dict(entries[hi]["base"], min_zoom=grade, edge_label=1,
+                              boundary_host=1, bearing=deg,
+                              side=_label_side(flipped, host=True))
+                    feats.append((Point(x, y), hp, max(grade, _EDGE_MIN_ZOOM)))
 
+    return feats
+
+
+def build_landuse_features(source, *, clip=None, region: str | None = None) -> list[tuple]:
+    """The `landuse` layer's features, `(geom, props, min_zoom)`, from `source`:
+    (geometry, tags) pairs, the geometry GeoJSON (as
+    osm_source.iter_geojson_features yields it) or shapely.
+
+    The overlay's pipeline in one call — gate, classify, region, dissolve, grade,
+    label — for a region's pack, which runs it over the region's whole extract,
+    uncut, keeping that region's parcels only:
+
+        build_landuse_features(osm_source.iter_geojson_features(path), region="us")
+
+    `region` None keeps every parcel. `clip` (geom → the part to keep, or None;
+    thematic._clipper) cuts each parcel before the dissolve and every feature
+    after it, as an area's overlay is cut to its ground; the region is still
+    decided from the uncut parcel.
+
+    The names are ranked against the basemap's towns around them (label_towns).
+    """
+    groups: dict = {}
+    for geometry, tags in source:
+        # The gate first: an extract is mostly other things, and parsing their
+        # geometry would be most of the work.
+        if not _is_landuse_area(tags):
+            continue
+        try:
+            geom = geometry if isinstance(geometry, BaseGeometry) else shape(geometry)
+        except Exception:
+            continue
+        # A node or a line can carry the same tags; it has no area to draw.
+        if not isinstance(geom, (Polygon, MultiPolygon)) or geom.is_empty:
+            continue
+        piece = geom if clip is None else clip(geom)
+        if piece is None:
+            continue
+        collect_feature(tags, piece, groups, whole=geom, region=region)
+    feats = dissolve_groups(groups, label_towns(groups))
+    if clip is not None:
+        feats = [(cut, props, mz) for cut, props, mz in
+                 ((clip(g), props, mz) for g, props, mz in feats) if cut is not None]
     return feats
 
 
@@ -468,29 +694,32 @@ def build_region_landuse_features(bbox: tuple[float, float, float, float]) -> li
     region_elements path (the single-pass osmium-export builder uses collect_feature +
     dissolve_groups directly).
 
-    Same-area parcels are DISSOLVED: OSM splits a managed area (a National Forest, a
-    BLM field office's holdings) into many polygons that would each get their own
-    outline + label; grouping by (cat, land_type, ownership, name) and unioning
-    yields one feature — one outline, one label — per area.
-    """
-    seen: set = set()
-    groups: dict[tuple, list] = {}
-    for el in fetch_landuse_chunked(bbox):
-        dkey = (el.get("type"), el.get("id"))
-        if dkey in seen:
-            continue
-        seen.add(dkey)
-        tags = el.get("tags") or {}
-        etype = el.get("type")
-        if etype == "way":
-            geom = _way_polygon(el.get("geometry"))
-        elif etype == "relation":
-            geom = _relation_geometry(el)
-        else:
-            continue
-        collect_feature(tags, geom, groups)
+    Same-area parcels are DISSOLVED: OSM splits a managed area (a National Forest,
+    a wilderness) into many polygons that would each get their own outline +
+    label; grouping by (region, cat, land_type, ownership, name) and unioning
+    yields one area — one outline, one label — per region.
 
-    feats = dissolve_groups(groups)
+    A chunked legacy build calls this once per cell, so its names are ranked
+    cell by cell, as its areas are dissolved.
+    """
+    def parcels():
+        seen: set = set()
+        for el in fetch_landuse_chunked(bbox):
+            dkey = (el.get("type"), el.get("id"))
+            if dkey in seen:
+                continue
+            seen.add(dkey)
+            etype = el.get("type")
+            if etype == "way":
+                geom = _way_polygon(el.get("geometry"))
+            elif etype == "relation":
+                geom = _relation_geometry(el)
+            else:
+                continue
+            if geom is not None:
+                yield geom, el.get("tags") or {}
+
+    feats = build_landuse_features(parcels())
     if not feats:
         logger.warning("No public-land features for bbox %s", bbox)
     return feats

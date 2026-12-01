@@ -13,7 +13,7 @@ const path = require("path");
 // config.cjs, not lib.cjs: lib starts the proxy, and a report needs no server.
 const { RESULTS } = require("./config.cjs");
 
-const GEO = ["activity_preview", "custom_tracks", "saved_places", "activity_tracks", "regions", "regions-union", "publicland_labels", "smoke_plumes", "wildfire_points", "wildfire_perimeters"];
+const GEO = ["activity_preview", "custom_tracks", "saved_places", "activity_tracks", "regions", "regions-union", "smoke_plumes", "wildfire_points", "wildfire_perimeters"];
 const med = (a) => {
   const b = [...a].sort((x, y) => x - y);
   return b.length ? b[Math.floor((b.length - 1) / 2)] : 0;

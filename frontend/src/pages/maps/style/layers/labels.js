@@ -414,9 +414,10 @@ export function buildLabels() {
         // POI name back until z12, same threshold as the water/trailhead
         // layers below, so the map reads as icons-only until you're zoomed
         // in enough to want names. From z12 the name renders only once the
-        // feature's baked `label_zoom` grid grade (utils/labelRank.js) is
-        // reached, so a downtown full of same-importance shops fills in
-        // name-by-name as you zoom instead of printing all at once.
+        // feature's baked `label_zoom` grid grade (ranked on the server,
+        // backend app.services.poi_tiles) is reached, so a downtown full of
+        // same-importance shops fills in name-by-name as you zoom instead of
+        // printing all at once.
         "text-field": gateByMinZoom("label_zoom", 12, (z) => z < 12 ? "" : ["case",
             ["all", ["==", ["get", "kind"], "peak"], ["!=", ["get", "ele_ft"], null]],
             ["format",

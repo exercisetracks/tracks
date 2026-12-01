@@ -431,6 +431,17 @@ def silence_poi_tile_builds(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def silence_publiclands_checks(monkeypatch):
+    """Every overlay rebuild asks for a public-lands check
+    (map_store._areas_changed), which runs on a thread that reads the index
+    over the network and writes into the real map-data directory, long after
+    the test that asked. Tests of the check call ensure_publiclands directly,
+    in a directory of their own."""
+    from app.services import publiclands_packs
+    monkeypatch.setattr(publiclands_packs, "request_refresh", lambda *a, **kw: None)
+
+
+@pytest.fixture(autouse=True)
 def clear_global_state():
     """Reset auth state between tests so test ordering (the suite runs under
     pytest-randomly) can't cause cross-test bleed-through: the login

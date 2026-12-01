@@ -90,7 +90,14 @@ PHASES = ("extract", "overlay", "dem", "contours", "basemap", "publish")
 # (upgrade_overlays), over the ground they own — nothing downloaded again.
 #   2: public land reaching past the area's box is kept (boundary relations
 #      completed in the OSM extract; see osmium_runner._extract_region).
-OVERLAY_VERSION = 2
+#   3: public land from z4 (docs/public-lands-plan.md): every feature tagged
+#      with its region, graded per connected part (grades 4 and 5 added),
+#      centre labels carry label_z (ranked against each other and the planet
+#      basemap's towns), edge points only from z12; Wilderness Study Areas no
+#      longer drawn as wilderness, BLM field-office polygons drawn as unnamed
+#      BLM land. Also due whenever the region table (publiclands_regions)
+#      changes.
+OVERLAY_VERSION = 3
 _BUILD_STATUSES = {"downloading", "downloading_dem", "merging", "trails", "contours"}
 _TEARDOWN_STATUSES = {"deleting", "cancelling"}
 

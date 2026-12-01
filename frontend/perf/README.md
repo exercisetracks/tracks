@@ -20,8 +20,7 @@ vitest collects `*.test.*` files only (there are none here), and both
 
 - **`perf.html` / `perf.jsx`**, the page. It mounts the planning map's hooks
   (`useMapInit`, `useLayerToggles` with `applyInitial`, `useRegionDownload`,
-  `usePublicLandLabelRank`, `use3D`, `useTilePrefetch`) the way `MapView`
-  wires them, imported
+  `use3D`, `useTilePrefetch`) the way `MapView` wires them, imported
   from `src/`, so it measures the map as shipped. It wraps four MapLibre
   internals on every tile manager to count source reloads, out-of-view cache
   resets (and the tiles each one drops), tiles taken back from that cache, and
@@ -124,14 +123,16 @@ Variants, all off by default; `shipped` is the map exactly as built:
 |---|---|
 | `shipped` | Nothing. |
 | `noov` | `basemap_overview` and its layer removed (audit F9, not acted on). |
-| `nolabels` | `usePublicLandLabelRank` not mounted, so no public-land names: the most that baking label ranks into the tiles at build (section 4.2) could gain. |
 | `noprefetch` | `useTilePrefetch` not mounted: no idle fetches around the view, to see whether they contend with the next step's own tiles. |
 | `w1` … `w8` | `setWorkerCount(N)` in place of `lib/maplibre.js`'s choice, for the worker sweep of section 3.3. |
 | `c5` … `c40` | `maxTileCacheZoomLevels` N in place of `useMapInit`'s choice by `deviceMemory`, for section 3.5. |
 
 The fixes the audit once simulated this way (labels on their own source, the
 render-only 3D gate, the worker count, the cache depth, the versioned first
-style, DEM maxzoom 12) are the real code now and have no knob. To measure the
+style, DEM maxzoom 12) are the real code now and have no knob. The public-land
+names have moved on again since: they are ranked into the tiles when the tiles
+are built (docs/public-lands-plan.md), so `nolabels`, which left the page's own
+ranking out, went with it. To measure the
 map before a change, check out the commit before it and run `shipped` there.
 
 ```bash
@@ -145,8 +146,8 @@ node cold.cjs                      # cold tiles; a re-run needs slot=1, 2, … (
 - Between runs the same step typically differs by a factor of 1.4. Gaps under
   about 25% between two variants on one step are noise.
 - *Reloads* that wipe the `tiles` source are the expensive ones: each re-parses
-  the whole screen. Reloads of small GeoJSON sources (`publicland_labels` after
-  it is given new names, for instance) are expected and cheap.
+  the whole screen. Reloads of small GeoJSON sources (`regions` after the areas
+  list arrives, for instance) are expected and cheap.
 - The first row's `startup.loads.tiles` above the number of tiles on screen
   means the first screen was parsed twice. The proxy cannot see that: the
   second parse is answered from the browser's own cache.

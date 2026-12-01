@@ -12,7 +12,7 @@ master archives that go-pmtiles serves, one file per layer:
 | `master_basemap_detail` | z13-15 basemap | no |
 | `master_dem` | z8-12 terrain | no |
 | `master_contours` | z9-12 contour lines | no |
-| `master_overlay` | z6-15 trails, water, land, infra | yes: `regions/<id>/overlay*.pmtiles` |
+| `master_overlay` | z4-15 public land, z6-15 trails, water, land, infra | yes: `regions/<id>/overlay*.pmtiles` |
 
 The first three layers are *area-independent*: a basemap or terrain tile is a
 copy of the planet's tile at that address, identical whichever area fetched
@@ -33,6 +33,13 @@ tile-joins only the tiles parts share), no feature is ever drawn twice, and
 overlapping areas need no merging. When an area is deleted, the ground it
 owned that another area still covers is rebuilt into that area's parts
 (services.map_builds).
+
+One more master is not built from areas at all: `master_publiclands`, the
+public-lands packs (services.publiclands_packs, which alone writes it). A pack
+covers a whole region, inside the areas and out, so the master is one of the
+merged tile's archives and its identity is in every tile version. Whenever
+the overlay master is rebuilt — an area installed or removed — the packs are
+checked again, in the background (`_areas_changed`).
 
 ## Writes
 
@@ -77,6 +84,7 @@ MASTER_BASEMAP = "master_basemap_detail"
 MASTER_DEM = "master_dem"
 MASTER_CONTOURS = "master_contours"
 MASTER_OVERLAY = "master_overlay"
+MASTER_PUBLICLANDS = "master_publiclands"
 AREA_INDEPENDENT = (MASTER_BASEMAP, MASTER_DEM, MASTER_CONTOURS)
 
 
@@ -200,12 +208,31 @@ def rebuild_overlay(progress_cb=None, cancel=None) -> int:
     if not parts:
         master.unlink(missing_ok=True)
         write_tile_versions()
+        _areas_changed()
         return 0
     tippecanoe_writer.merge_overlays(parts, master, progress_cb=progress_cb, cancel=cancel)
     write_tile_versions()
+    _areas_changed()
     if progress_cb is not None:
         progress_cb(100.0, "Trails added")
     return tile_archives.tile_count(master)
+
+
+def _areas_changed() -> None:
+    """The set of areas has changed: check the public-lands packs again.
+
+    The overlay master is rebuilt exactly when an area is installed or
+    removed, so that is where this hangs. Only asked for here, never run: the
+    caller is the build queue, holding the map writer's lock, and a pack is a
+    download of up to gigabytes that must not hold up every other map write.
+    The check runs on its own thread, under the packs' own lock
+    (publiclands_packs.request_refresh), and writes only its own master.
+    """
+    try:
+        from app.services import publiclands_packs
+        publiclands_packs.request_refresh()
+    except Exception:
+        logger.exception("Could not ask for a public-lands check")
 
 
 # ── Tile versions ────────────────────────────────────────────────────────────
@@ -221,9 +248,11 @@ MERGED_CELL_LAYERS = ("basemap", "overlay", "contours", "pois")
 #: The archives the web map's merged tile is joined from, in join order. The
 #: join itself is the Go tile server's (go-pmtiles/merged, the tiles-merged
 #: service); this list is here only for merged_version(), whose parts come in
-#: this order. The Go server's list (server/join.go) must stay the same.
+#: this order. The Go server's list (server/join.go) must stay the same. The
+#: public-lands master was added last, so the six parts before it kept their
+#: places.
 MERGED_ARCHIVES = ("planet_basemap", "master_basemap_detail", "master_overlay",
-                   "master_routes", "master_contours", "master_pois")
+                   "master_routes", "master_contours", "master_pois", MASTER_PUBLICLANDS)
 
 
 def merged_version() -> str:
@@ -281,8 +310,17 @@ def tile_versions() -> dict:
     with its progress and its heartbeat, and once more when it is marked
     installed (after which the reload trigger rewrites this), so the cells
     near it end on a version they have not had before.
+
+    The public-lands master covers its regions whole, the cells without areas
+    as much as those with, so its identity is in every cell's version and in
+    `default` (and through `default` in `low`). Only when it exists: an
+    install without a pack keeps the versions it had before packs existed,
+    rather than every browser fetching the whole map again for nothing. The
+    regions it holds are listed as `publiclands.regions`, read from the
+    master itself (publiclands_packs.master_regions), so the list can only
+    name what is served; with none the field is left out.
     """
-    from app.services import map_packs, poi_tiles, region_registry
+    from app.services import map_packs, poi_tiles, publiclands_packs, region_registry
 
     # The archives are stat'ed first, before anything is hashed, and the
     # caller holds the manifest lock. A version computed afterwards can then
@@ -297,6 +335,8 @@ def tile_versions() -> dict:
     areas = region_registry.list_active()
     planet = map_packs._file_identity(data_dir() / "planet_basemap.pmtiles")
     routes = map_packs._file_identity(master_path("master_routes"))
+    public_master = master_path(MASTER_PUBLICLANDS)
+    public = (map_packs._file_identity(public_master),) if public_master.is_file() else ()
     near = map_packs._NEAR_DEG
     candidates: set[tuple[int, int]] = set()
     for a in areas:
@@ -310,7 +350,7 @@ def tile_versions() -> dict:
         if not here:
             continue
         layers = [map_packs.cell_version(layer, x, y, here) for layer in MERGED_CELL_LAYERS]
-        cells[f"{x}/{y}"] = _short("cell", str(TILE_VERSIONS_SCHEMA), *layers, routes)
+        cells[f"{x}/{y}"] = _short("cell", str(TILE_VERSIONS_SCHEMA), *layers, routes, *public)
     # Cells without areas are the planet's basemap, the routes and the places.
     # Places are per cell too, but listing every cell with a place would list
     # the country; one digest of all theirs keeps the file small, at the cost
@@ -320,12 +360,16 @@ def tile_versions() -> dict:
         pois = map_packs._file_identity(poi_tiles.path())
     else:
         pois = _short(*(f"{k}={v}" for k, v in sorted(digests.items()) if k not in cells))
-    default = _short("default", str(TILE_VERSIONS_SCHEMA), planet, routes, pois)
+    default = _short("default", str(TILE_VERSIONS_SCHEMA), planet, routes, pois, *public)
     # Below z8 a tile spans many cells, so it moves when any of them does.
     low = _short("low", str(TILE_VERSIONS_SCHEMA), default,
                  *(f"{k}={v}" for k, v in sorted(cells.items())))
-    return {"schema": TILE_VERSIONS_SCHEMA, "cell_zoom": VERSION_CELL_ZOOM,
-            "low": low, "default": default, "cells": cells, "archives": archives}
+    doc = {"schema": TILE_VERSIONS_SCHEMA, "cell_zoom": VERSION_CELL_ZOOM,
+           "low": low, "default": default, "cells": cells, "archives": archives}
+    regions = publiclands_packs.master_regions() if public else []
+    if regions:
+        doc["publiclands"] = {"regions": regions}
+    return doc
 
 
 def _archive_identities() -> dict:
@@ -341,8 +385,8 @@ def _archive_identities() -> dict:
     same, each leaving every tile no-cache. None of the three fields here
     moves on either, while an archive is only ever replaced by a rename, which
     is a new inode. These archives are every file the versions depend on: the
-    planet basemap, routes and places are hashed by their own identity, and
-    the other masters are what the areas' versions describe.
+    planet basemap, routes, places and public lands are hashed by their own
+    identity, and the other masters are what the areas' versions describe.
 
     A missing archive is left out, and the tile server reads "missing here,
     missing there" as a match. Any other stat error raises, so the manifest

@@ -26,6 +26,9 @@ type goldenCase struct {
 		Z, X, Y int
 		V       *string
 		Path    string
+		// Manifest is the tile-versions.json beside the archives for this
+		// case, or nil for none (the public-lands cases list packs in it).
+		Manifest json.RawMessage
 	} `json:"request"`
 	Status     int               `json:"status"`
 	Headers    map[string]string `json:"headers"`
@@ -71,7 +74,13 @@ func loadGoldens(t *testing.T) []goldenCase {
 // headers and the decoded tile with what the Python route returned. It is the
 // test that this server is a replacement and not a rewrite: the goldens are
 // the Python's answers, so a rule the Go gets wrong shows up here as a
-// difference from them, not as a test written to match the Go.
+// difference from them, not as a test written to match the Go. The rules
+// added since the Python (the public-lands packs, spec §10) are answered by
+// the reference join in make_fixtures.py, Python written apart from this
+// server, which gives the Python's answer to every case the old rules cover.
+//
+// A case with a manifest is served from a directory of its own with that
+// manifest beside the archives; every other case from one without any.
 //
 // Cases whose `v` is not the current version are the one expected
 // deviation the goldens contain: the Python serves them (Suspected bugs, 3),
@@ -80,11 +89,17 @@ func loadGoldens(t *testing.T) []goldenCase {
 // asked for under the current version and compared with the golden, so the
 // tile itself is still held to the Python's answer.
 func TestEveryGoldenTileIsAnsweredAsThePythonAnsweredIt(t *testing.T) {
-	h, _ := newTestHandler(t, fixtureArchives(t), 1<<20)
+	plain, _ := newTestHandler(t, fixtureArchives(t), 1<<20)
 	matched, deviations := 0, 0
 	cases := loadGoldens(t)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
+			h := plain
+			if c.Request.Manifest != nil {
+				dir := fixtureArchives(t)
+				writeManifest(t, dir, string(c.Request.Manifest), fresh())
+				h, _ = newTestHandler(t, dir, 1<<20)
+			}
 			path := c.Request.Path
 			if v := c.Request.V; v != nil && *v != "" && *v != goldenVersion {
 				rec := get(h, path)

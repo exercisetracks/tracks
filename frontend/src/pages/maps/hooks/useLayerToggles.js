@@ -5,7 +5,7 @@
 // MapLibre layer ids it controls; the hook tracks the on/off state and applies
 // it via setLayoutProperty (wrapped in try/catch so toggling a not-yet-added
 // layer, e.g. hillshade before DEM download, is a safe no-op).
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 
 export const LAYER_GROUPS = [
   {
@@ -42,6 +42,10 @@ export const LAYER_GROUPS = [
       // from the OSM overlay only. Grouped with Roads to match the legend.
       "osm_tracks_track_casing", "osm_tracks_track",
       "osm_tracks_service_casing", "osm_tracks_service",
+      // Road names go with the roads, as trail names go with Trails: under
+      // Place Labels they hid with the town names and floated over a map
+      // with its roads switched off.
+      "labels_roads_major",
     ],
     default: true,
   },
@@ -105,16 +109,21 @@ export const LAYER_GROUPS = [
   {
     id: "publiclands",
     label: "Public Lands",
-    // Everything the OSM public-land overlay draws: the wash, the boundary band,
-    // the center name, AND the along-line boundary-label layer — so toggling this
-    // off removes ALL of it (the boundary tags used to linger).
-    layers: ["publiclands_fill", "publiclands_outline", "publiclands_labels",
-             "publiclands_boundary_labels"],
+    // Everything public lands draw: the wash, the boundary band, the center
+    // name, AND the along-line boundary-label layer — so toggling this off
+    // removes ALL of it (the boundary tags used to linger) — each from both
+    // the public-land pack and the area overlay (style/layers/publiclands.js).
+    layers: ["publiclands_pack_fill", "publiclands_overlay_fill",
+             "publiclands_pack_outline", "publiclands_overlay_outline",
+             "publiclands_pack_labels", "publiclands_overlay_labels",
+             "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels"],
     // On by default: the public-land area names (NF/Wilderness/BLM/…) are now shown
     // ONLY here (removed from the always-on POI layer), so this is the single,
-    // readable source for them. Only present in downloaded areas.
+    // readable source for them.
     default: true,
-    section: "highres", // overlay landuse layer — only present in downloaded areas
+    // Without a public-land pack, present only in downloaded areas (the
+    // overlay's landuse layer); a pack draws its whole region.
+    section: "highres",
   },
   {
     id: "buildings",
@@ -130,15 +139,28 @@ export const LAYER_GROUPS = [
     default: true,
   },
   {
+    // One switch for every place name: countries to towns, water bodies,
+    // parks and public lands. The park and water-body names (labels_parks,
+    // labels_water_gnis) were once under no switch at all, so they stayed
+    // when everything else was turned off. The id is still "labels", so a
+    // saved choice carries over.
     id: "labels",
-    label: "Labels",
-    layers: ["labels_water_ocean", "labels_water_lakes", "labels_water_seas", "labels_place_country", "labels_place_region", "labels_place_locality", "labels_place_county", "labels_roads_major"],
+    label: "Place Labels",
+    layers: ["labels_water_ocean", "labels_water_lakes", "labels_water_seas", "labels_water_gnis",
+             "labels_place_country", "labels_place_region", "labels_place_locality", "labels_place_county",
+             "labels_parks",
+             // Also under Public Lands: these show only while both are on
+             // (layerVisibility).
+             "publiclands_pack_labels", "publiclands_overlay_labels",
+             "publiclands_pack_boundary_labels", "publiclands_overlay_boundary_labels"],
     default: true,
   },
   {
     id: "poi_db_icons",
     label: "POI Icons",
-    layers: ["poi_db_icons", "poi_water_icons"],
+    // Trailheads have a layer of their own only so collision never culls
+    // them (labels.js); they are POI icons like the water sources beside them.
+    layers: ["poi_db_icons", "poi_water_icons", "poi_trailhead_icons"],
     default: true,
   },
   {
@@ -166,7 +188,7 @@ export const LAYER_GROUPS = [
     label: "Infrastructure",
     layers: [
       "infra_power_minor", "infra_power_line", "infra_power_pylons",
-      "infra_pipeline", "infra_pipeline_label",
+      "infra_pipeline", "infra_pipeline_label", "infra_pipeline_beads",
       "infra_dam", "infra_levee", "infra_levee_ticks",
       "infra_rail_minor", "infra_rail_casing", "infra_rail_line", "infra_rail_ties",
     ],
@@ -244,6 +266,23 @@ export function initialToggles() {
 }
 
 /**
+ * Each toggled layer's visibility ("visible" or "none") under `toggles`.
+ * A layer in more than one group shows only while every group it is in is
+ * on: the public-land names are under Public Lands and Place Labels, and
+ * turning off either one hides them.
+ */
+export function layerVisibility(toggles) {
+  const visibility = new Map();
+  for (const g of LAYER_GROUPS) {
+    for (const id of g.layers) {
+      const on = toggles[g.id] && visibility.get(id) !== "none";
+      visibility.set(id, on ? "visible" : "none");
+    }
+  }
+  return visibility;
+}
+
+/**
  * A style with the layer choices already in it: every toggled layer's
  * visibility written out (both ways, so a later "visible" matches it), and
  * the long-trail badges' zoom range as setBadgeZoom would set it.
@@ -258,10 +297,7 @@ export function initialToggles() {
  * (docs/map-performance-audit.md, F2).
  */
 export function withLayerToggles(style, toggles = initialToggles()) {
-  const visibility = new Map();
-  for (const g of LAYER_GROUPS) {
-    for (const id of g.layers) visibility.set(id, toggles[g.id] ? "visible" : "none");
-  }
+  const visibility = layerVisibility(toggles);
   const layers = style.layers.map((l) => {
     let out = l;
     if (visibility.has(l.id)) out = { ...out, layout: { ...out.layout, visibility: visibility.get(l.id) } };
@@ -273,21 +309,26 @@ export function withLayerToggles(style, toggles = initialToggles()) {
 
 export function useLayerToggles(map) {
   const [toggles, setToggles] = useState(initialToggles);
+  // The current choices, read synchronously: a layer shared by two groups
+  // needs the other group's state at the moment this one changes.
+  const current = useRef(toggles);
 
   const setVisibility = useCallback(
     (groupId, visible) => {
       if (!map) return;
       const group = LAYER_GROUPS.find((g) => g.id === groupId);
       if (!group) return;
-      const value = visible ? "visible" : "none";
+      const next = { ...current.current, [groupId]: visible };
+      current.current = next;
+      const visibility = layerVisibility(next);
       group.layers.forEach((layerId) => {
         try {
-          map.setLayoutProperty(layerId, "visibility", value);
+          map.setLayoutProperty(layerId, "visibility", visibility.get(layerId));
         } catch {}
       });
       if (groupId === "long_trails") setBadgeZoom(map, visible);
       saveChoice(groupId, visible);
-      setToggles((prev) => ({ ...prev, [groupId]: visible }));
+      setToggles(next);
     },
     [map]
   );
@@ -301,9 +342,10 @@ export function useLayerToggles(map) {
     (m) => {
       if (!m) return;
       const start = initialToggles();
+      const visibility = layerVisibility(start);
       LAYER_GROUPS.forEach((g) => {
-        const value = start[g.id] ? "visible" : "none";
         g.layers.forEach((layerId) => {
+          const value = visibility.get(layerId);
           try {
             if (!m.getLayer(layerId)) return;
             // No `visibility` at all draws the layer, so it already matches "visible".

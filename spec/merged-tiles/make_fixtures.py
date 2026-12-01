@@ -8,16 +8,16 @@ backend's Python (`app.services.merged_tiles`) and is now joined by a Go
 server instead (go-pmtiles/merged; docs/map-performance-plan.md, Phase 2). The
 Go server has to give the same answer, and the only honest statement of "the
 same answer" was what the Python actually returned -- so this file builds a
-set of tiny archives, asks the real route for a fixed list of tiles, and
-writes down what came back. The rules behind the answers are in
+set of tiny archives, asks that join for a fixed list of tiles, and writes
+down what came back. The rules behind the answers are in
 docs/merged-tiles-spec.md.
 
-**The Python join has been removed**, so this no longer runs against the
-current tree: it needs `app/services/merged_tiles.py` and the merged route in
-`app/routes/tiles.py` from commit 12f5e8d, the last that has them
-(spec/merged-tiles/README.md, "Regenerating", has the commands). The goldens
-and archives it wrote are frozen; the check now is the Go server's golden
-test (go-pmtiles/merged/server, golden_test.go).
+The goldens were first captured from the running route. The backend no longer
+has the join, so this file carries it ("The reference join", below): the
+Python as it stood at commit 12f5e8d, the last with it, plus the rules added
+since, each marked where it is made. A rule the Go server gets wrong still
+shows up as a difference from Python written apart from it, and every case
+whose rules are the Python's comes out as the route answered it.
 
 The archives are made up here, feature by feature, and sit at Null Island
 (z12 tile 2048/2048, in the Gulf of Guinea). They are **never** cut from
@@ -29,16 +29,17 @@ are chosen to exercise what is easy to get wrong: lines and polygons that cross
 the tile edges an overzoom cuts along, points that sit in the cut's margin, a
 polygon whose cut leaves a stray line (the GeometryCollection case), a layer
 whose extent is not 4096, a layer with no features, values stored as
-float/sint/uint (which an overzoom re-encodes), an "empty" detail tile, and a
-contours archive whose tiles are stored without gzip.
+float/sint/uint (which an overzoom re-encodes), an "empty" detail tile, a
+contours archive whose tiles are stored without gzip, and overlay landuse
+tagged with the regions whose public-lands packs may be installed.
 
 Tiles are recorded decoded -- layers in order, each feature's id, type,
 geometry in tile coordinates and properties -- so a test in another language
 can compare feature by feature without depending on any encoder's byte order.
 
-Run it inside the backend container (it imports the backend and its libraries),
-from /app so `app` is importable, with those two files restored; it writes a
-tar to stdout:
+Run it inside the backend container, for its libraries (mapbox-vector-tile,
+shapely and pmtiles, at the versions the spec names); it writes a tar to
+stdout:
 
     docker exec -i backend python3 - < spec/merged-tiles/make_fixtures.py \\
         | tar -x -C spec/merged-tiles
@@ -62,8 +63,13 @@ from pathlib import Path
 
 import mapbox_vector_tile
 from mapbox_vector_tile.Mapbox import vector_tile_pb2
+from pmtiles.reader import MmapSource, Reader
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import write
+from shapely import affinity
+from shapely.geometry import (
+    LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon, box, shape,
+)
 
 # ── The synthetic archives ───────────────────────────────────────────────────
 
@@ -97,6 +103,23 @@ def _f(geometry, id=None, **props):
     if id is not None:
         out["id"] = id
     return out
+
+
+#: The attributes of one public-land parcel, as the overlay and a pack both
+#: write them (docs/public-lands-plan.md, "Contracts": layer `landuse`).
+def _land(cat, land_type, min_zoom, name=None, region=None, **more):
+    props = {"cat": cat, "land_type": land_type, "ownership": "public"}
+    if name:
+        props["name"] = name
+    props["min_zoom"] = min_zoom
+    if region:
+        props["region"] = region
+    props.update(more)
+    return props
+
+
+_FOREST = dict(cat="forest", land_type="National Forest", min_zoom=4, name="Floresta Nula", region="us")
+_PARK = dict(cat="park", land_type="National Park", min_zoom=4, name="Parque Nulo", region="us")
 
 
 #: Values to rewrite after encoding, as (layer, feature index, key) -> (field,
@@ -192,8 +215,20 @@ ARCHIVES: dict[str, dict] = {
     "master_overlay": {
         "tile_compression": "gzip",
         "tiles": {
-            # Out of band (overlay is z6-15).
-            (5, 16, 16): [("trails", 4096, [_f(_line((0, 0), (10, 10)), src="overlay z5, out of band")])],
+            # Out of band (overlay is z4-15).
+            (3, 4, 4): [("landuse", 4096, [_f(_poly(_rect(0, 0, 10, 10)), src="overlay z3, out of band")])],
+            # Its first zoom. Built as the overlay is, z4-5 hold only landuse.
+            # Every feature is in `us`, so with that region's pack installed
+            # the layer is left out; the pack's own tile is below.
+            (4, 8, 7): [("landuse", 4096, [
+                _f(_poly(_rect(800, 1800, 2500, 4200)), **_land(**_PARK)),
+                _f(_pt(1600, 3000), **_land(**_PARK, label=1, label_z=5)),
+            ])],
+            # On the border of two regions: left out only when both are listed.
+            (5, 16, 16): [("landuse", 4096, [
+                _f(_poly(_rect(100, 100, 2000, 1500)), **_land("forest", "National Forest", 5, "Mata Nula", "us")),
+                _f(_poly(_rect(2100, 100, 3900, 1500)), **_land("state", "State public land", 5, region="ca")),
+            ])],
             (6, 32, 32): [
                 ("trails", 4096, [_f(_line((0, 0), (4096, 100)), id=201, name="Trilha")]),
                 ("landuse", 4096, [_f(_poly(_rect(10, 10, 300, 300)), kind="park")]),
@@ -206,9 +241,27 @@ ARCHIVES: dict[str, dict] = {
                 ("trails", 4096, [_f(_line((0, 0), (4096, 4096)), id=211, name="Trilha Longa", sac_scale=2)]),
                 ("water", 4096, [_f(_line((2000, 0), (2000, 4096)), kind="stream", intermittent=True)]),
             ],
+            # An area whose public lands are all in `us`: the pack's forest
+            # below, as this area's ground clips it, and its label.
+            (12, 2050, 2050): [
+                ("trails", 4096, [_f(_line((0, 3000), (4096, 3100)), id=241, name="Trilha da Serra")]),
+                ("landuse", 4096, [
+                    _f(_poly(_rect(-64, -64, 2500, 2600), _rect(1200, 1200, 1600, 1500)), **_land(**_FOREST)),
+                    _f(_pt(1500, 1900), **_land(**_FOREST, label=1, label_z=6)),
+                ]),
+            ],
             (13, 4096, 4096): [
                 ("trails", 4096, [_f(_line((0, 0), (4096, 4096)), id=221, name="Trilha Longa")]),
                 ("landuse", 4096, [_f(_poly(_rect(0, 0, 4096, 1000)), kind="park")]),
+            ],
+            # Its top-left child. One parcel is outside every region, as on a
+            # region's border, and has no region: the layer is kept whole.
+            (13, 4100, 4100): [
+                ("trails", 4096, [_f(_line((0, 2000), (4096, 2200)), id=251, name="Trilha da Serra")]),
+                ("landuse", 4096, [
+                    _f(_poly(_rect(-128, -128, 4224, 4224)), **_land(**_FOREST)),
+                    _f(_poly(_rect(3000, 3000, 3600, 3500)), **_land("reserve", "Nature reserve", 9)),
+                ]),
             ],
             (15, 16384, 16384): [
                 ("trails", 4096, [_f(_line((0, 0), (4096, 4096)), id=231, name="Trilha Longa")]),
@@ -283,6 +336,32 @@ ARCHIVES: dict[str, dict] = {
             ],
         },
     },
+    # The installed public-lands packs (docs/public-lands-plan.md): one
+    # region's every parcel, unclipped, at z4-12. Every feature is in `us`.
+    "master_publiclands": {
+        "tile_compression": "gzip",
+        "tiles": {
+            # Out of band (public lands are z4-12).
+            (3, 4, 4): [("landuse", 4096, [_f(_poly(_rect(0, 0, 10, 10)), src="publiclands z3, out of band")])],
+            (4, 8, 7): [("landuse", 4096, [
+                _f(_poly(_rect(800, 1800, 3400, 4200)), **_land(**_PARK)),
+                _f(_pt(2100, 3000), **_land(**_PARK, label=1, label_z=4)),
+            ])],
+            (12, 2050, 2050): [("landuse", 4096, [
+                # The whole forest: across every z13 cut, with a hole inside
+                # the top-left child.
+                _f(_poly(_rect(-64, -64, 3000, 2600), _rect(1200, 1200, 1600, 1500)), **_land(**_FOREST)),
+                _f(_pt(1800, 1900), **_land(**_FOREST, label=1, label_z=6)),
+                # In the margin of the z15 tile 16403/16404.
+                _f(_pt(2060, 2580), **_land(**_FOREST, edge_label=1, bearing=12.5, side=-1)),
+                # Only in the bottom-right z13 child.
+                _f(_poly(_rect(2600, 2700, 3800, 3600)), **_land("blm", "BLM public land", 7, region="us")),
+            ])],
+            # Out of band (public lands stop at z12): z13 is cut from z12,
+            # never read here.
+            (13, 4100, 4100): [("landuse", 4096, [_f(_poly(_rect(0, 0, 10, 10)), src="publiclands z13, out of band")])],
+        },
+    },
 }
 
 
@@ -337,44 +416,45 @@ def build_archives(out_dir: Path) -> None:
             }, {"name": name, "description": "Synthetic fixture for spec/merged-tiles; not map data."})
 
 
-# ── The requests ─────────────────────────────────────────────────────────────
+# ── The reference join ───────────────────────────────────────────────────────
+#
+# The Python join at commit 12f5e8d: app/services/merged_tiles.py (cited mt:)
+# and its route in app/routes/tiles.py (rt:). It is that code with only what
+# a request does not need taken out (the reader and tile caches, the settings
+# lookup), so the cases whose rules are the Python's come out as the running
+# route answered them: carried over, it gave the captured goldens back byte
+# for byte. The rules added since are marked "Added:" where they are made.
 
-# (name, z, x, y, v). v=None sends no `v` at all.
-CASES: list[tuple[str, int, int, int, str | None]] = [
-    ("z0 planet only", 0, 0, 0, None),
-    ("z3 routes only (their first zoom)", 3, 4, 4, None),
-    ("z4 pois only (their first zoom)", 4, 8, 8, "1"),
-    ("z5 overlay tile out of band, nothing else: 204", 5, 16, 16, None),
-    ("z6 overlay only (its first zoom)", 6, 32, 32, None),
-    ("z7 planet and routes", 7, 64, 64, None),
-    ("z8 planet, overlay and routes, both with water", 8, 128, 128, "1"),
-    ("z9 contours only (their first zoom)", 9, 256, 256, None),
-    ("z12 every archive, detail z12 ignored", 12, 2048, 2048, None),
-    ("z12 every archive, versioned", 12, 2048, 2048, "1700000000-0-1700000001-0-0-0"),
-    ("z12 every archive, stale version still served and cached for good", 12, 2048, 2048, "0-0-0-0-0-0"),
-    ("z12 every archive, empty v is unversioned", 12, 2048, 2048, ""),
-    ("z12 planet only", 12, 2049, 2048, None),
-    ("z12 nothing anywhere: 204", 12, 100, 100, None),
-    ("z12 nothing anywhere, versioned: 204 cached for good", 12, 100, 100, "1"),
-    ("z13 detail, overlay, pois native; routes and contours cut from z12", 13, 4096, 4096, None),
-    ("z13 no detail: planet cut from z12 (top-right child)", 13, 4097, 4096, None),
-    ("z13 no detail: planet cut from z12 (bottom-left child)", 13, 4096, 4097, None),
-    ("z13 empty detail tile counts as none: planet cut from z12", 13, 4097, 4097, None),
-    ("z13 planet cut leaves a polygon and a stray line: only the area kept", 13, 4098, 4096, None),
-    ("z13 nothing anywhere: 204", 13, 0, 0, None),
-    ("z14 detail native; routes, contours from z12, pois from z13", 14, 8192, 8192, None),
-    ("z14 no detail: planet from z12; pois from z13 (right child)", 14, 8193, 8192, None),
-    ("z14 no detail: planet from z12, bottom-right corner", 14, 8195, 8195, None),
-    ("z15 detail and overlay native; the rest cut, pois from z13", 15, 16384, 16384, None),
-    ("z15 no detail: planet cut three zooms down", 15, 16391, 16388, None),
-    ("z16 past MAX_ZOOM: 204", 16, 32768, 32768, None),
-    ("negative zoom: 204", -1, 0, 0, None),
+#: (archive, layer prefix, first zoom, last zoom it is read at natively), in
+#: join order (mt:60-67). Added: master_publiclands, and the overlay from z4
+#: rather than z6 (docs/public-lands-plan.md, "The Go join").
+SOURCES: list[tuple[str, str, int, int]] = [
+    ("planet_basemap", "", 0, 12),
+    ("master_basemap_detail", "", 13, 15),
+    ("master_overlay", "ov_", 4, 15),
+    ("master_routes", "rt_", 3, 12),
+    ("master_contours", "ct_", 9, 12),
+    ("master_pois", "po_", 4, 13),
+    ("master_publiclands", "pl_", 4, 12),
 ]
 
+MAX_ZOOM = 15
+_EXTENT = 4096
+_BUFFER = 256
 
-# ── Decoding what came back ─────────────────────────────────────────────────
 
-_TYPES = {0: "Unknown", 1: "Point", 2: "LineString", 3: "Polygon"}
+def _raw(archive_dir: Path, name: str, z: int, x: int, y: int) -> bytes | None:
+    """One archive's tile, gunzipped if it is gzip; None for none (mt:118-127)."""
+    p = archive_dir / f"{name}.pmtiles"
+    if not p.is_file():
+        return None
+    with open(p, "rb") as fh:
+        data = Reader(MmapSource(fh)).get(z, x, y)
+    if not data:
+        return None
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    return data
 
 
 def _varint(buf: bytes, i: int) -> tuple[int, int]:
@@ -386,6 +466,277 @@ def _varint(buf: bytes, i: int) -> tuple[int, int]:
         if b < 0x80:
             return result, i
         shift += 7
+
+
+def _put_varint(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return bytes(out)
+
+
+def _field(number: int, payload: bytes) -> bytes:
+    return _put_varint((number << 3) | 2) + _put_varint(len(payload)) + payload
+
+
+def rename_layers(tile: bytes, prefix: str) -> bytes:
+    """Every layer of [tile] with [prefix] on its name (mt:159-197)."""
+    if not prefix:
+        return tile
+    out = bytearray()
+    i = 0
+    while i < len(tile):
+        key, i = _varint(tile, i)
+        number, wire = key >> 3, key & 7
+        if wire != 2:
+            raise ValueError("unexpected wire type in a tile")
+        length, i = _varint(tile, i)
+        payload = tile[i:i + length]
+        i += length
+        if number != 3:
+            out += _field(number, payload)
+            continue
+        layer = bytearray()
+        j = 0
+        while j < len(payload):
+            lkey, j2 = _varint(payload, j)
+            lwire = lkey & 7
+            if lwire == 2:
+                llen, j3 = _varint(payload, j2)
+                body = payload[j3:j3 + llen]
+                if lkey >> 3 == 1:
+                    body = (prefix + body.decode("utf-8")).encode("utf-8")
+                layer += _put_varint(lkey) + _put_varint(len(body)) + body
+                j = j3 + llen
+            elif lwire == 0:
+                _, j3 = _varint(payload, j2)
+                layer += payload[j:j3]
+                j = j3
+            else:
+                size = 8 if lwire == 1 else 4
+                layer += payload[j:j2 + size]
+                j = j2 + size
+        out += _field(3, bytes(layer))
+    return bytes(out)
+
+
+def _overzoom(tile: bytes, prefix: str, dz: int, cx: int, cy: int) -> bytes:
+    """A tile [dz] zooms below [tile], at offset (cx, cy) among its children
+    (mt:202-238)."""
+    decoded = mapbox_vector_tile.decode(tile, default_options={"y_coord_down": True})
+    scale = 2 ** dz
+    clip = box(-_BUFFER, -_BUFFER, _EXTENT + _BUFFER, _EXTENT + _BUFFER)
+    layers = []
+    for name, layer in decoded.items():
+        extent = layer.get("extent", _EXTENT)
+        k = _EXTENT / extent * scale
+        features = []
+        for f in layer["features"]:
+            try:
+                g = shape(f["geometry"])
+            except Exception:
+                continue
+            g = affinity.affine_transform(g, [k, 0, 0, k, -cx * _EXTENT, -cy * _EXTENT])
+            if not g.intersects(clip):
+                continue
+            g = _same_kind(g.intersection(clip), g) if g.geom_type != "Point" else g
+            if g is None or g.is_empty:
+                continue
+            out = {"geometry": g, "properties": f.get("properties", {})}
+            if f.get("id") is not None:
+                out["id"] = f["id"]
+            features.append(out)
+        if features:
+            layers.append({"name": prefix + name, "features": features})
+    if not layers:
+        return b""
+    return mapbox_vector_tile.encode(
+        layers, default_options={"extents": _EXTENT, "y_coord_down": True},
+    )
+
+
+def _same_kind(clipped, original):
+    """[clipped] as the kind of geometry [original] was, or None (mt:241-260)."""
+    if clipped.geom_type != "GeometryCollection":
+        return clipped
+    dim = 2 if "Polygon" in original.geom_type else 1 if "Line" in original.geom_type else 0
+    kinds = {2: (Polygon, MultiPolygon), 1: (LineString, MultiLineString), 0: (Point, MultiPoint)}[dim]
+    parts = []
+    for g in clipped.geoms:
+        if isinstance(g, kinds):
+            parts.extend(getattr(g, "geoms", [g]))
+    if not parts:
+        return None
+    multi = {2: MultiPolygon, 1: MultiLineString, 0: MultiPoint}[dim]
+    return parts[0] if len(parts) == 1 else multi(parts)
+
+
+# Added: the overlay's landuse drop (docs/public-lands-plan.md, "The Go
+# join"). An overlay `landuse` layer whose every feature is in a region with
+# an installed pack is all drawn by the pack and all hidden by the style, so
+# it is left out; a layer with any other feature is kept whole. Read here with
+# the protobuf library, apart from the Go server's own scan of the bytes.
+
+
+def _regions(manifest: dict | None) -> set[str]:
+    """The regions the manifest lists as having their pack installed
+    (docs/merged-tiles-versions.md, `publiclands`); none without one."""
+    return set(((manifest or {}).get("publiclands") or {}).get("regions") or [])
+
+
+def _drawn_by_packs(layer: bytes, regions: set[str]) -> bool:
+    """Whether [layer] is `landuse` and has features, each with a `region`
+    that is a plain string [regions] lists. A feature's last region tag is the
+    one that counts, as for any decoder that builds a dict of its tags."""
+    pb = vector_tile_pb2.tile.layer()
+    pb.ParseFromString(layer)
+    if pb.name != "landuse" or not pb.features:
+        return False
+    for f in pb.features:
+        region = None
+        for k, v in zip(f.tags[::2], f.tags[1::2]):
+            if pb.keys[k] == "region":
+                region = pb.values[v]
+        if region is None or [d.name for d, _ in region.ListFields()] != ["string_value"]:
+            return False
+        if region.string_value not in regions:
+            return False
+    return True
+
+
+def _without_packed_landuse(tile: bytes, regions: set[str]) -> bytes:
+    """[tile] without the layers the packs draw, every other field's bytes as
+    they were."""
+    out, i = bytearray(), 0
+    while i < len(tile):
+        start = i
+        key, i = _varint(tile, i)
+        if key & 7 != 2:
+            raise ValueError("unexpected wire type in a tile")
+        length, i = _varint(tile, i)
+        i += length
+        if key >> 3 == 3 and _drawn_by_packs(tile[i - length:i], regions):
+            continue
+        out += tile[start:i]
+    return bytes(out)
+
+
+def _part(archive_dir: Path, regions: set[str], name: str, prefix: str, lo: int, hi: int,
+          z: int, x: int, y: int) -> bytes:
+    """One archive's share of the tile (mt:263-276)."""
+    if z < lo:
+        return b""
+    if z <= hi:
+        raw = _raw(archive_dir, name, z, x, y)
+        if raw and regions and name == "master_overlay":
+            raw = _without_packed_landuse(raw, regions)  # Added.
+        return rename_layers(raw, prefix) if raw else b""
+    # Above the archive's last zoom: cut its tile down.
+    dz = z - hi
+    parent = _raw(archive_dir, name, hi, x >> dz, y >> dz)
+    if not parent:
+        return b""
+    cx = x - ((x >> dz) << dz)
+    cy = y - ((y >> dz) << dz)
+    return _overzoom(parent, prefix, dz, cx, cy)
+
+
+def merged_body(archive_dir: Path, regions: set[str], z: int, x: int, y: int) -> bytes | None:
+    """The joined tile, ungzipped; None when no archive has anything there
+    (mt:279-305)."""
+    if z < 0 or z > MAX_ZOOM:
+        return None
+    parts = []
+    for name, prefix, lo, hi in SOURCES:
+        if name == "planet_basemap" and z > hi:
+            # Past z12 the basemap is the detail archive's where it has a
+            # tile, else the planet's z12 cut down: never both.
+            if _raw(archive_dir, "master_basemap_detail", z, x, y):
+                continue
+        parts.append(_part(archive_dir, regions, name, prefix, lo, hi, z, x, y))
+    body = b"".join(parts)
+    return body or None
+
+
+def respond(archive_dir: Path, manifest: dict | None, z: int, x: int, y: int,
+            v: str | None) -> tuple[int, dict, bytes | None]:
+    """(status, headers, body) as the route answered them (rt:28-50) and the
+    test client read them: the body ungzipped, the headers sorted, without
+    content-length. `vary: Origin` was the app's CORS middleware's, on every
+    response (main:481-487). Any non-empty `v`, current or not, is immutable."""
+    body = merged_body(archive_dir, _regions(manifest), z, x, y)
+    headers = {"cache-control": "public, max-age=31536000, immutable" if v else "no-cache",
+               "vary": "Origin"}
+    if body is None:
+        return 204, headers, None
+    headers.update({"content-encoding": "gzip", "content-type": "application/vnd.mapbox-vector-tile"})
+    return 200, dict(sorted(headers.items())), body
+
+
+# ── The requests ─────────────────────────────────────────────────────────────
+
+
+def _packs(*regions: str) -> dict:
+    """A tile-versions.json beside the archives that lists [regions] as having
+    their public-lands pack installed. Its versions are placeholders: a case
+    with a manifest carries no `v`, so none is checked."""
+    return {"schema": 1, "cell_zoom": 8, "low": "l0", "default": "d0", "cells": {},
+            "publiclands": {"regions": list(regions)}}
+
+
+# (name, z, x, y, v[, manifest]). v=None sends no `v` at all; without a
+# manifest there is no tile-versions.json beside the archives.
+CASES: list[tuple] = [
+    ("z0 planet only", 0, 0, 0, None),
+    ("z3 routes only (their first zoom); overlay and public lands below their bands", 3, 4, 4, None),
+    ("z4 pois only (their first zoom)", 4, 8, 8, "1"),
+    ("z4 overlay and public lands, both their first zoom, no packs listed: both kept", 4, 8, 7, None),
+    ("z4 the region's pack listed: the overlay's landuse left out, the pack's kept", 4, 8, 7, None, _packs("us")),
+    ("z5 overlay landuse of two regions, one listed: kept whole", 5, 16, 16, None, _packs("us")),
+    ("z5 overlay landuse of two regions, both listed: left out, nothing else: 204", 5, 16, 16, None,
+     _packs("ca", "us")),
+    ("z6 overlay only", 6, 32, 32, None),
+    ("z7 planet and routes", 7, 64, 64, None),
+    ("z8 planet, overlay and routes, both with water", 8, 128, 128, "1"),
+    ("z9 contours only (their first zoom)", 9, 256, 256, None),
+    ("z12 every archive, detail z12 ignored", 12, 2048, 2048, None),
+    ("z12 every archive, versioned", 12, 2048, 2048, "1700000000-0-1700000001-0-0-0-0"),
+    ("z12 every archive, stale version still served and cached for good", 12, 2048, 2048, "0-0-0-0-0-0-0"),
+    ("z12 every archive, empty v is unversioned", 12, 2048, 2048, ""),
+    ("z12 planet only", 12, 2049, 2048, None),
+    ("z12 nothing anywhere: 204", 12, 100, 100, None),
+    ("z12 nothing anywhere, versioned: 204 cached for good", 12, 100, 100, "1"),
+    ("z12 public lands at their last native zoom, no packs listed: overlay landuse kept", 12, 2050, 2050, None),
+    ("z12 the pack listed: the overlay's landuse left out, its trails kept", 12, 2050, 2050, None,
+     _packs("us")),
+    ("z13 detail, overlay, pois native; routes and contours cut from z12", 13, 4096, 4096, None),
+    ("z13 no detail: planet cut from z12 (top-right child)", 13, 4097, 4096, None),
+    ("z13 no detail: planet cut from z12 (bottom-left child)", 13, 4096, 4097, None),
+    ("z13 empty detail tile counts as none: planet cut from z12", 13, 4097, 4097, None),
+    ("z13 planet cut leaves a polygon and a stray line: only the area kept", 13, 4098, 4096, None),
+    ("z13 nothing anywhere: 204", 13, 0, 0, None),
+    ("z13 public lands cut from z12, not their z13 tile; overlay landuse with an untagged parcel kept whole",
+     13, 4100, 4100, None, _packs("us")),
+    ("z14 detail native; routes, contours from z12, pois from z13", 14, 8192, 8192, None),
+    ("z14 no detail: planet from z12; pois from z13 (right child)", 14, 8193, 8192, None),
+    ("z14 no detail: planet from z12, bottom-right corner", 14, 8195, 8195, None),
+    ("z14 public lands cut two zooms down: a hole inside the child", 14, 8201, 8201, None),
+    ("z15 detail and overlay native; the rest cut, pois from z13", 15, 16384, 16384, None),
+    ("z15 no detail: planet cut three zooms down", 15, 16391, 16388, None),
+    ("z15 public lands cut three zooms down: an edge label in the margin", 15, 16403, 16404, None),
+    ("z16 past MAX_ZOOM: 204", 16, 32768, 32768, None),
+    ("negative zoom: 204", -1, 0, 0, None),
+]
+
+
+# ── Decoding what came back ─────────────────────────────────────────────────
+
+_TYPES = {0: "Unknown", 1: "Point", 2: "LineString", 3: "Polygon"}
 
 
 def _top_level_layers(body: bytes) -> list[bytes]:
@@ -459,17 +810,13 @@ def decode_body(body: bytes) -> list[dict]:
     return layers
 
 
-def _provenance(layers: list[dict], body: bytes, archive_dir: Path, z, x, y) -> None:
+def _provenance(layers: list[dict], archive_dir: Path, z, x, y) -> None:
     """Mark each layer `passthrough` (its bytes are a source layer's, renamed)
     or `overzoom` (decoded, cut and re-encoded), by looking for the bytes in the
-    archives' own z/x/y tile. Found empirically, not from merged_tiles' rules,
+    archives' own z/x/y tile. Found empirically, not from the join's rules,
     so it cannot repeat a mistake in them."""
-    from pmtiles.reader import MmapSource, Reader
-
-    from app.services import merged_tiles
-
     candidates = []
-    for name, prefix, _, _ in merged_tiles.SOURCES:
+    for name, prefix, _, _ in SOURCES:
         p = archive_dir / f"{name}.pmtiles"
         if not p.is_file() or z < 0 or z > 31:
             continue
@@ -479,7 +826,7 @@ def _provenance(layers: list[dict], body: bytes, archive_dir: Path, z, x, y) -> 
             continue
         if data[:2] == b"\x1f\x8b":
             data = gzip.decompress(data)
-        for raw in _top_level_layers(merged_tiles.rename_layers(data, prefix)):
+        for raw in _top_level_layers(rename_layers(data, prefix)):
             candidates.append((hashlib.sha256(raw).hexdigest(), name))
     for layer in layers:
         found = [name for sha, name in candidates if sha == layer["layer_sha256"]]
@@ -488,50 +835,26 @@ def _provenance(layers: list[dict], body: bytes, archive_dir: Path, z, x, y) -> 
 
 
 def run_cases(archive_dir: Path) -> dict:
-    """Every case in CASES, asked of the real route over [archive_dir]."""
-    from fastapi.testclient import TestClient
-
-    from app.config import settings
-    from app.main import app
-    from app.services import merged_tiles
-
-    def reset():
-        for _, f, _ in merged_tiles._readers.values():
-            f.close()
-        merged_tiles._readers.clear()
-        merged_tiles._cache.clear()
-
-    saved = settings.map_data_dir
-    settings.map_data_dir = str(archive_dir)
-    reset()
-    try:
-        client = TestClient(app)  # no `with`: no lifespan, no startup jobs
-        out = []
-        for name, z, x, y, v in CASES:
-            url = f"/tiles/merged/{z}/{x}/{y}.mvt" + ("" if v is None else f"?v={v}")
-            r = client.get(url, headers={"Accept-Encoding": "identity"})
-            raw = r.content
-            # httpx undoes Content-Encoding: gzip itself; r.content is the MVT.
-            case = {
-                "name": name,
-                "request": {"z": z, "x": x, "y": y, "v": v, "path": url},
-                "status": r.status_code,
-                "headers": {k: val for k, val in sorted(r.headers.items())
-                            if k != "content-length" or r.status_code != 200},
-            }
-            if r.status_code == 200:
-                layers = decode_body(raw)
-                _provenance(layers, raw, archive_dir, z, x, y)
-                case["body_sha256"] = hashlib.sha256(raw).hexdigest()
-                case["layers"] = layers
-            out.append(case)
-        return {
-            "about": "Golden merged tiles: see spec/merged-tiles/README.md and docs/merged-tiles-spec.md.",
-            "cases": out,
-        }
-    finally:
-        reset()
-        settings.map_data_dir = saved
+    """Every case in CASES, asked of the reference join over [archive_dir]."""
+    out = []
+    for name, z, x, y, v, *rest in CASES:
+        manifest = rest[0] if rest else None
+        url = f"/tiles/merged/{z}/{x}/{y}.mvt" + ("" if v is None else f"?v={v}")
+        status, headers, raw = respond(archive_dir, manifest, z, x, y, v)
+        request = {"z": z, "x": x, "y": y, "v": v, "path": url}
+        if manifest is not None:
+            request["manifest"] = manifest
+        case = {"name": name, "request": request, "status": status, "headers": headers}
+        if status == 200:
+            layers = decode_body(raw)
+            _provenance(layers, archive_dir, z, x, y)
+            case["body_sha256"] = hashlib.sha256(raw).hexdigest()
+            case["layers"] = layers
+        out.append(case)
+    return {
+        "about": "Golden merged tiles: see spec/merged-tiles/README.md and docs/merged-tiles-spec.md.",
+        "cases": out,
+    }
 
 
 def golden_json(goldens: dict) -> str:

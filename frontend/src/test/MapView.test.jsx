@@ -64,6 +64,19 @@ describe('map initialization config', () => {
     expect(errors).toEqual([]);
   });
 
+  // The public-land filters read `zoom` (a name's ranked zoom) and test the
+  // installed regions with `in`, in the web map's style and in the one the
+  // phone is served. A filter the spec refuses fails the whole style as above.
+  it('passes the same validation with the public-land filters, web and served', () => {
+    for (const style of [
+      buildStyle('', { merged: true, packRegions: ['xa', 'xb'] }),
+      buildStyle('', { merged: true }),
+      buildStyle('', { includeDem: true }),
+    ]) {
+      expect(validateStyleMin(style).map((e) => e.message)).toEqual([]);
+    }
+  });
+
   it('every layer references a valid source defined in buildSources', () => {
     const style = buildStyle();
     const sourceNames = new Set(Object.keys(style.sources));

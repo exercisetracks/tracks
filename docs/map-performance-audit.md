@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Desktop map performance: audit and options
 
-*How it was measured: a temporary page mounted the planning map's own hooks (`useMapInit`, `useLayerToggles`, `useRegionDownload`, `usePublicLandLabelRank`, `use3D`, wired as `MapView` wires them) and drove them through scripted pans and zooms. It ran in headless Chromium on this machine's GPU (AMD Radeon, Renoir) at 1600×1000, through a logging proxy in front of the development stack, with the two areas installed here (Spokane, Silver City). Each variant changed one thing in that page and left the shipped code alone otherwise. Times are medians of three runs, unless a table says otherwise. The page was deleted afterwards (§6 says how to rebuild it). The only other change was correcting the stale comments F5 names.*
+*How it was measured: a temporary page mounted the planning map's own hooks (`useMapInit`, `useLayerToggles`, `useRegionDownload`, `usePublicLandLabelRank`, `use3D`, wired as `MapView` wires them) and drove them through scripted pans and zooms. It ran in headless Chromium on this machine's GPU (AMD Radeon, Renoir) at 1600×1000, through a logging proxy in front of the development stack, with the two areas installed here: one around a mid-sized city, one around a small town. Each variant changed one thing in that page and left the shipped code alone otherwise. Times are medians of three runs, unless a table says otherwise. The page was deleted afterwards (§6 says how to rebuild it). The only other change was correcting the stale comments F5 names.*
 
 ---
 
@@ -109,6 +109,8 @@ In MapLibre, `setFilter` goes through `Style._updateLayer` (`style.ts:1554`), wh
 
 Measured over the example and the zooms that lead into it (the first 15 steps of §3.1): 16 reloads. 407 merged tiles were parsed where 120 were needed, and none came back from memory. Without the ranking, 42 did.
 
+**Resolved** by the [public-lands rework](public-lands-plan.md): names are ranked when the tiles are built (`label_z`), and `usePublicLandLabelRank` is gone, on the phone as well as the web.
+
 #### F2: High. 3D sheds labels by re-parsing the map, twice per pan
 
 On the first move frame of a tilted pan, `use3D` hides every symbol layer except a short keep-list with `setLayoutProperty(id, "visibility", "none")` (`use3D.js:130`). It restores them 240 ms after the camera settles (`use3D.js:142`). Each of those writes is `_updateLayer`, as in F1:
@@ -170,8 +172,8 @@ Measured inside the backend container, per cold tile:
 
 | | z4–12 | z13–15 in an area | z13–15 outside areas |
 |---|---|---|---|
-| Spokane | 19–37 ms | 52–78 ms (overzoom 18–42) | |
-| Silver City | | 47–52 ms | |
+| The city's area | 19–37 ms | 52–78 ms (overzoom 18–42) | |
+| The town's area | | 47–52 ms | |
 | Denver | | | 170–265 ms (overzoom 120–164) |
 | Warm (LRU hit, through Caddy) | ~3 ms | ~3 ms | ~3 ms |
 
@@ -251,7 +253,7 @@ Each variant set one knob in the page's query string, standing in for one fix:
 
 **The scenario.** 31 steps. Each is a jump unless marked otherwise.
 
-1. Load at z4 over the US. Spokane at z10, then zoom in to z12, z13, z14 and z15 (the city).
+1. Load at z4 over the US. The city's area at z10, then zoom in to z12, z13, z14 and z15 (the city).
 2. Pan three screens away at z15. Zoom out to z13, z11 and z9.
 3. Back to the city at z15. Out to z9, and back again.
 4. Tilt to 60° at z13, north of the city. Three eased pans of half a screen each (300 ms). Untilt.
@@ -384,7 +386,7 @@ The figures are per drag: medians of the nine, with the range in brackets.
 - **An evicted tile is still in the browser's HTTP cache**, because versioned tiles are immutable there. Coming back to it costs a parse, not a download: 78 ms for a screen on four workers, against 17 ms from memory.
 - The totals differ by less than the noise.
 
-**What it costs.** This is the memory of the whole browser after 34 jumps: ten each at z10, z12 and z14 across the Spokane area, then the city at z15, z13, z11 and z9. It was read 1.5 s after the last jump settled.
+**What it costs.** This is the memory of the whole browser after 34 jumps: ten each at z10, z12 and z14 across the city's area, then the city at z15, z13, z11 and z9. It was read 1.5 s after the last jump settled.
 
 Two sets of runs are combined. Variant E ran once at each of four depths, and F twice at each of two. The DEM fix made no difference to memory, because MapLibre never kept the failed terrain tiles.
 
@@ -409,7 +411,7 @@ Before the jumps, at z4, the browser used about 0.7 GB of process memory and 149
 
 This run zoomed from z11 to z15 over ground no earlier run had visited. The proxy passed every request through, so the server's cache was cold for these tiles too. It compares the code as shipped (A) with every browser-side Tier 1 change (F). Each was run once in each kind of place, and the two variants used neighbouring towns so neither warmed the other's tiles:
 
-- inside the Spokane area: Coeur d'Alene for A, Cheney for F;
+- inside the city's area: two neighbouring towns, one for A and one for F;
 - outside every area: Denver for A, Colorado Springs for F.
 
 The development stack runs four uvicorn workers; production runs two.
@@ -462,7 +464,7 @@ Over HTTP/2, behind an HTTPS proxy, the requests go out together and most of the
 
 ### 3.8 What a merged tile carries
 
-Three neighbouring merged tiles per zoom over Spokane, decoded on the server. Sizes are per tile.
+Three neighbouring merged tiles per zoom over the city, decoded on the server. Sizes are per tile.
 
 | Zoom | Gzipped | Raw | Largest parts of the raw bytes |
 |---|---|---|---|
@@ -539,7 +541,7 @@ Every option keeps the rule the tile URLs exist for: **a client never draws a ti
 
      | | `Reader` (as shipped) | `CachedReader` |
      |---|---|---|
-     | In an area (Silver City), z8–12 | 26.5 ms | 4.2 ms |
+     | In the town's area, z8–12 | 26.5 ms | 4.2 ms |
      | In an area, z13–15 | 52.1 ms | 24.5 ms |
      | Outside every area (Boise), z8–12 | 41.0 ms | 1.2 ms |
      | Outside every area, z13–15 | 202 ms | 152 ms |
@@ -617,7 +619,7 @@ Items 5 and 7 come on top of that. Item 5 fetches one first screen per page load
 
 Carry over:
 
-- **Reload triggers.** The phone ranks public-land names the same way and applies them the same way: `PublicLandLabelRank.kt:125` calls `layer.setFilter`. MapLibre Native also re-lays out a source's tiles when one of its layers' filters changes. Whether it empties its tile cache the way GL JS does is the first thing to measure there, along with any other runtime filter or visibility writes in the phone's map code. On the phone each re-layout costs CPU and battery as well as time.
+- **Reload triggers.** The phone used to rank public-land names the same way, and applied them with `layer.setFilter` at every camera idle (`PublicLandLabelRank.kt`). The [public-lands rework](public-lands-plan.md) moved that ranking into the tile build (`label_z`), and the runtime filter is gone. MapLibre Native also re-lays out a source's tiles when one of its layers' filters changes. So the first thing to measure on the phone is any runtime filter or visibility write left in its map code, and whether it empties the tile cache the way GL JS does. On the phone each re-layout costs CPU and battery as well as time.
 - **Cache depth and prefetch.** On the phone, each fetch and parse costs battery and radio. Prefetch belongs on Wi-Fi or charging, and a deeper in-memory cache saves both.
 - **The landcover tint (F9).** The phone's style keeps `basemap_overview` at maxzoom 7 too (`routes/map_style.py`, `_fit_to_available_tiles`), so every tile from z8 up is drawn from the z7 tile. GL JS cuts the parent down for each child. Whether MapLibre Native cuts it the same way, or lays out the whole parent again for each child, decides whether this is cheap there; measure it.
 - **Parse threads.** More threads finish sooner, and finishing sooner usually costs less energy (race to idle). That is worth measuring on the phone rather than assuming.
@@ -631,7 +633,7 @@ Already different:
 
 ## 6. Re-running the measurements
 
-The page and its scripts are not in the repository. They are worth adding with the Tier 1 work, as a development tool, so the gains can be checked again after a change or a MapLibre upgrade. To rebuild them:
+The harness is now in the repository, under `frontend/perf/`, and [its README](../frontend/perf/README.md) says how to run it. Below is how the original page was built, kept as the record of what the numbers above measured:
 
 1. **A page.** An HTML file and a JSX entry under `frontend/src/`, which the development stack's Vite serves at `http://localhost:4080/src/…`.
    - It renders one full-size `div` and mounts `useMapInit`, `useLayerToggles` (calling `applyInitial` once the map is ready), `useRegionDownload`, `usePublicLandLabelRank` and `use3D`, as `MapView` does.

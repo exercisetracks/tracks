@@ -211,16 +211,20 @@ internal val LEGEND_AREAS: List<Pair<String, Color>> = listOf(
     "Tidal / foreshore flat" to P.tidal,
 )
 
-/** Must match `style/layers/publiclands.js` FILL exactly. */
+/**
+ * Must match `style/layers/publiclands.js` FILL_BY_CAT exactly — the web's
+ * legend reads that table directly; this copy is checked against the fill
+ * colours in the served style by PublicLandsStyleTest.
+ */
 internal val LEGEND_PUBLIC_LANDS: List<Pair<String, Color>> = listOf(
-    "National Park / Monument" to Color(0xFF7FBE86),
-    "National Forest" to Color(0xFFA6D199),
-    "Wilderness Area" to Color(0xFF74B187),
-    "BLM public land" to Color(0xFFE3CB80),
-    "State public land" to Color(0xFFC2D98C),
-    "Nature reserve" to Color(0xFF93C7BC),
-    "Military land" to Color(0xFFD7968E),
-    "Tribal / reservation" to Color(0xFFE0B17E),
+    "National Park / Monument" to Color(0xFF7FC2A0),
+    "National Forest" to Color(0xFF9CCB7E),
+    "Wilderness Area" to Color(0xFF3FA097),
+    "BLM public land" to Color(0xFFE9C45F),
+    "State public land" to Color(0xFFBFD45F),
+    "Nature reserve" to Color(0xFF5FBFB2),
+    "Military land" to Color(0xFFD98E84),
+    "Tribal / reservation" to Color(0xFFE0A35C),
 )
 
 /** The plume wash at each NOAA density, over legend paper. */

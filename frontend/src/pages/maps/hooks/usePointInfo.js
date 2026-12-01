@@ -21,6 +21,11 @@ const TRAIL_LAYERS = [
   "trails_path", "trails_footway", "trails_bridleway", "trails_cycleway",
 ];
 const POI_LAYERS = ["poi_db_icons"];
+// The public-land washes, from the pack and from the area overlay
+// (style/layers/publiclands.js). A rendered-feature query passes each layer's
+// filter, so where a pack draws a region, the overlay's copy of it, filtered
+// out, is never what the click finds.
+export const PUBLIC_LAND_FILLS = ["publiclands_pack_fill", "publiclands_overlay_fill"];
 const QUERY_PX = 14;   // click tolerance box (pixels)
 
 // Normalize a trail name for dedupe: drop "(Segment 9)" parentheticals, the
@@ -197,11 +202,12 @@ export function usePointInfo(map, ready, enabled, onRouteClick) {
       }
       setPois(plist.slice(0, 6));
 
-      // Land type at the click (local; no network). Prefer the OSM public-land
-      // overlay (real ownership: NF/BLM/NP/wilderness/state…) where a region is
-      // downloaded; fall back to the basemap landuse cover/use elsewhere.
+      // Land type at the click (local; no network). Prefer OSM public lands
+      // (real ownership: NF/BLM/NP/wilderness/state…) where a pack or a
+      // downloaded area has them; fall back to the basemap landuse cover/use
+      // elsewhere.
       let publand = [];
-      try { publand = map.queryRenderedFeatures(e.point, { layers: _existing(["publiclands_fill"]) }); }
+      try { publand = map.queryRenderedFeatures(e.point, { layers: _existing(PUBLIC_LAND_FILLS) }); }
       catch { publand = []; }
       if (publand.length > 0) {
         const best = publand

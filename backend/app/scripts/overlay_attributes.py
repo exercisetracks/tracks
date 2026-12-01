@@ -54,11 +54,6 @@ OVERLAY_LAYERS = ("trails", "water", "areas", "infra", "landuse")
 #: overlay layer carries the `ov_` prefix (go-pmtiles/merged, server/join.go).
 OVERLAY_SOURCES = {"overlay": "", "tiles": "ov_"}
 
-#: GeoJSON sources filled with copies of overlay features at runtime, mapped to
-#: the overlay layer they copy. usePublicLandLabelRank writes the landuse
-#: label points, every property included, into `publicland_labels`.
-DERIVED_SOURCES = {"publicland_labels": "landuse"}
-
 _REPO = Path(__file__).resolve().parents[3]
 _STATIC = Path(__file__).resolve().parents[1] / "static"
 DEFAULT_STYLES = [_STATIC / "map_style.json", _STATIC / "backdrop_style_light.json",
@@ -114,8 +109,6 @@ def style_reads(style: dict) -> dict[str, dict[str, set[str]]]:
             sl = layer.get("source-layer") or ""
             if sl.startswith(prefix) and sl[len(prefix):] in OVERLAY_LAYERS:
                 target = sl[len(prefix):]
-        elif src in DERIVED_SOURCES:
-            target = DERIVED_SOURCES[src]
         if target is None:
             continue
         for part in ("filter", "layout", "paint"):

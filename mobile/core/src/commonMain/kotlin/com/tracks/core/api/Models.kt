@@ -1099,7 +1099,11 @@ data class PackCell(
     val cell: String,
     /** [west, south, east, north] */
     val bounds: List<Double> = emptyList(),
-    /** Whether the server has downloaded ground here; off it only the basemap is offered. */
+    /**
+     * Whether the server has downloaded ground here. Off it only the basemap
+     * and public lands are offered, the two cut from archives that are not
+     * limited to the downloaded areas.
+     */
     val covered: Boolean = false,
     val layers: Map<String, PackEntry> = emptyMap(),
 )
@@ -1116,6 +1120,23 @@ data class PackEntry(
 
 /** How a pack download answered. */
 data class PackResponse(val status: Int, val etag: String?, val contentLength: Long?)
+
+/**
+ * `GET /tiles/version`, the one part the phone reads: the regions whose public
+ * land the server draws from its public-lands pack. The style is written from
+ * the same list (the overlay's copy of a region's public land gives way to the
+ * pack's), so a change in it means the phone's copy of the style is out of
+ * date. The archive versions and the per-cell manifest beside it are cache
+ * keys the phone has no use for here, and are not decoded.
+ */
+@Serializable
+data class TileVersions(val publiclands: PublicLandsVersion? = null) {
+    /** Left out by the server when it has no pack, which is none. */
+    val publicLandRegions: List<String> get() = publiclands?.regions.orEmpty()
+}
+
+@Serializable
+data class PublicLandsVersion(val regions: List<String> = emptyList())
 
 
 @Serializable

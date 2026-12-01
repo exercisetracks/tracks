@@ -10,24 +10,25 @@ import {
   refreshTiles, // internally lazily calls ensureDemSource once tiles are healthy
   staleMergedTile,
   retryErroredTiles,
+  sameFilter,
 } from "./regionDownloadUtils";
 import { createStaleTileRecheck } from "./staleTileRecheck";
 import { currentTileVersions, parseTileVersions, sameTileVersions } from "../tileVersions";
+import { packRegions, samePackRegions } from "../style/layers/publiclands";
 
 // Whether a /api/tiles/version answer differs from the last one. `cells` is
 // the per-cell manifest, a fresh object on every answer, so it is compared by
 // what it holds: compared by identity, every poll read as a change and paid
-// for a health check and a refresh that found nothing to do.
+// for a health check and a refresh that found nothing to do. `publiclands`
+// (the installed packs' regions) is a fresh object too, and is compared the
+// same way, before the loop: absent means no pack, so an answer can change
+// it by leaving it out, which a loop over the new answer's keys never sees.
 export function tileVersionChanged(prev, next) {
+  if (!samePackRegions(packRegions(prev), packRegions(next))) return true;
   return Object.keys(next).some((k) => (k === "cells"
     ? !sameTileVersions(parseTileVersions(prev.cells), parseTileVersions(next.cells))
-    : next[k] !== prev[k]));
+    : k !== "publiclands" && next[k] !== prev[k]));
 }
-
-// Filters compared by what they say. Both sides are plain JSON (a style
-// expression and MapLibre's clone of one), so their serialisations match
-// exactly when the filters do.
-const sameFilter = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // The regions list, one request at a time. The map's first style waits for it
 // (useMapInit, to carry the trail mask) at the moment this hook's first load

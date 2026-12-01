@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useLayerToggles, initialToggles, LAYER_GROUPS } from '../pages/maps/hooks/useLayerToggles';
+import { useLayerToggles, initialToggles, layerVisibility, LAYER_GROUPS } from '../pages/maps/hooks/useLayerToggles';
+import { buildStyle } from '../pages/maps/style';
 import { firstStyle } from '../pages/maps/hooks/useMapInit';
+import { PUBLIC_LAND_FILLS } from '../pages/maps/hooks/usePointInfo';
 
 // The map used to open on the defaults every time, so a person who always
 // wanted activity tracks on switched them on at every visit.
@@ -92,5 +94,78 @@ describe('the saved layer choices on a fresh map', () => {
     const { result } = renderHook(() => useLayerToggles(map));
     result.current.applyInitial(map);
     expect(map.setLayoutProperty).toHaveBeenCalledWith('hillshade', 'visibility', 'none');
+  });
+});
+
+// Public lands are drawn twice over, from the pack and from the areas
+// (style/layers/publiclands.js), and the pieces that name their layers must
+// name all of them.
+describe('the public-land layers by name', () => {
+  const publicLands = () => firstStyle('http://localhost').layers.filter((l) => l.id.startsWith('publiclands'));
+
+  // A layer the toggle missed stays drawn with the toggle off, as the
+  // boundary tags once did.
+  it('switches every public-land layer of the style with its one toggle', () => {
+    const group = LAYER_GROUPS.find((g) => g.id === 'publiclands');
+    expect([...group.layers].sort()).toEqual(publicLands().map((l) => l.id).sort());
+  });
+
+  // A click reads its land type from these washes by id. Named after a
+  // layer that is gone, it reads nothing, and the panel falls back to the
+  // basemap's guess everywhere.
+  it('reads a click\'s land from every public-land wash', () => {
+    const washes = publicLands().filter((l) => l.type === 'fill').map((l) => l.id);
+    expect([...PUBLIC_LAND_FILLS].sort()).toEqual(washes.sort());
+  });
+});
+
+// Park and water-body names were under no switch, so they stayed on a map
+// with every label turned off; Place Labels now covers every place name.
+describe('place labels', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('every label and icon layer in the style answers to some switch', () => {
+    const switched = new Set(LAYER_GROUPS.flatMap((g) => g.layers));
+    // The long-trail badges follow Long Trails through their zoom range instead.
+    switched.add('osm_trails_route_icons');
+    const loose = buildStyle().layers
+      .filter((l) => l.type === 'symbol' && !switched.has(l.id))
+      .map((l) => l.id);
+    expect(loose).toEqual([]);
+  });
+
+  it('a public-land name shows only while both Public Lands and Place Labels are on', () => {
+    const base = initialToggles();
+    const names = ['publiclands_pack_labels', 'publiclands_overlay_labels',
+                   'publiclands_pack_boundary_labels', 'publiclands_overlay_boundary_labels'];
+    for (const [publiclands, labels, want] of [
+      [true, true, 'visible'], [false, true, 'none'], [true, false, 'none'], [false, false, 'none'],
+    ]) {
+      const vis = layerVisibility({ ...base, publiclands, labels });
+      for (const id of names) expect(vis.get(id)).toBe(want);
+    }
+    // The wash and band follow Public Lands alone.
+    expect(layerVisibility({ ...base, publiclands: true, labels: false }).get('publiclands_pack_fill')).toBe('visible');
+  });
+
+  it('turning Place Labels back on leaves the names of hidden public lands hidden', () => {
+    const map = { setLayoutProperty: vi.fn() };
+    const { result } = renderHook(() => useLayerToggles(map));
+    act(() => result.current.setVisibility('publiclands', false));
+    act(() => result.current.setVisibility('labels', false));
+    map.setLayoutProperty.mockClear();
+    act(() => result.current.setVisibility('labels', true));
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('publiclands_pack_labels', 'visibility', 'none');
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('labels_parks', 'visibility', 'visible');
+    expect(result.current.toggles.labels).toBe(true);
+  });
+
+  it('the first style hides the park names when Place Labels was left off', () => {
+    localStorage.setItem('tracks.map.layers', JSON.stringify({ labels: false }));
+    const style = firstStyle();
+    const layer = (id) => style.layers.find((l) => l.id === id);
+    expect(layer('labels_parks').layout.visibility).toBe('none');
+    expect(layer('publiclands_pack_labels').layout.visibility).toBe('none');
+    expect(layer('publiclands_pack_fill').layout.visibility).toBe('visible');
   });
 });

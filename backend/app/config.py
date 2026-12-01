@@ -26,6 +26,17 @@ class Settings(BaseSettings):
     # Used to extract z0-7 global DEM overview and per-region z7-15 DEM.
     dem_source_url: str = ""
 
+    # The index of public-lands packs (services.publiclands_packs): a JSON
+    # release asset listing each region's pack. This address is a placeholder
+    # until the maintainer publishes the first pack; until then the fetch finds
+    # nothing, and the map draws public lands from each area's own data as it
+    # always has. Whatever this says, only GitHub's release hosts are fetched
+    # from (publiclands_packs.ALLOWED_HOSTS). Empty turns the index off: only
+    # packs dropped into <map data>/publiclands/import/ are installed, which is
+    # also how a development or offline server keeps a pack of its own.
+    publiclands_index_url: str = (
+        "https://github.com/exercisetracks/tracks/releases/download/publiclands/index.json")
+
     # BRouter trail-snapping routing engine (internal Docker service).
     brouter_url: str = "http://brouter:17777"
     debug: bool = False

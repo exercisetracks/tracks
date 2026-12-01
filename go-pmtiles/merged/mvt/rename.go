@@ -45,7 +45,17 @@ const (
 // With no prefix the tile is appended untouched and not even parsed, as there
 // (mt:161-162): the basemaps' bytes go through whatever they are.
 func AppendRenamed(dst, tile []byte, prefix string) ([]byte, error) {
-	if prefix == "" {
+	return AppendRenamedWithout(dst, tile, prefix, nil)
+}
+
+// AppendRenamedWithout is AppendRenamed, leaving out each layer for which
+// drop is true. drop is given the layer's name and its message as they are
+// in tile, before the rename. A layer whose name cannot be read is never
+// left out, and goes on to be renamed or refused as AppendRenamed would; the
+// layers kept are byte for byte what AppendRenamed writes. A nil drop leaves
+// out nothing, at no cost.
+func AppendRenamedWithout(dst, tile []byte, prefix string, drop func(name, layer []byte) bool) ([]byte, error) {
+	if prefix == "" && drop == nil {
 		return append(dst, tile...), nil
 	}
 	i := 0
@@ -68,9 +78,16 @@ func AppendRenamed(dst, tile []byte, prefix string) ([]byte, error) {
 			dst = appendField(dst, number, payload)
 			continue
 		}
-		layer, err := renameLayer(payload, prefix)
-		if err != nil {
-			return nil, err
+		if drop != nil {
+			if name, ok := layerName(payload); ok && drop(name, payload) {
+				continue
+			}
+		}
+		layer := payload
+		if prefix != "" {
+			if layer, err = renameLayer(payload, prefix); err != nil {
+				return nil, err
+			}
 		}
 		dst = appendField(dst, 3, layer)
 	}

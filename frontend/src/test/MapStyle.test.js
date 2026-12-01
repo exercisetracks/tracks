@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { buildSources } from '../pages/maps/style/sources';
 import { buildStyle } from '../pages/maps/style';
+import { buildLabels } from '../pages/maps/style/layers/labels';
+import { overlayPublicLandFilters, packRegions } from '../pages/maps/style/layers/publiclands';
 
 describe('buildSources', () => {
   it('produces standard ZXY tile URLs, not pmtiles:// protocol', () => {
@@ -23,7 +26,7 @@ describe('buildSources', () => {
     expect(sources.overlay).toBeDefined();
     expect(sources.overlay.type).toBe('vector');
     expect(sources.overlay.tiles[0]).toMatch(/^\/api\/tiles\/master_overlay\/\{z\}\/\{x\}\/\{y\}\.mvt/);
-    expect(sources.overlay.minzoom).toBe(6);
+    expect(sources.overlay.minzoom).toBe(4);
     expect(sources.overlay.maxzoom).toBe(15);
     // The per-theme sources are gone — their layers now read `overlay`.
     for (const k of ['trails_osm', 'water_osm', 'areas_osm', 'infra_osm', 'landuse_osm']) {
@@ -115,7 +118,7 @@ describe('buildStyle', () => {
       // 55% wash from z8.5 to z13 — which reads as a DEM that never loaded.
       const ids = buildStyle('', { includeDem: true }).layers.map(l => l.id);
       const firstRoad = ids.findIndex(id => id.startsWith('roads'));
-      for (const fill of ['landcover_overview', 'veg_fill', 'publiclands_fill']) {
+      for (const fill of ['landcover_overview', 'veg_fill', 'publiclands_pack_fill', 'publiclands_overlay_fill']) {
         expect(ids.indexOf('hillshade')).toBeGreaterThan(ids.indexOf(fill));
         expect(ids.indexOf('hillshade_overview')).toBeGreaterThan(ids.indexOf(fill));
       }
@@ -220,7 +223,7 @@ describe('buildStyle', () => {
 describe('buildStyle merged (the web map)', () => {
   it('reads every vector archive from one source', () => {
     const style = buildStyle('', { merged: true });
-    for (const gone of ['basemap', 'overlay', 'routes_osm', 'contours']) {
+    for (const gone of ['basemap', 'overlay', 'routes_osm', 'contours', 'publiclands']) {
       expect(style.sources[gone]).toBeUndefined();
     }
     expect(style.sources.tiles.tiles[0]).toBe('/api/tiles/merged/{z}/{x}/{y}.mvt');
@@ -234,13 +237,10 @@ describe('buildStyle merged (the web map)', () => {
     const plain = buildStyle();
     const merged = buildStyle('', { merged: true });
     const byId = Object.fromEntries(merged.layers.map((l) => [l.id, l]));
-    const expectPrefix = { basemap: '', overlay: 'ov_', routes_osm: 'rt_', contours: 'ct_' };
-    // The one exception: the ranked public-land names leave the merged source
-    // for a GeoJSON source of their own (PublicLandLabelRank.test.js).
-    const ownSource = new Set(['publiclands_labels']);
+    const expectPrefix = { basemap: '', overlay: 'ov_', routes_osm: 'rt_', contours: 'ct_', publiclands: 'pl_' };
     let checked = 0;
     for (const layer of plain.layers) {
-      if (!(layer.source in expectPrefix) || ownSource.has(layer.id)) continue;
+      if (!(layer.source in expectPrefix)) continue;
       expect(byId[layer.id].source).toBe('tiles');
       expect(byId[layer.id]['source-layer']).toBe(expectPrefix[layer.source] + layer['source-layer']);
       checked++;
@@ -308,8 +308,9 @@ describe('green spaces', () => {
     const ids = layers.map((l) => l.id);
     const parks = layers.find((l) => l.id === 'landuse_parks');
     expect(parks.filter[2][1]).toEqual(expect.arrayContaining(['park', 'golf_course', 'pitch', 'grass', 'garden']));
-    for (const wash of ['landcover_overview', 'public_lands_fill']) {
-      if (ids.includes(wash)) expect(ids.indexOf('landuse_parks'), wash).toBeGreaterThan(ids.indexOf(wash));
+    for (const wash of ['landcover_overview', 'publiclands_pack_fill', 'publiclands_overlay_fill']) {
+      expect(ids, wash).toContain(wash);
+      expect(ids.indexOf('landuse_parks'), wash).toBeGreaterThan(ids.indexOf(wash));
     }
     expect(ids).toContain('labels_parks');
   });
@@ -379,5 +380,159 @@ describe("features fade in and labels share space", () => {
       expect(layer.layout["icon-allow-overlap"]).toBe(true);
       expect(layer.layout["text-allow-overlap"]).not.toBe(true);
     }
+  });
+});
+
+// Public lands come from two archives (docs/public-lands-plan.md): a region's
+// pack, unclipped, and each downloaded area's overlay, clipped to its ground.
+// Every feature has to draw from exactly one of them. Drawn from both, each
+// public land inside an area is washed twice as dark and its border banded
+// twice; drawn from neither, it is gone.
+describe('public lands from the pack and from the areas', () => {
+  const NAMES = ['fill', 'outline', 'labels', 'boundary_labels'];
+  // Region codes are ISO 3166-1 alpha-2; these two are from its user-assigned
+  // range, and stand for any region.
+  const PACKED = 'xa';
+  const OTHER = 'xb';
+  // A feature each layer draws, as MapLibre hands it to the filter: type 1 is
+  // a point, 3 a polygon.
+  const SAMPLE = {
+    fill: [{}, { type: 3, zoom: 12 }],
+    outline: [{}, { type: 3, zoom: 12 }],
+    labels: [{ label: 1, label_z: 4 }, { type: 1, zoom: 12 }],
+    boundary_labels: [{ edge_label: 1 }, { type: 1, zoom: 14 }],
+  };
+  const layerOf = (style, id) => style.layers.find((l) => l.id === id);
+  const passes = (layer, properties, { type, zoom }) =>
+    featureFilter(layer.filter, layer.id).filter({ zoom }, { type, properties });
+
+  it('builds every public-land layer once from the pack and once from the overlay', () => {
+    const merged = buildStyle('', { merged: true });
+    const served = buildStyle('', { includeDem: true });
+    const ids = merged.layers.map((l) => l.id).filter((id) => id.startsWith('publiclands'));
+    expect(ids.sort()).toEqual(NAMES.flatMap((n) => [`publiclands_overlay_${n}`, `publiclands_pack_${n}`]).sort());
+    for (const n of NAMES) {
+      expect(layerOf(merged, `publiclands_pack_${n}`)).toMatchObject({ source: 'tiles', 'source-layer': 'pl_landuse' });
+      expect(layerOf(merged, `publiclands_overlay_${n}`)).toMatchObject({ source: 'tiles', 'source-layer': 'ov_landuse' });
+      expect(layerOf(served, `publiclands_pack_${n}`)).toMatchObject({ source: 'publiclands', 'source-layer': 'landuse' });
+      expect(layerOf(served, `publiclands_overlay_${n}`)).toMatchObject({ source: 'overlay', 'source-layer': 'landuse' });
+    }
+  });
+
+  // The pack is built z4-12. Declared deeper, every z13+ tile would be a 404
+  // asked for again on every visit, as the DEM's were.
+  it('reads the pack from its own archive, z4-12, overzoomed above', () => {
+    const { publiclands } = buildSources('7');
+    expect(publiclands).toMatchObject({ type: 'vector', minzoom: 4, maxzoom: 12 });
+    expect(publiclands.tiles).toEqual(['/api/tiles/master_publiclands/{z}/{x}/{y}.mvt?v=7']);
+  });
+
+  it('hides an overlay feature only where its region has a pack installed', () => {
+    const style = buildStyle('', { merged: true, packRegions: [PACKED] });
+    for (const n of NAMES) {
+      const [properties, at] = SAMPLE[n];
+      const overlay = layerOf(style, `publiclands_overlay_${n}`);
+      const pack = layerOf(style, `publiclands_pack_${n}`);
+      expect(passes(overlay, { ...properties, region: PACKED }, at), n).toBe(false);
+      expect(passes(overlay, { ...properties, region: OTHER }, at), n).toBe(true);
+      // Land outside every region carries no region, and only an area has it.
+      expect(passes(overlay, properties, at), n).toBe(true);
+      expect(passes(pack, { ...properties, region: PACKED }, at), n).toBe(true);
+    }
+    // With no pack installed, the overlay draws all of its land, as it always did.
+    const unpacked = buildStyle('', { merged: true });
+    for (const n of NAMES) {
+      const [properties, at] = SAMPLE[n];
+      expect(passes(layerOf(unpacked, `publiclands_overlay_${n}`), { ...properties, region: PACKED }, at), n).toBe(true);
+    }
+  });
+
+  // The names are ranked when the tiles are built (backend
+  // app.services.landuse_labels); nothing ranks them in the browser any more,
+  // so the filter alone decides which show.
+  it('shows a centre name from its ranked zoom, and an unranked one from z11', () => {
+    const names = layerOf(buildStyle('', { merged: true }), 'publiclands_pack_labels');
+    const point = (zoom) => ({ type: 1, zoom });
+    expect(passes(names, { label: 1, label_z: 7 }, point(6))).toBe(false);
+    expect(passes(names, { label: 1, label_z: 7 }, point(7))).toBe(true);
+    expect(passes(names, { label: 1, label_z: 7 }, point(15))).toBe(true);
+    // From an overlay built before the ranks were baked in.
+    expect(passes(names, { label: 1 }, point(10))).toBe(false);
+    expect(passes(names, { label: 1 }, point(11))).toBe(true);
+    // The centre point only: the edge samples are the boundary labels'.
+    expect(passes(names, { edge_label: 1, label_z: 4 }, point(15))).toBe(false);
+    expect(passes(names, { label: 1, label_z: 4 }, { type: 3, zoom: 15 })).toBe(false);
+  });
+
+  // The numbers are the plan's table ("The look"), tuned against screenshots.
+  it('fades in from z4 with the state names, at the plan\'s weights', () => {
+    const style = buildStyle('', { merged: true });
+    for (const archive of ['pack', 'overlay']) {
+      const fill = layerOf(style, `publiclands_${archive}_fill`);
+      const band = layerOf(style, `publiclands_${archive}_outline`);
+      const names = layerOf(style, `publiclands_${archive}_labels`);
+      expect([fill.minzoom, band.minzoom, names.minzoom]).toEqual([4, 4, 4]);
+      expect(fill.paint['fill-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 0, 4.6, 0.22, 8.5, 0.22, 11, 0.10, 15, 0.09]);
+      expect(band.paint['line-width']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 0.6, 6, 1.0, 11, 2.4, 14, 3.4]);
+      expect(band.paint['line-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 0, 4.6, 0.65, 12, 0.85]);
+      expect(names.layout['text-size']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 11, 7, 12.5, 11, 14.5, 14, 17]);
+      expect(names.paint['text-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 4, 0, 4.6, 0.95]);
+    }
+  });
+
+  // A little more contrast than the old halfway band, "not by a lot": 40% of
+  // the way from a category's deep edge to its wash. For a national forest
+  // that is #2A4C16 lifted toward #9CCB7E.
+  it('draws the border band 40% of the way from the deep edge to the wash', () => {
+    const band = layerOf(buildStyle(), 'publiclands_pack_outline').paint['line-color'];
+    expect(band[band.indexOf('forest') + 1]).toBe('#587f40');
+  });
+
+  it('lays both washes under both bands, and the names where they were', () => {
+    const ids = buildStyle('', { merged: true }).layers.map((l) => l.id);
+    const at = (id) => ids.indexOf(id);
+    // The pack's first in each pair, so where both draw (an overlay built
+    // before the region tags) the overlay's own z15 detail lies on top.
+    const stack = ['fill', 'outline'].flatMap((n) => [`publiclands_pack_${n}`, `publiclands_overlay_${n}`]);
+    expect(stack.map(at)).toEqual(stack.map(at).sort((a, b) => a - b));
+    expect(at('publiclands_overlay_outline')).toBeLessThan(ids.findIndex((id) => id.startsWith('roads')));
+    // The boundary tags collide, so they go below every other label, which
+    // claims its space first; the centre names go above the place names.
+    const placeNames = buildLabels().map((l) => at(l.id)).filter((i) => i >= 0);
+    const edges = ['pack', 'overlay'].map((a) => at(`publiclands_${a}_boundary_labels`));
+    const centres = ['pack', 'overlay'].map((a) => at(`publiclands_${a}_labels`));
+    expect(placeNames.length).toBeGreaterThan(5);
+    expect(Math.max(...edges)).toBeLessThan(Math.min(...placeNames));
+    expect(Math.max(...placeNames)).toBeLessThan(Math.min(...centres));
+  });
+
+  // refreshTiles brings a map whose regions changed to these filters, and
+  // compares before writing. Built from other code, they would differ by a
+  // byte, and every check would reload the whole merged source.
+  it('refilters a map to exactly what a fresh style would be built with', () => {
+    const style = buildStyle('', { merged: true, packRegions: [PACKED, OTHER] });
+    const filters = overlayPublicLandFilters([PACKED, OTHER]);
+    expect(Object.keys(filters).sort()).toEqual(NAMES.map((n) => `publiclands_overlay_${n}`).sort());
+    for (const [id, filter] of Object.entries(filters)) expect(layerOf(style, id).filter).toEqual(filter);
+  });
+
+  // The served style is generated with no region; the plan has the server
+  // write the installed ones in as it serves it, and the list is in the same
+  // place in every overlay filter for that.
+  it('generates the served style with no region hidden, the list last in each overlay filter', () => {
+    const served = buildStyle('', { includeDem: true });
+    for (const n of NAMES) {
+      expect(layerOf(served, `publiclands_overlay_${n}`).filter.at(-1))
+        .toEqual(['any', ['!', ['has', 'region']], ['!', ['in', ['get', 'region'], ['literal', []]]]]);
+    }
+  });
+
+  it('reads the installed regions from the version answer, and none from one without', () => {
+    expect(packRegions(null)).toEqual([]);
+    expect(packRegions({ merged: '1' })).toEqual([]);
+    expect(packRegions({ publiclands: {} })).toEqual([]);
+    expect(packRegions({ publiclands: { regions: PACKED } })).toEqual([]);
+    // Sorted and without repeats, so one set of regions always builds one filter.
+    expect(packRegions({ publiclands: { regions: [OTHER, PACKED, OTHER, 3] } })).toEqual([PACKED, OTHER]);
   });
 });

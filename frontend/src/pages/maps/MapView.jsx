@@ -10,7 +10,6 @@ import { useDownloadStatus } from "./hooks/useDownloadStatus";
 import { useLayerToggles } from "./hooks/useLayerToggles";
 import { useRegionDownload } from "./hooks/useRegionDownload";
 import { usePoiSearch } from "./hooks/usePoiSearch";
-import { usePublicLandLabelRank } from "./hooks/usePublicLandLabelRank";
 import { useGridOverlay } from "./hooks/useGridOverlay";
 import { use3D } from "./hooks/use3D";
 import { useTilePrefetch } from "./hooks/useTilePrefetch";
@@ -132,9 +131,6 @@ export default function MapView() {
   // search box and covered the results.
   const pointCloseRef = useRef(null);
   const search = usePoiSearch(map, ready, { onTyping: () => pointCloseRef.current?.() });
-  // Grid-ranks the public-land area names (grant-once, pan-stable) — the layer
-  // starts filtered to nothing and this hook owns its filter.
-  usePublicLandLabelRank(map, ready);
   // 3D camera/terrain state, lifted here so the toolbar, the grid overlay, and the
   // layer panel all share one is3D truth (the grid is force-hidden in 3D).
   const { is3D, toggle: toggle3D, orbitTo } = use3D(map, ready);
