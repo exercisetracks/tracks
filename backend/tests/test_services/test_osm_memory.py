@@ -53,6 +53,18 @@ def test_one_source_read_whole_is_a_temp_name_not_the_cache(tmp_path, osmium_cal
     assert osmium_calls == []
 
 
+def test_reading_the_sources_whole_is_refused_on_a_disk_too_small_for_it(tmp_path, osmium_calls, monkeypatch):
+    """The build's disk check sizes the area from its box; read whole, the
+    export is several times larger and filled the disk after the merge."""
+    from collections import namedtuple
+    monkeypatch.setattr(machine, "available_bytes", lambda: 3 * 1024**3)
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr("shutil.disk_usage", lambda path: usage(0, 0, 1 << 29))
+    with pytest.raises(RuntimeError, match="Not enough disk space"):
+        osmium_runner._extract_region((0, 0, 1, 1), _sources(tmp_path, 2))
+    assert osmium_calls == []
+
+
 def test_with_room_the_box_is_cut_out(tmp_path, osmium_calls, monkeypatch):
     monkeypatch.setattr(machine, "available_bytes", lambda: 16 * 1024**3)
     osmium_runner._extract_region((0, 0, 1, 1), _sources(tmp_path, 2))

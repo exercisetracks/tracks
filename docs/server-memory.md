@@ -66,8 +66,12 @@ Geofabrik's extracts already hold their relations whole, so national forests
 stay whole on either route.
 
 This route reads more data, so it needs more scratch disk: the export was
-6.9 GB against 2.6 GB for the large area above. The disk check before a build
-(`preflight_disk`) sizes the area from its box and does not yet account for this.
+6.9 GB against 2.6 GB for the large area above. An export comes out 4.5–6×
+the size of its source PBF, so before merging, the route checks for 7× the
+sources' size free (`WHOLE_SCRATCH`) and fails the area with a disk-space
+error if it is short. The build's first check (`preflight_disk`) cannot do
+this: it runs before the sources are downloaded, and sizes the area from its
+box.
 
 ## Reading free memory
 

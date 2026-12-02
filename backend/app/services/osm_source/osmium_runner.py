@@ -276,12 +276,37 @@ def _temp_pbf() -> Path:
     return Path(out)
 
 
+#: Scratch disk the whole-sources route takes, per byte of source: the merged
+#: sources (1x) and their GeoJSON export beside them, measured at 4.5-6x the
+#: PBF (docs/server-memory.md).
+WHOLE_SCRATCH = 7
+
+
+def _check_whole_disk(sources: list[Path]) -> None:
+    """Refuse the whole-sources route on a disk that cannot hold its scratch.
+
+    The build's own disk check (map_builds.preflight_disk) sizes the area from
+    its box, before the sources are downloaded: on this route the export is of
+    every source whole, several times larger, and would fill the disk part way
+    through, after the download and the merge.
+    """
+    import shutil
+    need = sum(p.stat().st_size for p in sources) * WHOLE_SCRATCH + (1 << 30)
+    free = shutil.disk_usage(_osm_dir()).free
+    if free < need:
+        raise RuntimeError(
+            f"Not enough disk space on the server: with too little memory to cut this area "
+            f"out of its OSM extracts, they are read whole, which needs about "
+            f"{need / 1e9:.1f} GB free and {free / 1e9:.1f} GB is")
+
+
 def _whole_sources(sources: list[Path], cancel=None) -> Path | None:
     """The sources themselves, as one temp PBF the caller may delete: the
     route for a server without the memory to cut the box out of them
     (EXTRACT_BYTES). Everything downstream keeps only what reaches the box,
     so the result is the same, read from more data. A merge streams its
     inputs; one source is linked, not copied."""
+    _check_whole_disk(sources)
     out = _temp_pbf()
     if len(sources) == 1:
         try:
