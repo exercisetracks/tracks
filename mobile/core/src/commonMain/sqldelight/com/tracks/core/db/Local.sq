@@ -146,6 +146,38 @@ SELECT json_extract(detail, '$.pace_curve') AS curve
 FROM local_activity
 WHERE rowid = ? AND json_type(detail, '$.pace_curve') = 'object';
 
+-- One activity's summary alone. Through selectActivity, every read of a
+-- summary also read the detail, every GPS point of it, which on SQLCipher
+-- means decrypting it, only to drop it.
+activitySummary:
+SELECT summary FROM local_activity WHERE uid = ?;
+
+-- The two parts of a detail that matching a workout replays
+-- (LocalMatchEffects): the power curve, for a field test, and the recorded
+-- strength sets. Each only when it is the object or array the replay reads;
+-- anything else it ignores, so it is left out here too. Parsing the whole
+-- detail for them, for every matched workout on every replay, was a
+-- noticeable part of a cold start.
+matchDetailAt:
+SELECT CASE json_type(detail, '$.power_curve') WHEN 'object' THEN json_extract(detail, '$.power_curve') END AS power_curve,
+       CASE json_type(detail, '$.strength_sets') WHEN 'array' THEN json_extract(detail, '$.strength_sets') END AS strength_sets
+FROM local_activity WHERE uid = ?;
+
+-- One field of one activity's samples, with each sample's time: what the
+-- auto thresholds' best 20 minutes are worked out from. Through detailJson
+-- every sample of every field was built into a Kotlin JSON tree to read
+-- these two, about an eighth of a cold start; SQLite's JSON reader picks
+-- them out without building anything. Only numbers count as values, which
+-- is all the parser writes there. Order is the array's (json_each's key).
+seriesAt:
+SELECT json_extract(json_each.value, '$.recorded_at') AS recorded_at,
+       CAST(json_extract(json_each.value, '$.' || :field) AS REAL) AS value
+FROM local_activity, json_each(local_activity.detail, '$.data_points')
+WHERE local_activity.uid = :uid
+  AND json_type(json_each.value, '$.' || :field) IN ('integer', 'real')
+  AND json_type(json_each.value, '$.recorded_at') = 'text'
+ORDER BY json_each.key;
+
 -- Whether the day table changed since a stamp was taken: every day is
 -- written by INSERT OR REPLACE (a new rowid) and only ever removed all at
 -- once, so the count and the highest rowid move on every write.

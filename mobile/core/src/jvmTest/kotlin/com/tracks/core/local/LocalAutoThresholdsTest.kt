@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -121,6 +122,46 @@ class LocalAutoThresholdsTest {
         assertNull(w.sources.importThresholds().ftp)
         w.sources.replica.edit("activity", "r1", mapOf("sport" to JsonPrimitive("cycling")))
         assertEquals(285.0, w.sources.importThresholds().ftp)
+    }
+
+    /**
+     * The series is read by SQLite now, not from the parsed detail. It must
+     * be the same points: numbers only, each with its time, in time order.
+     */
+    @Test
+    fun a_series_is_read_as_the_parsed_detail_holds_it() {
+        val w = world()
+        val t0 = 1_790_000_000L
+        val points = buildJsonArray {
+            add(buildJsonObject { put("recorded_at", isoAt(t0 + 120)); put("power", 251.5) })
+            add(buildJsonObject { put("recorded_at", isoAt(t0)); put("power", 240) })
+            add(buildJsonObject { put("recorded_at", isoAt(t0 + 60)); put("power", JsonNull) })
+            add(buildJsonObject { put("recorded_at", isoAt(t0 + 180)) })
+            add(buildJsonObject { put("power", 300) })
+            add(buildJsonObject { put("recorded_at", isoAt(t0 + 240)); put("power", "high") })
+            add(buildJsonObject { put("recorded_at", isoAt(t0 + 300)); put("power", true) })
+            add(buildJsonObject { put("recorded_at", "2026-09-25 07:00:00+02:00"); put("power", 260) })
+            add(buildJsonObject { put("recorded_at", isoAt(t0 + 360)); put("power", 0) })
+            add(JsonPrimitive(5))
+        }
+        val detail = buildJsonObject { put("data_points", points) }
+        w.library.q.upsertActivity("s1", "sha", null, isoAt(t0), "cycling", null, null, 600, null,
+            null, null, null, null, null, null, null, null, null, null, "{}", detail.toString())
+
+        // What series() was before: every point of the parsed detail.
+        val parsed = w.library.detailJson("s1")!!["data_points"] as kotlinx.serialization.json.JsonArray
+        val before = parsed.mapNotNull { p ->
+            val o = p as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val v = (o["power"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.doubleOrNull ?: return@mapNotNull null
+            val t = (o["recorded_at"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+                ?.let(LocalAutoThresholds::epochSeconds) ?: return@mapNotNull null
+            t to v
+        }.sortedBy { it.first }
+        val now = w.library.series("s1", "power")
+            .mapNotNull { (at, v) -> LocalAutoThresholds.epochSeconds(at)?.let { it to v } }.sortedBy { it.first }
+
+        assertEquals(listOf(t0 + 0.0 to 240.0, t0 + 120.0 to 251.5, t0 + 360.0 to 0.0), now)
+        assertEquals(before, now)
     }
 
     @Test

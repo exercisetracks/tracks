@@ -30,7 +30,10 @@ import kotlinx.serialization.json.longOrNull
  */
 class LocalMatchEffects(private val sources: LocalSources, private val library: LocalLibrary) {
 
-    /** One matched workout, with its activity's parsed summary and detail. */
+    /**
+     * One matched workout, with its activity's parsed summary and the parts of
+     * its detail the replays read ([LocalLibrary.matchDetail]).
+     */
     class Matched(val workout: SyncedRow, val summary: JsonObject, val detail: JsonObject?, val startedAt: String)
 
     /** Every workout matched to an activity this phone holds, oldest activity first. */
@@ -38,7 +41,7 @@ class LocalMatchEffects(private val sources: LocalSources, private val library: 
         sources.replica.rows("planned_workout").mapNotNull { w ->
             val uid = w.str("completed_activity_uid") ?: return@mapNotNull null
             val summary = library.summaryJson(uid) ?: return@mapNotNull null
-            Matched(w, summary, library.detailJson(uid), summary.s("started_at") ?: "")
+            Matched(w, summary, library.matchDetail(uid), summary.s("started_at") ?: "")
         }.sortedWith(compareBy<Matched>({ it.startedAt }, { it.workout.uid }))
 
     /** `_update_fingerprint` replayed: the fingerprint for one sport family. */

@@ -168,7 +168,19 @@ class LocalLibrary(
 
     /** The parser's `activity` dict for one activity, as JSON. */
     fun summaryJson(uid: String): JsonObject? =
-        activity(uid)?.let { TracksJson.parseToJsonElement(it.summary).jsonObject }
+        q.activitySummary(uid).executeAsOneOrNull()?.let { TracksJson.parseToJsonElement(it).jsonObject }
+
+    /**
+     * Just `power_curve` and `strength_sets` of [detailJson], each only when
+     * it is an object or an array — what a matched workout's replay reads —
+     * picked out by SQLite rather than by parsing the whole detail.
+     */
+    fun matchDetail(uid: String): JsonObject? = q.matchDetailAt(uid).executeAsOneOrNull()?.let { r ->
+        JsonObject(buildMap {
+            r.power_curve?.let { put("power_curve", TracksJson.parseToJsonElement(it)) }
+            r.strength_sets?.let { put("strength_sets", TracksJson.parseToJsonElement(it)) }
+        })
+    }
 
     /** The parser's children — `data_points`, `laps`, `strength_sets`, curves — as JSON. */
     fun detailJson(uid: String): JsonObject? =
@@ -202,6 +214,14 @@ class LocalLibrary(
         curves.keys.retainAll(seen)
         curves.mapNotNull { (uid, v) -> v.second?.let { uid to it } }.toMap()
     }
+
+    /**
+     * One numeric field of an activity's samples, as (`recorded_at`, value)
+     * in the order recorded — read by SQLite, not by parsing the detail
+     * (see the `seriesAt` query).
+     */
+    fun series(uid: String, field: String): List<Pair<String, Double>> =
+        q.seriesAt(field, uid).executeAsList().mapNotNull { r -> r.recorded_at?.let { at -> r.value_?.let { at to it } } }
 
     /**
      * Each activity's row, by uid, read without its detail: the key for

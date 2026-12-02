@@ -4,11 +4,8 @@ package com.tracks.core.local
 
 import com.tracks.core.fit.decode.CivilDate
 import com.tracks.core.metrics.AutoThresholds
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 
 /**
  * Auto max HR, threshold HR and FTP from this phone's whole history — the
@@ -70,16 +67,8 @@ class LocalAutoThresholds(private val sources: LocalSources, private val library
     }
 
     /** One stored series as (epoch seconds, value), time order, nulls dropped — `_best_rolling_avg`'s query. */
-    private fun series(uid: String, field: String): List<Pair<Double, Double>> {
-        val points = library.detailJson(uid)?.get("data_points") as? JsonArray ?: return emptyList()
-        return points.mapNotNull { p ->
-            val o = p as? JsonObject ?: return@mapNotNull null
-            val v = (o[field] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.doubleOrNull ?: return@mapNotNull null
-            val t = (o["recorded_at"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
-                ?.let(::epochSeconds) ?: return@mapNotNull null
-            t to v
-        }.sortedBy { it.first }
-    }
+    private fun series(uid: String, field: String): List<Pair<Double, Double>> =
+        library.series(uid, field).mapNotNull { (at, v) -> epochSeconds(at)?.let { it to v } }.sortedBy { it.first }
 
     companion object {
         /**

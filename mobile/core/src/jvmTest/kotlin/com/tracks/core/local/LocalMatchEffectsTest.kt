@@ -135,4 +135,31 @@ class LocalMatchEffectsTest {
         assertEquals(1, squat.sessionsCompleted)
         assertEquals(24.0, squat.lastWeightKg)
     }
+
+    /**
+     * The replay reads a matched activity's power curve and sets through
+     * SQLite now, not the whole parsed detail: the same values, and what the
+     * replay ignored (a curve that is not an object, sets that are not an
+     * array) still left out.
+     */
+    @Test
+    fun a_matched_activity_gives_the_replay_what_its_detail_holds() {
+        val w = world()
+        w.activity("a1", "2026-09-01T07:00:00+00:00", "strength_training", best20 = 251.5,
+            sets = listOf(Triple("Goblet Squat", 24.0, 10)))
+        val full = w.library.detailJson("a1")!!
+        assertEquals(
+            kotlinx.serialization.json.JsonObject(mapOf("power_curve" to full["power_curve"]!!, "strength_sets" to full["strength_sets"]!!)),
+            w.library.matchDetail("a1"),
+        )
+
+        val odd = buildJsonObject {
+            put("power_curve", "not a curve"); put("strength_sets", buildJsonObject { put("x", 1) })
+            put("data_points", buildJsonArray { add(buildJsonObject { put("power", 300) }) })
+        }
+        w.library.q.upsertActivity("a2", "sha-a2", null, "2026-09-02T07:00:00+00:00", "cycling", null, null, 60, null,
+            null, null, null, null, null, null, null, null, null, null, "{}", odd.toString())
+        assertEquals(kotlinx.serialization.json.JsonObject(emptyMap()), w.library.matchDetail("a2"))
+        assertNull(w.library.matchDetail("missing"))
+    }
 }
