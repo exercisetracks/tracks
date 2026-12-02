@@ -16,7 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.tracks.device.garmin.live.LiveActivity
@@ -343,19 +343,16 @@ class WatchSyncRunner(private val container: AppContainer) {
      *
      * The activity being recorded is the one file a sync during it cannot
      * have, and it is the one the person most wants. Rather than leave it
-     * for the next hourly run, ask the watch every couple of minutes whether
-     * it is still recording, and sync as soon as it says it is not.
+     * for the next hourly run, sync as soon as the watch says it is not
+     * recording. WatchManager keeps that answer at most half a minute stale
+     * while the watch is connected, so this only waits for it. It used to ask
+     * the watch itself every two minutes, and went on waking the phone to ask
+     * for as long as a watch that left mid-recording stayed out of range.
      */
     private fun syncAfterRecording() {
         if (afterRecording?.isActive == true) return
         afterRecording = detached.launch {
-            while (true) {
-                delay(AFTER_RECORDING_POLL_MS)
-                runCatching { container.watch.requestActivityStatus() }
-                // The answer arrives on the BLE thread; give it a moment.
-                delay(5_000)
-                if (!LiveActivity.recording) break
-            }
+            LiveActivity.track.first { !LiveActivity.recording }
             Log.i(TAG, "the watch has finished recording; syncing what it saved")
             runOnce()
         }
@@ -413,7 +410,6 @@ class WatchSyncRunner(private val container: AppContainer) {
         const val TAG = "TracksWatchSync"
 
         /** How often [syncAfterRecording] asks whether the recording has ended. */
-        const val AFTER_RECORDING_POLL_MS = 2 * 60 * 1000L
 
         /**
          * The PULL step, given what came off and what the watch refused.

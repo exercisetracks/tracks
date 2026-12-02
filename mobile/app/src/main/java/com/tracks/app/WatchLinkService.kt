@@ -123,6 +123,7 @@ class WatchLinkService : Service() {
                 connection = container.watch.connection,
                 connect = { container.watch.connect() },
                 wake = bluetoothTurnedOn(),
+                nudge = phoneUnlocked(),
             ).keepConnected()
             // Only reached when nothing is paired.
             stopSelf()
@@ -150,6 +151,20 @@ class WatchLinkService : Service() {
         ContextCompat.registerReceiver(
             this@WatchLinkService, receiver,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        awaitClose { unregisterReceiver(receiver) }
+    }
+
+    /** One emission each time the phone is unlocked (WatchLink's `nudge`). */
+    private fun phoneUnlocked(): Flow<Unit> = callbackFlow {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                trySend(Unit)
+            }
+        }
+        ContextCompat.registerReceiver(
+            this@WatchLinkService, receiver,
+            IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         awaitClose { unregisterReceiver(receiver) }
     }

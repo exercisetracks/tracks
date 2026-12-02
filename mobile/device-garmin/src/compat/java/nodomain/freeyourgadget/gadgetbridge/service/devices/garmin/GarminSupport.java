@@ -720,10 +720,8 @@ public class GarminSupport extends AbstractBTLESingleDeviceSupport implements IC
             return;
         }
         fastConnection = transferring;
-        final int priority = transferring
-                ? BluetoothGatt.CONNECTION_PRIORITY_HIGH
-                : BluetoothGatt.CONNECTION_PRIORITY_BALANCED;
-        LOG.debug("Requesting {} connection priority", transferring ? "high" : "balanced");
+        final int priority = connectionPriority(transferring, getDevicePrefs().getConnectionPriorityLowPower());
+        LOG.debug("Requesting {} connection priority", transferring ? "high" : "idle");
         try {
             createTransactionBuilder("connection priority")
                     .requestConnectionPriority(priority)
@@ -733,6 +731,25 @@ public class GarminSupport extends AbstractBTLESingleDeviceSupport implements IC
             // broken one, and the transfer is already under way.
             LOG.warn("Could not change the connection priority", e);
         }
+    }
+
+    /**
+     * The priority for a link that is or is not moving files.
+     *
+     * <p>Idle is what the connection opened at (AbstractBTLESingleDeviceSupport
+     * sets it at service discovery from the same preference): low power, unless
+     * the device has it turned off. This used to drop back to balanced instead,
+     * so after the first transfer of a connection the idle link, which may last
+     * all day, held a connection interval about three times as fast as the one
+     * it started with, to carry next to nothing.
+     */
+    static int connectionPriority(final boolean transferring, final boolean lowPowerIdle) {
+        if (transferring) {
+            return BluetoothGatt.CONNECTION_PRIORITY_HIGH;
+        }
+        return lowPowerIdle
+                ? BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER
+                : BluetoothGatt.CONNECTION_PRIORITY_BALANCED;
     }
 
     /**

@@ -152,14 +152,17 @@ object PackJobs {
      */
     private suspend fun awaitServerBuilds(container: com.tracks.app.AppContainer, notify: (Progress) -> Unit) {
         val ctx = container.appContext
+        val power = ctx.getSystemService(android.os.PowerManager::class.java)
+        var unreachable = 0
         while (true) {
             val requests = com.tracks.app.map.PendingRegions.requests(ctx)
             if (requests.isEmpty()) return
             val regions = runCatching { container.client().mapRegions() }.getOrNull()
             if (regions == null) {
-                kotlinx.coroutines.delay(15_000)
+                kotlinx.coroutines.delay(retryAfterMs(unreachable++))
                 continue
             }
+            unreachable = 0
             val byId = regions.associateBy { it.id }
             var building: com.tracks.core.api.MapRegion? = null
             for ((id, req) in requests) {
@@ -176,10 +179,24 @@ object PackJobs {
                     text = r.detail ?: "Waiting to start…",
                     fraction = if (r.status == "queued") null else (r.progress / 100.0).toFloat().coerceIn(0f, 1f),
                 ))
-                kotlinx.coroutines.delay(5_000)
+                kotlinx.coroutines.delay(buildPollMs(power?.isInteractive != false))
             }
         }
     }
+
+    /**
+     * How long to wait before asking about a build again. A large area takes
+     * the server an hour or more, and a poll every few seconds keeps a mobile
+     * radio from ever dropping to idle: it stays up for seconds after each
+     * request. Every few seconds is worth it only while someone can see the
+     * notification move.
+     */
+    internal fun buildPollMs(screenOn: Boolean): Long = if (screenOn) 5_000L else 30_000L
+
+    /** A server that cannot be reached is asked again less and less often:
+     *  15 s, doubling, then every five minutes. */
+    internal fun retryAfterMs(failures: Int): Long =
+        (15_000L shl failures.coerceAtMost(5)).coerceAtMost(5 * 60_000L)
 
     /**
      * Routing data and the offline search index for every area whose packs are

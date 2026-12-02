@@ -60,6 +60,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1433,15 +1436,22 @@ class WatchManager(
         // reports go quiet. A pause, a stop and a save all end the reports
         // without a word, and the recording banner and the dashboard's start
         // button go by what it last said; this keeps that at most half a
-        // minute stale. Silent while reports flow, and while nothing records.
+        // minute stale. Silent while reports flow, and while nothing records:
+        // the timer itself runs only during a recording, rather than waking
+        // the phone three times a minute all day to find nothing recording.
         feedJobs += scope.launch {
             val live = com.tracks.device.garmin.live.LiveActivity
-            while (true) {
-                kotlinx.coroutines.delay(RECORDING_CHECK_MS)
-                if (live.recording && live.now() - live.track.value.updatedAt > RECORDING_QUIET_MS) {
-                    requestActivityStatus()
+            live.track
+                .map { live.recording }
+                .distinctUntilChanged()
+                .collectLatest { recording ->
+                    while (recording) {
+                        kotlinx.coroutines.delay(RECORDING_CHECK_MS)
+                        if (live.now() - live.track.value.updatedAt > RECORDING_QUIET_MS) {
+                            requestActivityStatus()
+                        }
+                    }
                 }
-            }
         }
 
         lastMusic = null

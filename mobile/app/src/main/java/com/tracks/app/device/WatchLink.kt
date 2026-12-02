@@ -50,9 +50,17 @@ import kotlin.random.Random
  * A watch out of range fails to connect immediately and would otherwise be
  * retried in a tight loop, which is the most expensive thing this app could
  * possibly do. Delays double from [MIN_BACKOFF_MS] to [MAX_BACKOFF_MS] and stay
- * there, so a watch left at home costs one attempt every five minutes rather
- * than thousands. Jitter spreads retries that would otherwise line up with
- * whatever woke them.
+ * there, so a watch left at home costs one attempt every fifteen minutes
+ * rather than thousands. Jitter spreads retries that would otherwise line up
+ * with whatever woke them.
+ *
+ * Fifteen, not five (changed 2026-12-01): an attempt is not one packet. The
+ * transport gives a connection 45 seconds before it calls it failed, and the
+ * radio scans hard for the watch the whole time, so at five minutes a watch
+ * left at home kept the phone searching for a sixth of the day. What the
+ * longer wait would cost, a watch that comes back unnoticed for a quarter of
+ * an hour, [nudge] mostly takes back: someone who picks up the phone is likely
+ * wearing the watch again.
  *
  * A successful connection resets the backoff, because the next drop is a new
  * event and should be answered promptly rather than inheriting the patience
@@ -72,6 +80,14 @@ class WatchLink(
      * back on waits up to [MAX_BACKOFF_MS] for the watch to reappear.
      */
     private val wake: Flow<Unit> = emptyFlow(),
+    /**
+     * Emits when the watch is likely back, without anything having changed
+     * that the backoff should forget: the phone being unlocked. A nudge tries
+     * once and keeps the backoff, or every unlock while the watch is at home
+     * would set off a burst of quick retries. Heard only [NUDGE_AFTER_MS] into
+     * a wait, which also keeps a run of unlocks from becoming a run of tries.
+     */
+    private val nudge: Flow<Unit> = emptyFlow(),
 ) {
 
     /**
@@ -106,22 +122,32 @@ class WatchLink(
                     attempt++
                     val wait = backoffFor(attempt)
                     Log.d(TAG, "reconnect attempt $attempt failed; retrying in ${wait}ms")
-                    if (sleepOrWake(wait)) {
-                        Log.d(TAG, "woken early; retrying now with a fresh backoff")
-                        attempt = 0
+                    when (sleepOrWake(wait)) {
+                        Woke.WAKE -> {
+                            Log.d(TAG, "woken early; retrying now with a fresh backoff")
+                            attempt = 0
+                        }
+                        Woke.NUDGE -> Log.d(TAG, "the phone was picked up; retrying now")
+                        Woke.SLEPT -> Unit
                     }
                 }
             }
         }
     }
 
-    /** Sleep [wait], or less if [wake] fires first; true when woken. */
-    private suspend fun sleepOrWake(wait: Long): Boolean = coroutineScope {
-        val slept = async { sleep(wait); false }
+    private enum class Woke { SLEPT, WAKE, NUDGE }
+
+    /** Sleep [wait], or less if [wake] or [nudge] fires first; which ended it. */
+    private suspend fun sleepOrWake(wait: Long): Woke = coroutineScope {
+        val slept = async { sleep(wait); Woke.SLEPT }
         // An empty flow (the default) ends without emitting; that must mean
         // "never woken", not an error.
-        val woken = async { wake.firstOrNull() ?: awaitCancellation(); true }
-        select { slept.onAwait { it }; woken.onAwait { it } }.also { coroutineContext.cancelChildren() }
+        val woken = async { wake.firstOrNull() ?: awaitCancellation(); Woke.WAKE }
+        // `delay`, not [sleep]: this is a listening window, not a backoff, and
+        // the tests record [sleep]'s calls as the backoff's shape.
+        val nudged = async { delay(NUDGE_AFTER_MS); nudge.firstOrNull() ?: awaitCancellation(); Woke.NUDGE }
+        select { slept.onAwait { it }; woken.onAwait { it }; nudged.onAwait { it } }
+            .also { coroutineContext.cancelChildren() }
     }
 
     private fun backoffFor(attempt: Int): Long {
@@ -134,10 +160,13 @@ class WatchLink(
         private const val TAG = "TracksWatchLink"
 
         internal const val MIN_BACKOFF_MS = 2_000L
-        internal const val MAX_BACKOFF_MS = 300_000L
+        internal const val MAX_BACKOFF_MS = 900_000L
+
+        /** How far into a wait an unlock is heard (see [nudge]). */
+        internal const val NUDGE_AFTER_MS = 120_000L
 
         /** Enough doublings to pass the cap; more would overflow the shift. */
-        private const val BACKOFF_SHIFT_CAP = 8
+        private const val BACKOFF_SHIFT_CAP = 10
 
         /** Jitter up to a quarter of the delay. */
         private const val JITTER_FRACTION = 4

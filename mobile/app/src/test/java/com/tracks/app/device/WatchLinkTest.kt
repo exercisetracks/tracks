@@ -199,5 +199,79 @@ class WatchLinkTest {
         assertEquals(2_000L, waits.last(), "backoff did not start over")
         job.cancel()
     }
+
+    /**
+     * A watch left at home is tried every fifteen minutes, so one that comes
+     * back would go unnoticed for that long. Unlocking the phone is the sign
+     * it is likely back: one try, at once, with the backoff kept, or every
+     * unlock while the watch is at home would set off a burst of quick retries.
+     */
+    @Test
+    fun `unlocking the phone tries at once and keeps the backoff`() = runTest {
+        val state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+        val nudge = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+        val attemptsAt = mutableListOf<Long>()
+        val waits = mutableListOf<Long>()
+        val link = WatchLink(
+            connection = state,
+            connect = { attemptsAt += currentTime; throw IllegalStateException("out of range") },
+            sleep = { waits += it; kotlinx.coroutines.delay(it) },
+            jitter = { 0 },
+            nudge = nudge,
+        )
+        val job = backgroundScope.launch { link.keepConnected() }
+
+        advanceTimeBy(60 * 60_000L)           // an hour away: at the cap
+        assertEquals(WatchLink.MAX_BACKOFF_MS, waits.last())
+        advanceTimeBy(WatchLink.NUDGE_AFTER_MS + 1_000)
+        val before = attemptsAt.size
+        nudge.emit(Unit)
+        advanceTimeBy(100)
+        assertEquals(before + 1, attemptsAt.size, "no retry on unlock")
+        assertEquals(WatchLink.MAX_BACKOFF_MS, waits.last(), "the backoff started over")
+        job.cancel()
+    }
+
+    /** A run of unlocks is not a run of tries. */
+    @Test
+    fun `an unlock just after a try is not heard`() = runTest {
+        val state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+        val nudge = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+        val attemptsAt = mutableListOf<Long>()
+        val link = WatchLink(
+            connection = state,
+            connect = { attemptsAt += currentTime; throw IllegalStateException("out of range") },
+            sleep = { kotlinx.coroutines.delay(it) },
+            jitter = { 0 },
+            nudge = nudge,
+        )
+        val job = backgroundScope.launch { link.keepConnected() }
+
+        advanceTimeBy(60 * 60_000L)
+        // To just after the next try, then into the first two minutes of the
+        // wait that follows it.
+        val tried = attemptsAt.size
+        while (attemptsAt.size == tried) advanceTimeBy(1_000)
+        val before = attemptsAt.size
+        advanceTimeBy(30_000)
+        nudge.emit(Unit)
+        advanceTimeBy(100)
+        assertEquals(before, attemptsAt.size, "an unlock right after a try tried again")
+        job.cancel()
+    }
+
+    @Test
+    fun `a watch left at home is tried every fifteen minutes`() = runTest {
+        val state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+        val waits = mutableListOf<Long>()
+        val link = WatchLink(
+            connection = state,
+            connect = { throw IllegalStateException("out of range") },
+            sleep = { waits += it; kotlinx.coroutines.delay(it) },
+            jitter = { 0 },
+        )
+        withTimeoutOrNull(3 * 60 * 60_000L) { link.keepConnected() }
+        assertEquals(15 * 60_000L, waits.last())
+    }
 }
 
