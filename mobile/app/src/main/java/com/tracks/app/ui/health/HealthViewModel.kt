@@ -28,7 +28,7 @@ import android.util.Log
 import com.tracks.app.device.WeightFit
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.combine
 import com.tracks.core.local.ScreenSnapshots
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -365,10 +365,22 @@ class HealthViewModel(private val container: AppContainer) : ViewModel() {
     /** The selected night came from the snapshot rather than from a tap. */
     private var nightFromSnapshot = false
 
+    /** Whether the Health page is on screen; see [loadWhileShown]. Declared above `init`, which reads it. */
+    private val shown = MutableStateFlow(false)
+
+    fun shown(on: Boolean) {
+        shown.value = on
+    }
+
+    /**
+     * The days the snapshot put on the page, until a load replaces them:
+     * [keepSnapshot] does not write back what it has just read.
+     */
+    private var restoredDays: List<*>? = null
+
     init {
         restoreSnapshot()
-        load()
-        watchLocalReadings()
+        loadWhileShown()
         keepSnapshot()
     }
 
@@ -378,8 +390,9 @@ class HealthViewModel(private val container: AppContainer) : ViewModel() {
      * arrives, so the dials and charts never draw empty on a cold start.
      */
     private fun restoreSnapshot() {
-        fun apply(raw: String?) {
-            val snap = ScreenSnapshots.decodeHealth(raw) ?: return
+        fun apply(snap: ScreenSnapshots.Health?) {
+            snap ?: return
+            restoredDays = snap.days
             _state.update { st ->
                 if (st.days.isNotEmpty() || snap.range != st.range.name) return@update st
                 nightFromSnapshot = st.selectedNight == null && snap.selectedNight != null
@@ -397,9 +410,17 @@ class HealthViewModel(private val container: AppContainer) : ViewModel() {
                 )
             }
         }
-        val ready = container.snapshots.peek(SNAPSHOT)
-        if (ready != null) apply(ready)
-        else viewModelScope.launch { apply(withContext(Dispatchers.IO) { container.snapshots.await(SNAPSHOT) }) }
+        // Decoded off the main thread, even when the text is already in
+        // memory. A year of days and stress is a large document, and decoding
+        // it in `init` held up the app's first frame by a few hundred
+        // milliseconds of CPU, for a page that is not on it: this model is
+        // made at start-up for the bar. It is ready long before anyone can
+        // reach the page.
+        viewModelScope.launch {
+            val raw = container.snapshots.peek(SNAPSHOT)
+                ?: withContext(Dispatchers.IO) { container.snapshots.await(SNAPSHOT) }
+            apply(withContext(Dispatchers.Default) { ScreenSnapshots.decodeHealth(raw) })
+        }
     }
 
     /** Save the page as it settles, on the default range a cold start opens on. */
@@ -407,6 +428,7 @@ class HealthViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             _state.debounce(SNAPSHOT_SETTLE_MS).collect { st ->
                 if (st.loading || st.range != HealthRange.default || st.days.isEmpty()) return@collect
+                if (st.days === restoredDays) return@collect
                 val text = withContext(Dispatchers.Default) {
                     ScreenSnapshots.encode(
                         ScreenSnapshots.Health(
@@ -429,20 +451,30 @@ class HealthViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * Reload when the phone reads a day out of a watch file.
+     * Load when the page is first shown, and again whenever the phone has read
+     * something new: at once while the page is up, or the next time it is.
      *
-     * This page is held for the life of the process — see the nav host — so a
-     * watch sync started from Settings would otherwise write last night's sleep
-     * into the mirror and leave this screen showing what it loaded at breakfast
-     * until the app was killed. With a server that never showed, because
-     * something always came along and refetched; with no server, nothing ever
-     * does.
+     * This page is held for the life of the process, because the shell's bar
+     * carries its range pills (see the nav host). It used to load in `init`
+     * and on every change to the local data, page shown or not. That read and
+     * parsed every day ever recorded, heart-rate series and all, at every
+     * start of the app and after every sync: a quarter of the CPU of a cold
+     * start, for a page most starts never open. The snapshot draws the page
+     * at once when it is opened, as it did before.
      *
-     * The first value is dropped because it is the state this already loaded.
+     * The reload still has to happen: a watch sync started from Settings
+     * writes last night's sleep into the mirror, and with no server nothing
+     * else would bring it to this page until the app was killed.
      */
-    private fun watchLocalReadings() {
+    private fun loadWhileShown() {
         viewModelScope.launch {
-            container.localData.revision.drop(1).collect { loadMetrics() }
+            var loadedAt: Long? = null
+            combine(shown, container.localData.revision) { on, revision -> revision.takeIf { on } }
+                .collect { revision ->
+                    if (revision == null || revision == loadedAt) return@collect
+                    if (loadedAt == null) load() else loadMetrics()
+                    loadedAt = revision
+                }
         }
     }
 

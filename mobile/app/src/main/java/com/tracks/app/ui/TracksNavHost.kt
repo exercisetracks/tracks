@@ -32,6 +32,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -529,6 +530,11 @@ fun TracksNavHost(
                 }
             }
             composable(Destination.Activities.route) {
+                // The page reads its outlines only while it is shown; see ActivitiesViewModel's init.
+                DisposableEffect(activitiesVm) {
+                    activitiesVm.shown(true)
+                    onDispose { activitiesVm.shown(false) }
+                }
                 ActivitiesScreen(
                     state = state,
                     vm = activitiesVm,
@@ -619,9 +625,12 @@ fun TracksNavHost(
                 )
             }
             composable(Destination.Health.route) {
-                run {
-                    HealthScreen(vm = healthVm)
+                // The page loads only while it is shown; see HealthViewModel.loadWhileShown.
+                DisposableEffect(healthVm) {
+                    healthVm.shown(true)
+                    onDispose { healthVm.shown(false) }
                 }
+                HealthScreen(vm = healthVm)
             }
             composable(Destination.Calendar.route) {
                 val planVm: PlanViewModel = viewModel(

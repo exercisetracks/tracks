@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -134,16 +136,33 @@ class ActivitiesViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(ActivitiesUiState())
     val state: StateFlow<ActivitiesUiState> = _state.asStateFlow()
 
+    /** Whether the Activities page is on screen. Declared above `init`, which reads it. */
+    private val shown = MutableStateFlow(false)
+
+    fun shown(on: Boolean) {
+        shown.value = on
+    }
+
     init {
-        load()
-        // Redraw the thumbnails when the phone imports something. They were
-        // read once, when the screen was first built, so a run recorded on
-        // the phone with no server showed up in the list (which does follow
-        // imports) without its route until the app was restarted — while its
-        // detail page, reading the same parsed track, drew the map fine.
-        // Latest wins: an import burst cancels the reads it makes stale.
+        // Read when the page is first shown, and again after the phone
+        // imports something: at once while the page is up, or the next time
+        // it is. They were read once, when the screen was first built, so a
+        // run recorded on the phone with no server showed up in the list
+        // (which does follow imports) without its route until the app was
+        // restarted, while its detail page, reading the same parsed track,
+        // drew the map fine.
+        //
+        // Only while shown: this model is made at start-up, for the bar, and
+        // reading every outline and trip then was a twentieth of each cold
+        // start, for a page most starts never open. Leaving the page does
+        // not stop a read under way (hidden is filtered out, not collected);
+        // a newer import does: latest wins, as an import burst cancels the
+        // reads it makes stale.
         viewModelScope.launch {
-            container.localData.revision.drop(1).collectLatest { loadShapes() }
+            combine(shown, container.localData.revision) { on, revision -> revision.takeIf { on } }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collectLatest { loadShapes() }
         }
     }
 
@@ -220,10 +239,6 @@ class ActivitiesViewModel(private val container: AppContainer) : ViewModel() {
      * the next visit draws them all straight away: a track never changes once
      * recorded. The list itself never waits on any of this.
      */
-    fun load() {
-        viewModelScope.launch { loadShapes() }
-    }
-
     private suspend fun loadShapes() {
         // An activity hidden or shown again elsewhere moves between the lists.
         loadHidden()

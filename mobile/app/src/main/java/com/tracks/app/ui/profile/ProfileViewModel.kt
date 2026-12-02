@@ -47,9 +47,10 @@ class ProfileViewModel(private val container: AppContainer) : ViewModel() {
 
     /** What Auto makes of the Health goals, for the line under each one. */
     private suspend fun loadGoals() {
-        val days = runCatching { container.metrics.dailyMetrics(after = null) }.getOrNull() ?: return
         val today = java.time.LocalDate.now()
         val from = today.minusDays(HealthGoals.WINDOW_DAYS.toLong()).toString()
+        // Only the window: every day ever recorded, series and all, was read to use four weeks of it.
+        val days = runCatching { container.metrics.dailyMetrics(after = from) }.getOrNull() ?: return
         val auto = HealthGoals.auto(
             days.filter { it.date >= from && it.date < today.toString() }.map {
                 HealthGoals.Day(
