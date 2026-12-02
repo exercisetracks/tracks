@@ -11,18 +11,23 @@ Two refusals come before BRouter is asked (docs/navigation-plan.md):
 - **Downloaded areas only.** Every stop must lie in an installed area. That
   keeps routes, names, times and the phone's offline copy on the same
   ground, where the tiles that name the streets are.
+
+An MTB route is also kept out of land closed to bikes (`closed_areas`), and
+refused when a stop is inside wilderness.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-
-import httpx
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from app.config import settings
 from app.services import brouter_downloader, region_registry
-from app.services.navigation import names, pace
+from app.services.navigation import closed_areas, names, pace
 from app.services.navigation.steps import build_document, haversine_m
 
 logger = logging.getLogger(__name__)
@@ -66,6 +71,18 @@ def check(stops, mode: str) -> list[list[float]]:
     return points
 
 
+def _fetch(params: dict) -> tuple[int, str]:
+    """BRouter's status and body. urllib rather than httpx: an MTB route's
+    no-go polygons can make a query longer than httpx allows (64 KB), and
+    BRouter, which reads the request line whole, takes it."""
+    url = f"{settings.brouter_url}/brouter?{urllib.parse.urlencode(params)}"
+    try:
+        with urllib.request.urlopen(url, timeout=90) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+
+
 async def directions(stops, mode: str, options: dict | None = None, pace_for=None) -> dict:
     """The directions document between `stops` for `mode`, or Refused.
 
@@ -85,6 +102,16 @@ async def directions(stops, mode: str, options: dict | None = None, pace_for=Non
     }
     if mode == "overland" and options.get("allow_4x4"):
         params["profile:allow_4x4"] = "1"
+    if mode == "mtb":
+        box = (min(p[0] for p in points), min(p[1] for p in points),
+               max(p[0] for p in points), max(p[1] for p in points))
+        closed = await asyncio.to_thread(closed_areas.areas, box)
+        held = closed_areas.wilderness_holding(points, closed)
+        if held:
+            raise Refused("closed_to_bikes",
+                          f"Bikes are not allowed in {held['name'] or 'designated wilderness'}")
+        if closed:
+            params["polygons"] = closed_areas.polygons_param(closed)
     # An installed area does not hold every routing cell its stops need (a
     # route can cross into a neighbouring 5° cell), so fetch any that are
     # missing first, a little past the stops for a route that bends out of
@@ -93,18 +120,23 @@ async def directions(stops, mode: str, options: dict | None = None, pace_for=Non
     await asyncio.to_thread(brouter_downloader.ensure_segments,
                             [min(lngs) - 0.2, min(lats) - 0.2, max(lngs) + 0.2, max(lats) + 0.2])
     try:
-        async with httpx.AsyncClient(timeout=90) as client:
-            resp = await client.get(f"{settings.brouter_url}/brouter", params=params)
-    except httpx.HTTPError:
+        status, body = await asyncio.to_thread(_fetch, params)
+    except OSError:
         logger.error("BRouter unreachable for directions", exc_info=True)
         raise Refused("routing_failed", "The routing service is not answering", 502)
-    if resp.status_code != 200 or not resp.text.startswith("{"):
+    if status != 200 or not body.startswith("{"):
         # BRouter answers a routing failure as plain text ("from-position not
         # mapped in existing datafile", "target island detected"): logged, not
         # passed on, since it can name the server's own paths.
-        logger.warning("BRouter refused directions (%s): %s", resp.status_code, resp.text[:300])
+        logger.warning("BRouter refused directions (%s): %s", status, body[:300])
+        if "polygons" in params:
+            # With closed land barred, a failure is nearly always that land:
+            # the only way there crosses it, or a stop sits on a trail inside
+            # it ("last wpt in restricted area").
+            raise Refused("closed_to_bikes",
+                          "No way there by mountain bike stays out of wilderness and national parks")
         raise Refused("no_route", "No route was found between these stops")
-    answer = resp.json()
+    answer = json.loads(body)
     doc = build_document(answer, mode)
     if pace_for is not None and mode in pace.PERSONAL_MODES:
         try:

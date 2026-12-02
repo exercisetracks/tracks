@@ -81,11 +81,15 @@ All five modes are BRouter profiles. The same profile file is used by the server
   - `highway=footway` or `steps`, unless `bicycle=yes` or `designated`.
   
   BRouter's data carries these tags.
-- **US designated wilderness is closed to bikes by law, and OSM rarely says so trail by trail.** Tracks already holds wilderness boundaries in its public-lands parcels. An MTB route passes them to BRouter as no-go polygons:
-  - on the server, from the parcel files;
-  - on the phone, from the public-lands packs.
-  
-  National park trails are treated the same way unless the trail itself allows bikes (`bicycle=yes` or `designated`).
+- **US designated wilderness is closed to bikes by law, and OSM rarely says so trail by trail.** Tracks already holds wilderness boundaries in its public-lands parcels. An MTB route passes them to BRouter as no-go polygons (`app/services/navigation/closed_areas.py`):
+  - on the server, from the parcel files, simplified to about 20 m and clipped to the route's corridor;
+  - on the phone, from the same polygons, fetched with an area (phone stage).
+
+  **National parks are closed whole, roads included.** A BRouter polygon bars every way inside it and cannot spare a park's roads, which bikes may ride, so the first plan (close only the trails) cannot be expressed. Closing the whole park keeps every MTB route legal at the cost of a longer way round; a ride through a park on its road is the Cycling mode's.
+
+  **Stops inside:** BRouter drops any polygon holding a stop. That is right for a park (a ride to a visitor centre), but would open a whole wilderness, so a stop inside wilderness is refused by name (`closed_to_bikes`). A route with no way around closed land is refused with the same code.
+
+  In testing on real ground, unrestricted MTB routes ran up to half their length through closed land; with the polygons none did.
 
 ### Overland: strongly dirt, never stuck
 
@@ -262,7 +266,7 @@ Updated as each part lands.
 - [x] `POST /maps/route/directions`: 500 km cap, downloaded areas only, steps from voice hints, goldens
 - [x] Directions: street names from the areas' tiles (goldens: invented lines along recorded routes)
 - [x] Directions: travel times from the user's own activities (`GET /maps/route/pace` for the phone)
-- [ ] Directions: MTB no-go areas
+- [x] Directions: MTB no-go areas (wilderness; national parks whole)
 - [ ] Web directions
 - [ ] Phone preview and offline directions
 - [ ] Phone navigation

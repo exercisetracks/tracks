@@ -14,7 +14,6 @@ import json
 import math
 from pathlib import Path
 
-import httpx
 import mapbox_vector_tile
 import pytest
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
@@ -24,7 +23,7 @@ from shapely.geometry import box
 from app.config import settings
 from app.services import brouter_downloader, region_registry
 from app.services.navigation import directions as nav
-from app.services.navigation import names
+from app.services.navigation import closed_areas, names
 from app.services.navigation.steps import build_document
 
 FIXTURES = json.loads(Path("/spec/fixtures/navigation.json").read_text())
@@ -262,16 +261,14 @@ def brouter(monkeypatch, tmp_path):
                "tracks-overland": CASES[4]}
     state = {"text": None}
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        params = dict(request.url.params)
+    def fetch(params: dict):
+        params = {k: str(v) for k, v in params.items()}
         seen.append(params)
         if state["text"] is not None:
-            return httpx.Response(400, text=state["text"])
-        return httpx.Response(200, json=answers[params["profile"]]["brouter"])
+            return 400, state["text"]
+        return 200, json.dumps(answers[params["profile"]]["brouter"])
 
-    real = httpx.AsyncClient
-    monkeypatch.setattr(nav.httpx, "AsyncClient",
-                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(nav, "_fetch", fetch)
     return {"seen": seen, "state": state, "fetched": fetched}
 
 
@@ -349,6 +346,97 @@ def test_the_phone_is_sent_the_same_pace_models(client, headers):
     assert resp.status_code == 200
     assert resp.json() == {"hiking": {"source": "tobler", "ratio": 1.0, "bins": []},
                            "cycling": None, "mtb": None}
+
+
+# ── Land closed to bikes ───────────────────────────────────────────────────
+
+# Invented parcels in the fixture area. The wilderness lies between the two
+# stops; the far one is outside every route's corridor.
+WILDERNESS = {"name": "Example Peak Wilderness", "boundary": "protected_area",
+              "protection_title": "Wilderness Area"}
+PARK = {"name": "Example National Park", "boundary": "national_park",
+        "operator": "National Park Service"}
+
+
+def _parcels(root, *parcels):
+    path = Path(root) / "regions" / "1" / "parcels.ndjson"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as fh:
+        for i, (tags, (w, s, e, n)) in enumerate(parcels):
+            ring = [[w, s], [e, s], [e, n], [w, n], [w, s]]
+            fh.write(json.dumps({"id": f"r{i}", "properties": tags,
+                                 "geometry": {"type": "Polygon", "coordinates": [ring]}}) + "\n")
+
+
+@pytest.mark.parametrize("tags, kind", [
+    (WILDERNESS, "wilderness"),
+    (PARK, "national_park"),
+    ({**WILDERNESS, "bicycle": "yes"}, None),
+    ({"name": "Example Wilderness Study Area", "boundary": "protected_area"}, None),
+    ({"name": "Example National Monument", "boundary": "national_park"}, None),
+    ({"name": "Example National Forest", "boundary": "protected_area"}, None),
+])
+def test_wilderness_and_national_parks_are_closed_to_bikes_and_nothing_else(tags, kind):
+    """A study area is not wilderness yet, and a monument or a national forest
+    is open to bikes: closing them would refuse legal rides."""
+    assert closed_areas.closed_kind(tags) == kind
+
+
+def test_closed_land_is_clipped_to_the_routes_corridor(brouter):
+    _parcels(settings.map_data_dir, (WILDERNESS, (12.07, 46.49, 12.12, 46.53)),
+             (PARK, (11.0, 46.0, 13.5, 47.5)), (WILDERNESS, (14.0, 46.0, 14.1, 46.1)))
+    found = closed_areas.areas((12.054, 46.483, 12.136, 46.540))
+    assert sorted(a["kind"] for a in found) == ["national_park", "wilderness"]
+    park = next(a for a in found if a["kind"] == "national_park")
+    w, s, e, n = park["geom"].bounds
+    assert w >= 12.054 - closed_areas.CORRIDOR_DEG - 1e-9 and e <= 12.136 + closed_areas.CORRIDOR_DEG + 1e-9
+
+
+def test_a_polygon_is_sent_as_brouter_reads_one():
+    """An even count of numbers is an absolute no-go to BRouter; an odd one
+    would read the last as a weight and let routes through."""
+    from shapely.geometry import box as shp_box
+    text = closed_areas.polygons_param([{"geom": shp_box(12.0, 46.0, 12.1, 46.1)}] * 2)
+    rings = text.split("|")
+    assert len(rings) == 2
+    assert all(len(r.split(",")) % 2 == 0 for r in rings)
+    assert rings[0].split(",")[:2] != rings[0].split(",")[-2:]
+
+
+def test_an_mtb_route_is_kept_out_of_closed_land(client, headers, covered, brouter):
+    _parcels(settings.map_data_dir, (WILDERNESS, (12.07, 46.49, 12.12, 46.53)))
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, PASSO_GIAU], "mode": "mtb"})
+    assert resp.status_code == 200, resp.text
+    assert brouter["seen"][0]["polygons"].count(",") == 7
+
+
+def test_other_modes_are_not_kept_out_of_wilderness(client, headers, covered, brouter):
+    """Hikers may walk there; cyclists' roads skirt it already."""
+    _parcels(settings.map_data_dir, (WILDERNESS, (12.07, 46.49, 12.12, 46.53)))
+    client.post("/maps/route/directions", headers=headers,
+                json={"stops": [CORTINA, PASSO_GIAU], "mode": "car"})
+    assert "polygons" not in brouter["seen"][0]
+
+
+def test_a_ride_to_a_stop_inside_wilderness_is_refused_by_name(client, headers, covered, brouter):
+    """BRouter drops a polygon that holds a stop, and would route the whole
+    way across the wilderness."""
+    _parcels(settings.map_data_dir, (WILDERNESS, (12.04, 46.47, 12.07, 46.50)))
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, PASSO_GIAU], "mode": "mtb"})
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == {"code": "closed_to_bikes",
+                                     "message": "Bikes are not allowed in Example Peak Wilderness"}
+    assert brouter["seen"] == []
+
+
+def test_a_ride_with_no_way_around_closed_land_says_so(client, headers, covered, brouter):
+    _parcels(settings.map_data_dir, (WILDERNESS, (12.07, 46.49, 12.12, 46.53)))
+    brouter["state"]["text"] = "last wpt in restricted area"
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, PASSO_GIAU], "mode": "mtb"})
+    assert resp.json()["detail"]["code"] == "closed_to_bikes"
 
 
 def test_directions_need_a_signed_in_user(client, headers, covered, brouter):
