@@ -21,7 +21,8 @@ Each feature used to report its own way:
 They were drawn in two columns at the top that overlapped. One watch sync could
 show three times at once: the gesture's spinner, the watch pill, and a
 "Sending to the watch…" toast. Now everything goes to `StatusBoard`, and
-`StatusHost` draws it as one pill at the top of every screen but the map.
+`StatusHost` draws it as one pill at the top of every screen. On the map it
+shows only the map's own failures.
 
 ## The pill
 
@@ -56,13 +57,22 @@ card with all of it and **Sync now**, which stays open until **Close**.
 The card is sized to its words and floats like the pill; it is not a banner
 across the screen. Drag the pill or the card sideways or up to send it away:
 it stays gone (the news is already marked as popped, so nothing re-pops it)
-and remains in the drawer.
+and remains in the drawer. Up takes a short drag, 28 dp past the touch slop,
+because there is little screen above the pill. Sideways takes 72 dp.
 
-**Never over the map** (changed 2026-12-01). The map is for looking at, and
-the pill covered its top edge, where its search and controls are. There the
-news goes to the drawer alone, and the map's floating menu button carries
-the ring and the red dot. What comes in while the map is open is marked as
-popped, so leaving the map does not set it off.
+**Over the map, only the map's own failures** (changed 2026-12-01). The map
+is for looking at, and the pill sat on top of the map's own search and
+controls. There a failure from the `Maps` source still pops up, such as "Could
+not save: a track needs at least two points": it answers what the person just
+did on the map, and without it the tap seems to have done nothing. Everything
+else goes to the drawer alone, and the map's floating menu button carries the
+ring and the red dot. What comes in while the map is open is marked as popped,
+so leaving the map does not set it off.
+
+**Clear of the camera.** The pill sits under the status bar with a 16 dp
+margin (`belowStatusBar()`). It keeps that room on the map too, where the
+status bar is hidden: there `WindowInsets.statusBars` is zero, and a pill
+placed with it sat under the phone's pin-hole camera.
 
 This replaced a pill that stayed for as long as a job ran or a failure was
 unresolved. Syncs and downloads run for many minutes, and the pill sat over
@@ -103,7 +113,7 @@ which turned it white in dark mode.
 |---|---|
 | `Server` | the replica sync (`syncProgress`) |
 | `Watch` | `WatchSyncRunner.progress`, and messages about the watch |
-| `Maps` | area downloads (`downloadJob`), only while the map is open |
+| `Maps` | area downloads (`downloadJob`), only while the map is open, and the map tools' notices about its own tracks and places (`mapNoticeSource`) |
 | `Backup` | the backup writer |
 | `App` | edits and imports on this phone: results only |
 

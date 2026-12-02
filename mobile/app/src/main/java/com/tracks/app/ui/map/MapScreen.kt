@@ -3,10 +3,8 @@
 package com.tracks.app.ui.map
 
 import com.tracks.app.ui.status.StatusSource
+import com.tracks.app.ui.components.belowStatusBar
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.windowInsetsPadding
 import com.tracks.app.ui.theme.Tokens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -901,7 +899,7 @@ fun MapScreen(
         DisposableEffect(Unit) { onDispose { status.setJob(StatusSource.Maps, null) } }
         LaunchedEffect(tools.notice) {
             val notice = tools.notice ?: return@LaunchedEffect
-            status.post(notice)
+            status.post(notice, source = mapNoticeSource(notice))
             toolsVm.dismissNotice()
         }
         // The status bar is hidden here, so the map runs to the top edge; a
@@ -919,7 +917,7 @@ fun MapScreen(
         // What is marked sits under the status pill, never beneath it.
         val pillHeight = with(androidx.compose.ui.platform.LocalDensity.current) { status.hostHeightPx.toDp() }
         Column(
-            Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = pillHeight),
+            Modifier.align(Alignment.TopCenter).belowStatusBar().padding(top = pillHeight),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // What is marked, and the way to unmark it.
@@ -1063,6 +1061,18 @@ fun MapScreen(
         }
     }
 }
+
+/**
+ * Which status source a notice from the map's tools belongs to. What it says
+ * about the map's own tracks and places is the map's news, so it is posted as
+ * [StatusSource.Maps], the one source whose failures pop up over the map;
+ * news about the watch or the server stays theirs, and stays in the drawer
+ * there. A "…" goes to the Maps slot too, so the result that follows ends it.
+ * That slot is also an area download's running job. A file read during a
+ * download takes it for a moment, and the download's next tick puts it back.
+ */
+internal fun mapNoticeSource(notice: String): StatusSource =
+    StatusSource.guess(notice).takeUnless { it == StatusSource.App } ?: StatusSource.Maps
 
 private const val HEATMAP_SOURCE = "tracks_heatmap"
 private const val HEATMAP_LAYER = "tracks_heatmap_layer"

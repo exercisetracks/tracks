@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
+import com.tracks.app.ui.components.belowStatusBar
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -457,9 +458,10 @@ fun TracksNavHost(
                         // A detail page brings its own bar and the shell
                         // draws none, and the map has none, so there this is
                         // the topmost thing and has to keep clear of the
-                        // status bar itself (none while the map hides it).
+                        // status bar and the camera, which the map's hidden
+                        // bar no longer does for it.
                         modifier = if (here == null || here == Destination.Map) {
-                            Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                            Modifier.belowStatusBar()
                         } else {
                             Modifier
                         },
@@ -724,10 +726,11 @@ fun TracksNavHost(
             }
         }
         // Every status in the app, in one pill at the top: at the bottom it
-        // sat over the map's own controls and sheets. Just under the status
-        // bar, small, and only while there is something to say. Never over
-        // the map, which is for looking at: there the news goes to the
-        // drawer alone, and the map's menu button carries the ring and dot.
+        // sat over the map's own controls and sheets. Under the status bar
+        // and the camera, small, and only while there is something to say.
+        // The map is for looking at, so only the map's own failures pop up
+        // over it; the rest goes to the drawer alone, and the map's menu
+        // button carries the ring and dot.
         StatusHost(
             board = status,
             quiet = here == Destination.Map,
@@ -739,7 +742,7 @@ fun TracksNavHost(
             onSyncNow = syncNow,
             modifier = Modifier
                 .align(androidx.compose.ui.Alignment.TopCenter)
-                .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars),
+                .belowStatusBar(),
         )
         }
     }

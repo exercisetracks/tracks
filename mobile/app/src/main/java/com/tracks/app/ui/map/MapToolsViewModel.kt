@@ -1095,7 +1095,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
             val stored = container.mapItems.courseLine(course.id).orEmpty()
             val points = saved?.handles ?: TrackHandles.fromLine(line)
             if (points.size < 2) {
-                _state.update { it.copy(notice = "That track has no line to edit") }
+                _state.update { it.copy(notice = "Could not edit that track: it has no line") }
                 return@launch
             }
             _state.update {
@@ -1309,7 +1309,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
         }
         val coordinates = draft.coordinates()
         if (coordinates.size < 2) {
-            _state.update { it.copy(notice = "A track needs at least two points") }
+            _state.update { it.copy(notice = "Could not save: a track needs at least two points") }
             return
         }
         draft.editing?.let { id ->
@@ -1352,7 +1352,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
                 ),
             )
             if (created == null) {
-                _state.update { it.copy(route = it.route.copy(saving = false), notice = "A track needs at least two points") }
+                _state.update { it.copy(route = it.route.copy(saving = false), notice = "Could not save: a track needs at least two points") }
                 return@launch
             }
             draft.editCollection?.let { container.mapItems.moveCourse(created.id, it) }
@@ -1418,7 +1418,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
                     ),
                 )
                 if (created == null) {
-                    _state.update { it.copy(notice = "$filename has no track to import") }
+                    _state.update { it.copy(notice = "Could not import $filename: it has no track") }
                     return@launch
                 }
                 loadLibrary()
@@ -1613,7 +1613,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
                 container.library.activityLine(activity.uid)
             }
             if (line.size < 2) {
-                _state.update { it.copy(notice = "That activity has no GPS track") }
+                _state.update { it.copy(notice = "Could not make a track: that activity has no GPS") }
                 return@launch
             }
             val created = container.mapItems.createCourse(

@@ -78,9 +78,10 @@ import kotlin.math.roundToInt
  *
  * Tapping it opens the card listing everything, which stays open until closed.
  *
- * [quiet] draws none of it, for the map. The news is still taken as popped,
- * so leaving the map does not bring back what came in while it was open;
- * it is in the drawer.
+ * [quiet] is for the map, which is for looking at: only the map's own
+ * failures ([popsOverMap]) pop up there. Everything else is still taken as
+ * popped, so leaving the map does not bring back what came in while it was
+ * open; it is in the drawer.
  */
 @Composable
 fun StatusHost(
@@ -95,7 +96,6 @@ fun StatusHost(
     onHeight: (Int) -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
-    if (quiet) expanded = false
 
     // A job only earns the pill once it has run long enough to be worth
     // noticing: a sync that finds nothing in half a second should not flash.
@@ -137,8 +137,13 @@ fun StatusHost(
         popped = null
     }
     // Whatever was up when the map opened goes, rather than waiting out its
-    // pop and showing again on the way out.
-    LaunchedEffect(quiet) { if (quiet) popped = null }
+    // pop and showing again on the way out. So does an open card.
+    LaunchedEffect(quiet) {
+        if (quiet) {
+            popped = null
+            expanded = false
+        }
+    }
     // A swipe sends it away for good: the news is already marked as popped on
     // the board, so nothing brings it back. It stays in the drawer.
     val sendAway: () -> Unit = { popped = null; expanded = false; popSeq++ }
@@ -148,7 +153,7 @@ fun StatusHost(
         val note = newest ?: return@LaunchedEffect
         if (note.id <= board.lastPoppedNote) return@LaunchedEffect
         board.lastPoppedNote = note.id
-        if (quiet) return@LaunchedEffect
+        if (quiet && !popsOverMap(note)) return@LaunchedEffect
         popMs = popDurationMs(note)
         popSeq++
         popped = Pop.Note(note.id)
@@ -179,10 +184,13 @@ fun StatusHost(
     val others = failures.count { (headline as? Line.Note)?.note?.id != it.id } +
         running.count { (headline as? Line.Job)?.source != it.key }
     if (headline == null && notes.isEmpty() && running.isEmpty()) expanded = false
+    // Held back on the map in the frame between arriving there and the
+    // effect above clearing what was up.
+    val showHeadline = headline != null && (!quiet || (headline is Line.Note && popsOverMap(headline.note)))
 
     Column(modifier.onSizeChanged { onHeight(it.height) }.widthIn(max = 420.dp).padding(horizontal = Tokens.Space.s4), horizontalAlignment = Alignment.CenterHorizontally) {
         AnimatedVisibility(
-            visible = !quiet && (headline != null || expanded),
+            visible = showHeadline || expanded,
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut() + slideOutVertically { -it / 2 },
         ) {
@@ -192,7 +200,9 @@ fun StatusHost(
                 tonalElevation = 3.dp,
                 shadowElevation = 6.dp,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = Tokens.Space.s2).swipeAway(sendAway).animateContentSize(),
+                // 16 dp below the status bar rather than 8: right under it,
+                // the pill crowded the front camera's pin-hole.
+                modifier = Modifier.padding(top = Tokens.Space.s4).swipeAway(sendAway).animateContentSize(),
             ) {
                 if (!expanded) {
                     val line = headline ?: return@Surface
@@ -241,19 +251,30 @@ fun StatusHost(
 /**
  * Drag the pill sideways or up to send it away; a short drag springs back.
  * Taps still reach the pill's own click.
+ *
+ * Up goes sooner than sideways. The pill sits just under the status bar, so
+ * a finger dragging it up runs out of screen after a few dozen dp: at the 72
+ * dp a sideways swipe takes, dragging it up almost never got there.
  */
 private fun Modifier.swipeAway(onAway: () -> Unit): Modifier = composed {
     val offset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    // How far the finger has gone, kept here rather than read back from
+    // [offset]. Each move reaches [offset] through a coroutine, so on
+    // release it may not yet hold the last moves of a quick flick; the
+    // decision is made on what the finger did.
+    val dragged = remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
-    val threshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val threshold = with(LocalDensity.current) { SWIPE_SIDEWAYS.toPx() }
+    val upThreshold = with(LocalDensity.current) { SWIPE_UP.toPx() }
     this
         .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) }
         .graphicsLayer { alpha = 1f - (offset.value.getDistance() / (threshold * 3)).coerceIn(0f, 0.7f) }
         .pointerInput(Unit) {
             detectDragGestures(
+                onDragStart = { dragged.value = Offset.Zero },
                 onDragEnd = {
-                    val o = offset.value
-                    if (abs(o.x) > threshold || -o.y > threshold) {
+                    val o = dragged.value
+                    if (abs(o.x) > threshold || -o.y > upThreshold) {
                         onAway()
                         scope.launch { offset.snapTo(Offset.Zero) }
                     } else scope.launch { offset.animateTo(Offset.Zero) }
@@ -262,7 +283,9 @@ private fun Modifier.swipeAway(onAway: () -> Unit): Modifier = composed {
             ) { change, drag ->
                 change.consume()
                 // Down is not a way out; it only follows a little.
-                scope.launch { offset.snapTo(Offset(offset.value.x + drag.x, min(offset.value.y + drag.y, 0f))) }
+                val to = Offset(dragged.value.x + drag.x, min(dragged.value.y + drag.y, 0f))
+                dragged.value = to
+                scope.launch { offset.snapTo(to) }
             }
         }
 }
@@ -363,3 +386,15 @@ internal const val POP_MS = 4_000L
 /** A failure stays a little longer: it usually asks something of the reader. */
 internal const val FAILURE_POP_MS = 8_000L
 private const val POSTED_CEILING_MS = 120_000L
+
+/** How far the pill has to be dragged to go: sideways, and up. See [swipeAway]. */
+private val SWIPE_SIDEWAYS = 72.dp
+private val SWIPE_UP = 28.dp
+
+/**
+ * Whether [note] pops up over the map: a failure of the map's own, such as a
+ * track that could not be saved, is the answer to what the person just did
+ * there and has to be seen. The rest (a watch sync, the server) can wait in
+ * the drawer.
+ */
+internal fun popsOverMap(note: StatusNote): Boolean = note.failed && note.source == StatusSource.Maps
