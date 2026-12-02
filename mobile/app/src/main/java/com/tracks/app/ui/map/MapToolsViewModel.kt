@@ -319,8 +319,21 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
      * server is asked only for what the tiles cannot know — the elevation under
      * the point and the weather over it.
      */
-    fun inspect(position: LatLng, surroundings: PointSurroundings = PointSurroundings()) {
-        val here = PointInfo(lat = position.latitude, lon = position.longitude)
+    fun inspect(
+        position: LatLng,
+        surroundings: PointSurroundings = PointSurroundings(),
+        /**
+         * The searched place this is, when a search result or its pin was
+         * picked: the sheet is about that place, so it is named after it
+         * rather than after whatever the server finds nearest.
+         */
+        place: PoiHit? = null,
+    ) {
+        val here = PointInfo(
+            lat = position.latitude,
+            lon = position.longitude,
+            nearestPoi = place?.let { com.tracks.core.api.NearbyPoi(name = it.name, lat = it.lat, lng = it.lng) },
+        )
         // On screen before anything is asked of the server. The sheet used to
         // wait for the whole response, which included a forecast fetched from
         // another company's API over the internet — so a tap on the map did
@@ -349,7 +362,10 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
             _state.update { state ->
                 // Only if the user has not tapped somewhere else since.
                 if (state.point?.samePlaceAs(here) != true) state
-                else state.copy(pointLoading = false, point = info ?: state.point)
+                else state.copy(
+                    pointLoading = false,
+                    point = info?.copy(nearestPoi = here.nearestPoi ?: info.nearestPoi) ?: state.point,
+                )
             }
 
             // Straight to Open-Meteo, not through the server: the forecast then
@@ -848,7 +864,12 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
      * match should say so, not quietly repeat itself against a smaller index
      * and still find nothing.
      */
-    fun search(query: String, near: LatLng?) {
+    fun search(
+        query: String,
+        near: LatLng?,
+        /** The map's view: a category is marked across it as it is listed. */
+        view: org.maplibre.android.geometry.LatLngBounds? = null,
+    ) {
         searchJob?.cancel()
         if (query.isBlank()) {
             _state.update { it.copy(searchResults = emptyList(), searching = false, searchCategory = null) }
@@ -861,6 +882,11 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
                 container.client().searchPoiDetailed(query, near?.latitude, near?.longitude)
             }.getOrNull() ?: com.tracks.core.api.PoiSearch(null, container.offlinePoiData().search(query))
             _state.update { it.copy(searching = false, searchResults = found.hits, searchCategory = found.category) }
+            // A category is a request to see them, so they are pinned at once,
+            // under the sheet, rather than behind a second button; and the
+            // list then picks from the pins. Anything else unmarks.
+            if (found.category != null && view != null) markOnMap(query, view)
+            else if (_state.value.marked != null) clearMarked()
         }
     }
 
@@ -872,20 +898,19 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
     private var markJob: kotlinx.coroutines.Job? = null
 
     /**
-     * Mark every match of a category inside [bounds] on the map, as a map
-     * search does — "campgrounds" is a request to see them, not a list of the
-     * nearest ten. The marks follow the map: [refreshMarked] asks again for
+     * Mark every match of a category in and around [bounds] on the map, as a
+     * map search does — "campgrounds" is a request to see them, not a list of
+     * the nearest ten. The marks follow the map: [refreshMarked] asks again for
      * whatever is in view after it moves. Needs the server; offline there is
      * nothing to ask, and the list stays the answer.
      */
     fun markOnMap(query: String, bounds: org.maplibre.android.geometry.LatLngBounds) {
         markJob?.cancel()
         markJob = viewModelScope.launch {
-            val found = runCatching {
-                container.client().searchPoiInView(
-                    query, bounds.longitudeWest, bounds.latitudeSouth, bounds.longitudeEast, bounds.latitudeNorth,
-                )
-            }.getOrNull()
+            val (w, s, e, n) = searchArea(
+                bounds.longitudeWest, bounds.latitudeSouth, bounds.longitudeEast, bounds.latitudeNorth,
+            )
+            val found = runCatching { container.client().searchPoiInView(query, w, s, e, n) }.getOrNull()
             val category = found?.category
             _state.update {
                 it.copy(
@@ -2087,8 +2112,39 @@ private const val EARTH_RADIUS_M = 6_371_000.0
 /** How long a removal may go unconfirmed before its row is shown again. */
 private const val LEAVING_TIMEOUT_MS = 120_000L
 
-/** A category's matches in view, marked on the map; [hits] is capped by the server. */
+/**
+ * Where a category is marked: the view and a [SEARCH_MARGIN] of it on every
+ * side. Places just off the edge are pinned too, so a short pan shows pins
+ * already there instead of a blank strip that fills in once the map stops,
+ * and the nearest match is not missed for being a thumb's width outside.
+ * West past east is a view across the antimeridian; it is left whole.
+ */
+internal fun searchArea(west: Double, south: Double, east: Double, north: Double): List<Double> {
+    val dx = if (east >= west) (east - west) * SEARCH_MARGIN else 0.0
+    val dy = (north - south) * SEARCH_MARGIN
+    return listOf(
+        (west - dx).coerceAtLeast(-180.0),
+        (south - dy).coerceAtLeast(-85.0),
+        (east + dx).coerceAtMost(180.0),
+        (north + dy).coerceAtMost(85.0),
+    )
+}
+
+/** A quarter of the view's width and height on each side. */
+internal const val SEARCH_MARGIN = 0.25
+
+/** A category's matches in and around the view, marked on the map; [hits] is capped by the server. */
 data class MarkedSearch(val query: String, val category: String, val hits: List<PoiHit>) {
+    /** The hits nearest [centre] first: a list to pick from is read top down. */
+    fun nearestTo(centre: LatLng): List<PoiHit> {
+        val cos = kotlin.math.cos(Math.toRadians(centre.latitude))
+        return hits.sortedBy { h ->
+            val dx = (h.lng - centre.longitude) * cos
+            val dy = h.lat - centre.latitude
+            dx * dx + dy * dy
+        }
+    }
+
     /** The server's cap: reaching it means the view holds more than are drawn. */
     val capped: Boolean get() = hits.size >= 300
 }

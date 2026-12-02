@@ -468,7 +468,13 @@ fun MapScreen(
                                 // all about the route being pointed at.
                                 MapTool.Inspect -> {
                                     val hit = ready.savedItemAt(point)
-                                    if (!toolsVm.selectAt(hit.courseId, hit.waypointId)) {
+                                    // Then a searched place's pin: it is what
+                                    // was asked for, and opens as that place.
+                                    val pin = if (hit.courseId == null && hit.waypointId == null) ready.searchMarkAt(tapped) else null
+                                    if (pin != null) {
+                                        val at = LatLng(pin.lat, pin.lng)
+                                        toolsVm.inspect(at, ready.surroundingsAt(at), place = pin)
+                                    } else if (!toolsVm.selectAt(hit.courseId, hit.waypointId)) {
                                         // A saved track wins over an activity
                                         // under it; an activity over the ground.
                                         val activity = ready.activityAt(point)
@@ -508,9 +514,12 @@ fun MapScreen(
                 // A searched category's marks: drawn whenever they change, and
                 // asked for again when the map settles somewhere new, so they
                 // follow the view as a map search's do.
-                LaunchedEffect(style, tools.marked) {
+                val pickedMark = tools.point?.nearestPoi?.takeIf { poi ->
+                    tools.marked?.hits?.any { it.lat == poi.lat && it.lng == poi.lng } == true
+                }
+                LaunchedEffect(style, tools.marked, pickedMark) {
                     val loaded = style ?: return@LaunchedEffect
-                    drawSearchMarks(loaded, tools.marked?.hits.orEmpty())
+                    drawSearchMarks(loaded, tools.marked?.hits.orEmpty(), pickedMark?.let { it.lat to it.lng }, context)
                 }
                 DisposableEffect(map) {
                     val ready = map
@@ -990,22 +999,25 @@ fun MapScreen(
                 vm = toolsVm,
                 state = tools,
                 near = map?.cameraPosition?.target,
+                view = map?.projection?.visibleRegion?.latLngBounds,
+                // Picked, as a tap on its pin picks it: flown to and opened.
+                // Its sheet reads the ground there from the drawn tiles, so it
+                // opens once the camera has arrived. A category's pins stay.
                 onPick = { hit ->
-                    map?.animateCamera(
-                        CameraUpdateFactory.newLatLngZoom(
-                            org.maplibre.android.geometry.LatLng(hit.lat, hit.lng),
-                            SEARCH_RESULT_ZOOM,
-                        )
-                    )
                     showSearch = false
                     toolsVm.clearSearch()
+                    val ready = map ?: return@SearchSheet
+                    val at = LatLng(hit.lat, hit.lng)
+                    val zoom = maxOf(ready.cameraPosition.zoom, SEARCH_RESULT_ZOOM)
+                    ready.animateCamera(
+                        CameraUpdateFactory.newLatLngZoom(at, zoom),
+                        object : MapLibreMap.CancelableCallback {
+                            override fun onFinish() = toolsVm.inspect(at, ready.surroundingsAt(at), place = hit)
+                            override fun onCancel() = Unit
+                        },
+                    )
                 },
                 onDismiss = {
-                    showSearch = false
-                    toolsVm.clearSearch()
-                },
-                onMarkAll = { query ->
-                    map?.let { toolsVm.markOnMap(query, it.projection.visibleRegion.latLngBounds) }
                     showSearch = false
                     toolsVm.clearSearch()
                 },
@@ -1944,37 +1956,50 @@ private fun drawActivityTracks(style: org.maplibre.android.maps.Style, geoJson: 
 }
 
 private const val SEARCH_MARKS_SOURCE = "tracks_search_marks"
-private const val SEARCH_MARKS_DOT = "tracks_search_marks_dot"
-private const val SEARCH_MARKS_LABEL = "tracks_search_marks_label"
+private const val SEARCH_MARKS_PIN = "tracks_search_marks_pin"
+private const val SEARCH_PIN_IMAGE = "tracks_search_pin"
 
 /**
- * A searched category's matches as red dots with their names, over
- * everything but the saved places. Names may drop where crowded; the dots
- * never do — they are what was asked for.
+ * A searched category's matches as small red pins with their names, over
+ * everything but the saved places; the one picked stands larger and on top.
+ * Names may drop where crowded; the pins never do, they are what was asked
+ * for. Pins rather than the dots these were: a pin's point is the place, and
+ * it reads as "a result" where a red dot read as one more map symbol.
  */
-private fun drawSearchMarks(style: org.maplibre.android.maps.Style, hits: List<com.tracks.core.api.PoiHit>) {
+private fun drawSearchMarks(
+    style: org.maplibre.android.maps.Style,
+    hits: List<com.tracks.core.api.PoiHit>,
+    picked: Pair<Double, Double>?,
+    context: android.content.Context,
+) {
     if (!style.isFullyLoaded) return
     val fc = FeatureCollection.fromFeatures(hits.map { h ->
-        Feature.fromGeometry(Point.fromLngLat(h.lng, h.lat)).apply { addStringProperty("name", h.name) }
+        Feature.fromGeometry(Point.fromLngLat(h.lng, h.lat)).apply {
+            addStringProperty("name", h.name)
+            addStringProperty("description", h.description)
+            addBooleanProperty("picked", picked == h.lat to h.lng)
+        }
     })
     (style.getSource(SEARCH_MARKS_SOURCE) as? GeoJsonSource)?.setGeoJson(fc) ?: run {
+        if (style.getImage(SEARCH_PIN_IMAGE) == null) {
+            style.addImage(SEARCH_PIN_IMAGE, searchPin(context.resources.displayMetrics.density))
+        }
         style.addSource(GeoJsonSource(SEARCH_MARKS_SOURCE, fc))
+        val picking = Expression.get("picked")
         style.addLayer(
-            CircleLayer(SEARCH_MARKS_DOT, SEARCH_MARKS_SOURCE).withProperties(
-                PropertyFactory.circleRadius(7f),
-                PropertyFactory.circleColor("#dc2626"),
-                PropertyFactory.circleStrokeColor("#ffffff"),
-                PropertyFactory.circleStrokeWidth(2f),
-            ),
-        )
-        style.addLayer(
-            SymbolLayer(SEARCH_MARKS_LABEL, SEARCH_MARKS_SOURCE).withProperties(
+            SymbolLayer(SEARCH_MARKS_PIN, SEARCH_MARKS_SOURCE).withProperties(
+                PropertyFactory.iconImage(SEARCH_PIN_IMAGE),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                PropertyFactory.iconSize(Expression.switchCase(picking, Expression.literal(1.35f), Expression.literal(1f))),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.symbolSortKey(Expression.switchCase(picking, Expression.literal(1f), Expression.literal(0f))),
                 // Named explicitly: see LABEL_FONT.
                 PropertyFactory.textFont(LABEL_FONT),
                 PropertyFactory.textField(Expression.get("name")),
                 PropertyFactory.textSize(11f),
                 PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-                PropertyFactory.textOffset(arrayOf(0f, 0.8f)),
+                PropertyFactory.textOffset(arrayOf(0f, 0.3f)),
                 PropertyFactory.textColor("#991b1b"),
                 PropertyFactory.textHaloColor("#ffffff"),
                 PropertyFactory.textHaloWidth(1.4f),
@@ -1982,6 +2007,56 @@ private fun drawSearchMarks(style: org.maplibre.android.maps.Style, hits: List<c
             ),
         )
     }
+}
+
+/** A map pin, its point at the bottom centre: red, white-edged, a white eye. */
+private fun searchPin(density: Float): android.graphics.Bitmap {
+    val w = 22 * density
+    val h = 30 * density
+    val bitmap = android.graphics.Bitmap.createBitmap(w.toInt(), h.toInt(), android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val edge = 1.5f * density
+    val r = w / 2 - edge
+    val cx = w / 2
+    val cy = r + edge
+    val path = android.graphics.Path().apply {
+        // Round head, then two straight sides meeting at the point.
+        addCircle(cx, cy, r, android.graphics.Path.Direction.CW)
+        moveTo(cx - r * 0.62f, cy + r * 0.78f)
+        lineTo(cx, h - edge)
+        lineTo(cx + r * 0.62f, cy + r * 0.78f)
+        close()
+    }
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.style = android.graphics.Paint.Style.STROKE
+    paint.strokeWidth = edge * 2
+    paint.strokeJoin = android.graphics.Paint.Join.ROUND
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawPath(path, paint)
+    paint.style = android.graphics.Paint.Style.FILL
+    paint.color = android.graphics.Color.parseColor("#dc2626")
+    canvas.drawPath(path, paint)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(cx, cy, r * 0.38f, paint)
+    return bitmap
+}
+
+/** The searched place whose pin is under a tap, if one is. */
+private fun MapLibreMap.searchMarkAt(tapped: LatLng): com.tracks.core.api.PoiHit? {
+    val screen = projection.toScreenLocation(tapped)
+    val slop = TAP_SLOP_PX
+    // Symbols are hit by the icon as drawn, so a tap on the pin's head finds
+    // it although its point is below the finger.
+    val box = android.graphics.RectF(screen.x - slop, screen.y - slop, screen.x + slop, screen.y + slop)
+    val f = runCatching { queryRenderedFeatures(box, SEARCH_MARKS_PIN) }.getOrDefault(emptyList())
+        .firstOrNull() ?: return null
+    val p = f.geometry() as? Point ?: return null
+    return com.tracks.core.api.PoiHit(
+        name = f.getStringProperty("name") ?: "",
+        description = f.getStringProperty("description") ?: "",
+        lat = p.latitude(),
+        lng = p.longitude(),
+    )
 }
 
 /** An empty collection: the glow with the Activity Tracks layer switched off. */

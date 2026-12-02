@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import maplibregl from "../../../lib/maplibre";
 import { api } from "../../../api/client";
+import { SEARCH_PIN_LAYER } from "./usePoiSearch";
 
 // Trail/route line layers to read "nearby trails" from (client-side, from the
 // already-rendered vector tiles). Route layers are only visible when Long Trails
@@ -115,6 +116,8 @@ export function usePointInfo(map, ready, enabled, onRouteClick) {
   // Keep the latest onRouteClick without re-binding the map click listener.
   const onRouteClickRef = useRef(onRouteClick);
   onRouteClickRef.current = onRouteClick;
+  // The spot inspected; set by the click handler's effect, called by openAt too.
+  const inspectRef = useRef(null);
 
   const close = useCallback(() => {
     setPoint(null); setTrails([]); setPois([]); setActivities([]); setLand(null); setInfo(null); setLoading(false);
@@ -153,7 +156,23 @@ export function usePointInfo(map, ready, enabled, onRouteClick) {
         "wildfire_points_core", "wildfire_points_glow", "wildfire_perimeter_line",
       ]).length > 0) return;
 
-      const { lng, lat } = e.lngLat;
+      // A searched place's pin opens as that place: at its point, not the
+      // click's, and named first. Symbols are hit by the icon as drawn, so a
+      // click on the pin's head finds it though its point is below.
+      const pin = _queryNear(e.point, [SEARCH_PIN_LAYER])[0];
+      if (pin?.geometry?.coordinates) {
+        const [lng, lat] = pin.geometry.coordinates;
+        inspect({ lng, lat }, map.project([lng, lat]), pin.properties?.name);
+        return;
+      }
+      inspect(e.lngLat, e.point);
+    };
+
+    // What is at [lngLat] (on screen at [pt]); [name], when it is a searched
+    // place, leads the places listed there.
+    const inspect = (lngLat, pt, name) => {
+      const e = { lngLat, point: pt };
+      const { lng, lat } = lngLat;
       setPoint({ lat, lng });
 
       // Nearby trails. Dedupe so a long-distance ROUTE chip (e.g. "Pacific
@@ -219,6 +238,10 @@ export function usePointInfo(map, ready, enabled, onRouteClick) {
         pseen.add(p.name);
         plist.push({ name: p.name, kind: p.kind, kind_detail: p.kind_detail, ele_ft: p.ele_ft });
       }
+      if (name) {
+        const at = plist.findIndex((p) => p.name === name);
+        plist.unshift(at >= 0 ? plist.splice(at, 1)[0] : { name });
+      }
       setPois(plist.slice(0, 6));
 
       // Land type at the click (local; no network). Prefer OSM public lands
@@ -253,12 +276,21 @@ export function usePointInfo(map, ready, enabled, onRouteClick) {
         .catch(() => { if (reqId === reqRef.current) setLoading(false); });
     };
 
+    inspectRef.current = inspect;
     map.on("click", onClick);
-    return () => map.off("click", onClick);
+    return () => { map.off("click", onClick); inspectRef.current = null; };
   }, [ready, map, enabled, _queryNear]);
+
+  // A place picked from the search list: flown to, then opened as a click on
+  // it would be, once it is on screen for the tiles to be read there.
+  const openAt = useCallback((lngLat, name) => {
+    if (!map || !enabled) return;
+    map.once("moveend", () => inspectRef.current?.(lngLat, map.project([lngLat.lng, lngLat.lat]), name));
+    map.flyTo({ center: [lngLat.lng, lngLat.lat], zoom: Math.max(map.getZoom(), 14) });
+  }, [map, enabled]);
 
   // Close + drop the marker if the panel is dismissed externally or clicks get disabled.
   useEffect(() => { if (!enabled) close(); }, [enabled, close]);
 
-  return { point, trails, pois, activities, land, info, loading, close };
+  return { point, trails, pois, activities, land, info, loading, close, openAt };
 }

@@ -130,7 +130,11 @@ export default function MapView() {
   // Typing a search puts the place-details panel away: it sits right under the
   // search box and covered the results.
   const pointCloseRef = useRef(null);
-  const search = usePoiSearch(map, ready, { onTyping: () => pointCloseRef.current?.() });
+  const pointOpenRef = useRef(null);
+  const search = usePoiSearch(map, ready, {
+    onTyping: () => pointCloseRef.current?.(),
+    onPick: (lngLat, name) => pointOpenRef.current?.(lngLat, name),
+  });
   // 3D camera/terrain state, lifted here so the toolbar, the grid overlay, and the
   // layer panel all share one is3D truth (the grid is force-hidden in 3D).
   const { is3D, toggle: toggle3D, orbitTo } = use3D(map, ready);
@@ -146,6 +150,10 @@ export default function MapView() {
     !editor.open && !region.drawing && (!mergeMode || mergeSources.length === 0),
     useCallback((routeId, sectionId) => { setRouteDetail({ routeId, sectionId }); setSelected(null); }, []));
   pointCloseRef.current = pointInfo.close;
+  pointOpenRef.current = pointInfo.openAt;
+  // The searched place whose details are open stands out among the pins.
+  const { highlight: highlightPin } = search;
+  useEffect(() => { highlightPin(pointInfo.point); }, [highlightPin, pointInfo.point]);
   // Light up long-trail segments on hover (pointer cursor) to signal clickability.
   useRouteHover(map, ready);
 

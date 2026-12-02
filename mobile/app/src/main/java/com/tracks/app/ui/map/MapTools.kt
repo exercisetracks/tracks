@@ -656,6 +656,10 @@ private const val FORECAST_DAYS = 7
  * Results are biased toward the middle of the map rather than filtered to it,
  * so searching from a trailhead puts what is nearby first without hiding
  * anywhere else.
+ *
+ * A category ("cafes") is pinned on the map as it is typed, everywhere in and
+ * around the view, and the list is then those pins, nearest first: pick one
+ * here, or close the sheet and tap its pin.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -663,15 +667,19 @@ fun SearchSheet(
     vm: MapToolsViewModel,
     state: MapToolsUiState,
     near: LatLng?,
+    view: org.maplibre.android.geometry.LatLngBounds?,
     onPick: (PoiHit) -> Unit,
     onDismiss: () -> Unit,
-    /** A category query: mark every one in view on the map, and close. */
-    onMarkAll: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
 
-    LaunchedEffect(query) { vm.search(query, near) }
+    LaunchedEffect(query) { vm.search(query, near, view) }
+
+    // The pins, once they are this query's; until then the server's nearest few.
+    val pinned = state.marked?.takeIf { query.isNotBlank() && it.query == query.trim() }
+    val results = pinned?.let { marked -> near?.let { marked.nearestTo(it) } ?: marked.hits }
+        ?: state.searchResults
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -698,24 +706,24 @@ fun SearchSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // A category ("campgrounds", "gas stations") is a request to see
-            // them on the map, as a map search does, more than a list of ten.
-            state.searchCategory?.takeIf { query.isNotBlank() && !state.searching }?.let { category ->
-                TonalButton(
-                    "Show all $category on the map",
-                    onClick = { onMarkAll(query.trim()) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
             when {
+                pinned != null -> Text(
+                    when {
+                        pinned.hits.isEmpty() -> "No ${pinned.category} in or near the view"
+                        pinned.capped -> "${pinned.hits.size}+ ${pinned.category} pinned on the map — zoom in for the rest"
+                        else -> "${pinned.hits.size} ${pinned.category} pinned on the map. Pick one here, or close this and tap a pin."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
                 state.searching -> Text(
                     "Searching…",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                query.isNotBlank() && state.searchResults.isEmpty() -> Text(
+                query.isNotBlank() && results.isEmpty() -> Text(
                     "Nothing found. The gazetteer is on the server, so this needs a " +
                         "connection even inside a downloaded area.",
                     style = MaterialTheme.typography.bodySmall,
@@ -727,7 +735,7 @@ fun SearchSheet(
                 Modifier.heightIn(max = 320.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                items(state.searchResults, key = { "${it.name}${it.lat}${it.lng}" }) { hit ->
+                items(results, key = { "${it.name}${it.lat}${it.lng}" }) { hit ->
                     // A list row, not a button: tapping anywhere on the result
                     // picks it, the way every other list in the app works.
                     Box(
