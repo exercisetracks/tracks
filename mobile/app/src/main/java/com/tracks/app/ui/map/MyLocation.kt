@@ -13,6 +13,8 @@ import com.tracks.app.R
 import com.tracks.device.garmin.live.LiveActivity
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.location.CompassEngine
+import org.maplibre.android.location.CompassListener
 import org.maplibre.android.location.LocationComponent
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.LocationComponentOptions
@@ -80,9 +82,18 @@ enum class FollowMode {
             // The camera is tracking you now, so the fixes are the animation.
             // Still not one a second: MapLibre interpolates between them, and at
             // walking pace two seconds is under three metres of ground.
+            //
+            // And only once you have moved. MapLibre animates the dot (and the
+            // tracking camera) from each fix to the next over the time between
+            // them, so a fix every two seconds kept the map redrawing without a
+            // pause, at ~40 frames a second, for a phone lying still on a table:
+            // a core and the GPU, hot enough to throttle the whole phone. GPS
+            // jitter standing still stays under the displacement; walking clears
+            // it within a fix or two.
             Follow, FollowWithHeading -> LocationEngineRequest.Builder(FOLLOW_INTERVAL_MS)
                 .setPriority(LocationEngineRequest.PRIORITY_HIGH_ACCURACY)
                 .setFastestInterval(FOLLOW_FASTEST_MS)
+                .setDisplacement(FOLLOW_DISPLACEMENT_M)
                 .build()
         }
 
@@ -94,6 +105,7 @@ enum class FollowMode {
 
         const val FOLLOW_INTERVAL_MS = 2_000L
         const val FOLLOW_FASTEST_MS = 1_000L
+        const val FOLLOW_DISPLACEMENT_M = 3f
     }
 
     /** MapLibre's camera mode for this state. */
@@ -247,6 +259,8 @@ object MyLocation {
                 phoneEngine = null
             }
             activatedFor = style
+            // Each activation builds a fresh compass engine; wrap whichever is there.
+            component.compassEngine?.let { if (it !is SteadyCompass) component.compassEngine = SteadyCompass(it) }
             component.isLocationComponentEnabled = true
             component.cameraMode = mode.cameraMode
             component.renderMode = mode.renderMode
@@ -350,4 +364,57 @@ object MyLocation {
                 }
             }
             .build()
+}
+
+/**
+ * MapLibre's compass, passing a heading on only once it has turned by
+ * [STEP_DEGREES].
+ *
+ * MapLibre reads the compass every half second and animates the dot's arrow
+ * (or, facing your heading, the whole map) to each reading over the next half
+ * second, so a reading that differs only by sensor noise still means a half
+ * second of redrawing, and the next one is already due: the map never stopped
+ * drawing while the compass was in use, though nothing on it visibly moved.
+ * A turn of a few degrees is the smallest anyone holding a map would notice.
+ */
+internal class SteadyCompass(private val inner: CompassEngine) : CompassEngine, CompassListener {
+
+    private val listeners = mutableListOf<CompassListener>()
+    private var passed = Float.NaN
+
+    override fun addCompassListener(compassListener: CompassListener) {
+        // The inner engine starts its sensors on its first listener and stops
+        // them on its last, so it is listened to only while someone here is.
+        if (listeners.isEmpty()) inner.addCompassListener(this)
+        listeners += compassListener
+    }
+
+    override fun removeCompassListener(compassListener: CompassListener) {
+        listeners -= compassListener
+        if (listeners.isEmpty()) inner.removeCompassListener(this)
+    }
+
+    override fun getLastHeading(): Float = if (passed.isNaN()) inner.lastHeading else passed
+
+    override fun getLastAccuracySensorStatus(): Int = inner.lastAccuracySensorStatus
+
+    override fun onCompassChanged(userHeading: Float) {
+        if (!passed.isNaN() && turn(passed, userHeading) < STEP_DEGREES) return
+        passed = userHeading
+        listeners.toList().forEach { it.onCompassChanged(userHeading) }
+    }
+
+    override fun onCompassAccuracyChange(compassStatus: Int) {
+        listeners.toList().forEach { it.onCompassAccuracyChange(compassStatus) }
+    }
+
+    companion object {
+        const val STEP_DEGREES = 3f
+
+        /** The smaller angle between two headings, across north as well. */
+        fun turn(from: Float, to: Float): Float {
+            val d = ((to - from) % 360f + 360f) % 360f
+            return if (d > 180f) 360f - d else d
+        }
+    }
 }
