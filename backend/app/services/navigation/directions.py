@@ -9,19 +9,20 @@ Two refusals come before BRouter is asked (docs/navigation-plan.md):
   a question for later, and refusing it plainly beats a minute of searching
   that ends in an out-of-memory error.
 - **Downloaded areas only.** Every stop must lie in an installed area. That
-  keeps BRouter on cells the server already holds (an area's build fetches
-  its rd5 files), and names, times and the phone's offline copy all come from
-  the same ground.
+  keeps routes, names, times and the phone's offline copy on the same
+  ground, where the tiles that name the streets are.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import httpx
 
 from app.config import settings
 from app.services import brouter_downloader, region_registry
+from app.services.navigation import names
 from app.services.navigation.steps import build_document, haversine_m
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,13 @@ async def directions(stops, mode: str, options: dict | None = None) -> dict:
     }
     if mode == "overland" and options.get("allow_4x4"):
         params["profile:allow_4x4"] = "1"
+    # An installed area does not hold every routing cell its stops need (a
+    # route can cross into a neighbouring 5° cell), so fetch any that are
+    # missing first, a little past the stops for a route that bends out of
+    # their box. Blocking downloads: off the event loop.
+    lngs, lats = [p[0] for p in points], [p[1] for p in points]
+    await asyncio.to_thread(brouter_downloader.ensure_segments,
+                            [min(lngs) - 0.2, min(lats) - 0.2, max(lngs) + 0.2, max(lats) + 0.2])
     try:
         async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.get(f"{settings.brouter_url}/brouter", params=params)
@@ -92,4 +100,12 @@ async def directions(stops, mode: str, options: dict | None = None) -> dict:
         # passed on, since it can name the server's own paths.
         logger.warning("BRouter refused directions (%s): %s", resp.status_code, resp.text[:300])
         raise Refused("no_route", "No route was found between these stops")
-    return build_document(resp.json(), mode)
+    doc = build_document(resp.json(), mode)
+    try:
+        # Tile reads and the matching are blocking work: off the event loop.
+        await asyncio.to_thread(names.name_steps, doc)
+    except Exception:
+        # Unnamed steps still get someone there; a route refused because a
+        # tile would not decode would not.
+        logger.warning("Naming directions' steps failed", exc_info=True)
+    return doc

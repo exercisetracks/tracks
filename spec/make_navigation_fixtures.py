@@ -13,6 +13,14 @@ Dolomites (Cortina d'Ampezzo and the passes above it), never the maintainer's
 areas, plus one hand-made answer that reaches the rules real ones rarely do
 (a clockwise roundabout, a beeline hint, a hint on the last point, no times).
 
+The `names` section holds street naming (app.services.navigation.names) to
+the same standard: invented road lines laid along two of the recorded routes,
+and the name and ref each step must get from them. The lines are made here,
+not read from tiles, so the fixture names no real street and each one tests
+a rule: a crossing street at every turn (wrong bearing), a parallel street
+30 m off (out of reach), an unnamed line nearer than a named one (unnamed
+wins), and a ref with no name (kept, as a motorway's is).
+
 Recomputing the expected documents needs only Python:
 
     python3 spec/make_navigation_fixtures.py
@@ -25,7 +33,9 @@ profiles in brouter/profiles/ (the release's alongside):
 
 from __future__ import annotations
 
+import copy
 import json
+import math
 import sys
 import urllib.parse
 import urllib.request
@@ -35,6 +45,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "backend"))
 sys.path.insert(0, "/app")
 
+from app.services.navigation import names  # noqa: E402
 from app.services.navigation.steps import build_document  # noqa: E402
 
 OUT = HERE / "fixtures" / "navigation.json"
@@ -77,6 +88,62 @@ HANDMADE = {
     }],
 }
 
+NAMED = ("car over a pass, through a roundabout", "cycling off the main road")
+M_PER_DEG = 6371000.0 * math.pi / 180
+
+
+def _shift(coords, east_m: float, north_m: float):
+    out = []
+    for c in coords:
+        cos = math.cos(math.radians(c[1]))
+        out.append([round(c[0] + east_m / (M_PER_DEG * cos), 7), round(c[1] + north_m / M_PER_DEG, 7)])
+    return out
+
+
+def _invented_lines(doc: dict) -> list[dict]:
+    """Road lines along `doc`'s route, one per step, each kind of step a rule."""
+    coords = doc["geometry"]["coordinates"]
+    steps = doc["steps"]
+    lines = [{"name": "Far Parallel Road", "ref": None, "coords": _shift(coords, 0, 30)}]
+    for k, step in enumerate(steps[:-1]):
+        stretch = coords[step["at"]:steps[k + 1]["at"] + 1]
+        rule = k % 4
+        if rule == 0:
+            lines.append({"name": f"Invented Road {k}", "ref": f"SR {k}", "coords": _shift(stretch, 0, 3)})
+        elif rule == 1:
+            lines.append({"name": None, "ref": f"A{k}", "coords": _shift(stretch, 0, -2)})
+        elif rule == 2:
+            lines.append({"name": None, "ref": None, "coords": _shift(stretch, 0, 1)})
+            lines.append({"name": f"Beside Street {k}", "ref": None, "coords": _shift(stretch, 0, 9)})
+        else:
+            lines.append({"name": f"Invented Lane {k}", "ref": None, "coords": _shift(stretch, 0, 3)})
+            lines.append({"name": None, "ref": None, "coords": _shift(stretch, 0, 14)})
+        if k > 0:
+            # A street crossing the turn, square to the route leaving it.
+            a, b = coords[step["at"]], coords[min(step["at"] + 1, len(coords) - 1)]
+            cos = math.cos(math.radians(a[1]))
+            ex, ny = (b[0] - a[0]) * cos * M_PER_DEG, (b[1] - a[1]) * M_PER_DEG
+            norm = math.hypot(ex, ny) or 1.0
+            px, py = -ny / norm * 40, ex / norm * 40
+            lines.append({"name": f"Crossing Street {k}", "ref": None,
+                          "coords": _shift([a], -px, -py) + _shift([a], px, py)})
+    return lines
+
+
+def _named(case: dict) -> dict:
+    doc = copy.deepcopy(case["expected"])
+    lines = _invented_lines(doc)
+    picks = names.samples(doc)
+    names.assign(doc, picks, lambda lng, lat: lines)
+    return {
+        "case": case["name"],
+        "lines": lines,
+        "samples": [[k, round(x, 7), round(y, 7), round(b, 3)] for k, x, y, b in picks],
+        "expected": [None if s["road"] is None else {"name": s["road"]["name"], "ref": s["road"]["ref"]}
+                     for s in doc["steps"]],
+    }
+
+
 _KEPT = ("track-length", "filtered ascend", "total-time", "voicehints", "messages", "times")
 
 
@@ -105,7 +172,8 @@ def main() -> None:
                       "expected": build_document(brouter, mode)})
     cases.append({"name": "hand-made edge rules", "mode": "car", "brouter": HANDMADE,
                   "expected": build_document(HANDMADE, "car")})
-    OUT.write_text(json.dumps({"cases": cases}, separators=(",", ":")) + "\n")
+    named = [_named(c) for c in cases if c["name"] in NAMED]
+    OUT.write_text(json.dumps({"cases": cases, "names": named}, separators=(",", ":")) + "\n")
     print(f"{OUT}: {len(cases)} cases, {OUT.stat().st_size // 1024} KB")
 
 

@@ -117,7 +117,7 @@ The pace-curve pricing exists on both the server and the phone (from the race pl
 
 ## Long trips
 
-**For now, a route request is refused above 500 km.** The measure is the sum of the straight-line legs between stops, checked before BRouter is asked. Stops must also lie in downloaded areas, which keeps BRouter on ground whose rd5 cells are already on the server.
+**For now, a route request is refused above 500 km.** The measure is the sum of the straight-line legs between stops, checked before BRouter is asked, so the road distance of a route that passes can be longer (a 460 km straight line was 572 km by car in testing). Stops must also lie in downloaded areas. Any routing cell the stops need that the server lacks is fetched first: an installed area does not hold every cell its routes cross into.
 
 **Later**, long car trips are revisited. The server's BRouter has `-Xmx256M`, and BRouter is not a hierarchical router. The plan then is:
 - measure 200 to 2,500 km car routes on a 4 GB server;
@@ -151,12 +151,14 @@ Steps are built from BRouter's voice hints (asked for with `timode`) and the way
 
 BRouter's data has no names (`lookups.dat` has no `name` or `ref`). The map does:
 - the basemap's `roads` layer carries road names and refs;
-- Tracks' trail overlay carries trail names (`trails_labels`).
+- Tracks' trail overlay carries track and path names (its `trails` layer).
 
-**A step is named from the tile under it:**
-- Read the z14 tile at the step.
-- Take the named line nearest the next 30 m of route whose bearing agrees, preferring a trail line for MTB and Hiking.
-- Carry the name forward until the next step.
+**A step is named from the z14 tiles under it** (`app/services/navigation/names.py`):
+- Up to four samples are taken along the step's first stretch, from 8 m past the junction, 12 m apart. At the junction itself the crossing street is as near as the one turned onto.
+- Each sample takes the nearest line within 20 m whose bearing agrees with the route's to within 35°. Unnamed lines take part, so a service road beside a named street is not given its name. Railways, which share the basemap's roads layer, do not.
+- The step takes the result most samples agree on, with its ref; a motorway with a ref and no name keeps the ref.
+
+There is no preference for trail lines in MTB and Hiking, as first planned: a path is in both layers under the same name, and the nearest line already picks it.
 
 Where the tiles come from:
 - **On the server**, from the installed areas' basemap and trail overlay (areas keep the basemap to z15). The remote basemap source is never read for names.
@@ -255,7 +257,7 @@ Updated as each part lands.
 - [x] Corner search: wording, per-area corners from the named-roads slim, offline corners on the phone
 - [x] Profiles: car, cycling, MTB, hiking, overland (`brouter/profiles/`; served to phones, which fetch them in the phone stage)
 - [x] `POST /maps/route/directions`: 500 km cap, downloaded areas only, steps from voice hints, goldens
-- [ ] Directions: street names from the areas' tiles
+- [x] Directions: street names from the areas' tiles (goldens: invented lines along recorded routes)
 - [ ] Directions: travel times from the user's own activities
 - [ ] Directions: MTB no-go areas
 - [ ] Web directions

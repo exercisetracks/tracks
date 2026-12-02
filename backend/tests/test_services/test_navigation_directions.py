@@ -8,18 +8,28 @@ port replays too; a change here that moves a golden moves the phone's
 directions away from the server's until the port follows.
 """
 
+import copy
+import gzip
 import json
+import math
 from pathlib import Path
 
 import httpx
+import mapbox_vector_tile
 import pytest
+from pmtiles.tile import Compression, TileType, zxy_to_tileid
+from pmtiles.writer import write
 from shapely.geometry import box
 
-from app.services import region_registry
+from app.config import settings
+from app.services import brouter_downloader, region_registry
 from app.services.navigation import directions as nav
+from app.services.navigation import names
 from app.services.navigation.steps import build_document
 
-CASES = json.loads(Path("/spec/fixtures/navigation.json").read_text())["cases"]
+FIXTURES = json.loads(Path("/spec/fixtures/navigation.json").read_text())
+CASES = FIXTURES["cases"]
+NAMED = FIXTURES["names"]
 # Public ground the fixtures were recorded over (the Dolomites).
 AREA = box(11.9, 46.4, 12.3, 46.7)
 CORTINA, PASSO_GIAU = [12.136, 46.540], [12.054, 46.483]
@@ -76,6 +86,99 @@ def test_the_arrival_leaves_on_no_road_and_steps_do_not_share_one():
     assert doc["steps"][-1]["road"] is None
     roads = [s["road"] for s in doc["steps"] if s["road"]]
     assert len({id(r) for r in roads}) == len(roads)
+
+
+# ── Street names ───────────────────────────────────────────────────────────
+
+
+def _case(name):
+    return next(c for c in CASES if c["name"] == name)
+
+
+@pytest.mark.parametrize("golden", NAMED, ids=[g["case"] for g in NAMED])
+def test_every_step_is_named_as_the_golden_says(golden):
+    """The phone names its offline steps with a port of this matcher; the
+    two must agree on every step of the same route."""
+    doc = copy.deepcopy(_case(golden["case"])["expected"])
+    picks = names.samples(doc)
+    assert [[k, round(x, 7), round(y, 7), round(b, 3)] for k, x, y, b in picks] == golden["samples"]
+    names.assign(doc, picks, lambda lng, lat: golden["lines"])
+    got = [None if s["road"] is None else {"name": s["road"]["name"], "ref": s["road"]["ref"]}
+           for s in doc["steps"]]
+    assert got == golden["expected"]
+
+
+def test_a_crossing_street_or_one_out_of_reach_never_names_a_step():
+    golden = NAMED[0]
+    names_given = {e["name"] for e in golden["expected"] if e}
+    assert not any(n and (n.startswith("Crossing") or n == "Far Parallel Road") for n in names_given)
+
+
+def test_an_unnamed_road_nearer_than_a_named_one_leaves_the_step_unnamed():
+    """Otherwise a service road beside a high street is announced as the
+    high street, and the driver turns a block late."""
+    golden = NAMED[0]
+    assert golden["expected"][2] == {"name": None, "ref": None}
+
+
+def test_a_road_with_a_ref_and_no_name_keeps_its_ref():
+    assert NAMED[0]["expected"][1] == {"name": None, "ref": "A1"}
+
+
+EXTENT = 4096
+
+
+def _write_roads(path, lines, layer="roads"):
+    """A real z14 archive holding `lines` in `layer`, each written whole
+    into every tile its box touches, as tiles carry a buffer."""
+    z = names.NAME_ZOOM
+    k = 1 << z
+
+    def fxy(lng, lat):
+        return ((lng + 180.0) / 360.0 * k,
+                (1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * k)
+
+    tiles: dict = {}
+    for line in lines:
+        pts = [fxy(c[0], c[1]) for c in line["coords"]]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        for x in range(int(min(xs)), int(max(xs)) + 1):
+            for y in range(int(min(ys)), int(max(ys)) + 1):
+                wkt = ", ".join(f"{round((px - x) * EXTENT)} {round((py - y) * EXTENT)}" for px, py in pts)
+                props = {key: line[key] for key in ("name", "ref", "kind") if line.get(key)}
+                tiles.setdefault(zxy_to_tileid(z, x, y), []).append(
+                    {"geometry": f"LINESTRING ({wkt})", "properties": props})
+    with write(str(path)) as w:
+        for tid in sorted(tiles):
+            w.write_tile(tid, gzip.compress(mapbox_vector_tile.encode(
+                [{"name": layer, "features": tiles[tid]}], default_options={"y_coord_down": True}), mtime=0))
+        w.finalize({"tile_type": TileType.MVT, "tile_compression": Compression.GZIP,
+                    "min_lon_e7": -1800000000, "min_lat_e7": -850000000,
+                    "max_lon_e7": 1800000000, "max_lat_e7": 850000000,
+                    "center_lon_e7": 0, "center_lat_e7": 0, "center_zoom": 0},
+                   {"name": "roads", "format": "pbf"})
+    return path
+
+
+def test_steps_are_named_from_the_areas_tiles(tmp_path):
+    """The golden lines, written into real tiles: decoding, the tile lookup
+    and the tile buffer must give the same names the lines did."""
+    golden = NAMED[0]
+    rail = {"name": "Railway Beside", "ref": None, "kind": "rail",
+            "coords": [[c[0], c[1] + 0.5 / names._M_PER_DEG]
+                       for c in _case(golden["case"])["expected"]["geometry"]["coordinates"][:40]]}
+    archive = _write_roads(tmp_path / "basemap.pmtiles", golden["lines"] + [rail])
+    doc = copy.deepcopy(_case(golden["case"])["expected"])
+    names.name_steps(doc, [(archive, "roads"), (tmp_path / "missing.pmtiles", "trails")])
+    got = [None if s["road"] is None else {"name": s["road"]["name"], "ref": s["road"]["ref"]}
+           for s in doc["steps"]]
+    assert got == golden["expected"]
+
+
+def test_with_no_tiles_the_steps_are_left_unnamed(tmp_path):
+    doc = copy.deepcopy(CASES[0]["expected"])
+    names.name_steps(doc, [(tmp_path / "missing.pmtiles", "roads")])
+    assert doc == CASES[0]["expected"]
 
 
 # ── Refusals ───────────────────────────────────────────────────────────────
@@ -147,9 +250,13 @@ def headers(client):
 
 
 @pytest.fixture
-def brouter(monkeypatch):
+def brouter(monkeypatch, tmp_path):
     """BRouter answering from the recorded fixtures, by profile; every
-    request it saw is kept."""
+    request it saw is kept. No cells are fetched and no tiles are read: the
+    map data is an empty directory."""
+    monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+    fetched = []
+    monkeypatch.setattr(brouter_downloader, "ensure_segments", lambda bbox: fetched.append(bbox) or [])
     seen = []
     answers = {"car-fast": CASES[0], "tracks-mtb": CASES[2], "tracks-overland": CASES[4]}
     state = {"text": None}
@@ -164,7 +271,7 @@ def brouter(monkeypatch):
     real = httpx.AsyncClient
     monkeypatch.setattr(nav.httpx, "AsyncClient",
                         lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
-    return {"seen": seen, "state": state}
+    return {"seen": seen, "state": state, "fetched": fetched}
 
 
 def test_directions_come_back_as_the_document(client, headers, covered, brouter):
@@ -175,6 +282,14 @@ def test_directions_come_back_as_the_document(client, headers, covered, brouter)
     sent = brouter["seen"][0]
     assert sent["profile"] == "car-fast" and sent["timode"] == "2"
     assert sent["lonlats"] == "12.136000,46.540000|12.054000,46.483000"
+
+
+def test_missing_routing_cells_are_fetched_around_the_stops_first(client, headers, covered, brouter):
+    """An installed area need not hold the cell its route crosses into."""
+    client.post("/maps/route/directions", headers=headers,
+                json={"stops": [CORTINA, PASSO_GIAU], "mode": "car"})
+    (w, s, e, n), = brouter["fetched"]
+    assert w < PASSO_GIAU[0] and s < PASSO_GIAU[1] and e > CORTINA[0] and n > CORTINA[1]
 
 
 def test_each_mode_asks_for_its_own_profile(client, headers, covered, brouter):
