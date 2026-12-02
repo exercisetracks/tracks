@@ -34,11 +34,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
           "/tmp/brouter-${BROUTER_VERSION}/profiles2/trekking.brf" \
           "/tmp/brouter-${BROUTER_VERSION}/profiles2/hiking-mountain.brf" \
           "/tmp/brouter-${BROUTER_VERSION}/profiles2/shortest.brf" \
+          "/tmp/brouter-${BROUTER_VERSION}/profiles2/car-fast.brf" \
           /opt/brouter/profiles/
 
 FROM debian:trixie-slim
 COPY --from=jre /opt/brouter/jre /opt/brouter/jre
 COPY --from=fetch /opt/brouter /opt/brouter
+# Tracks' own navigation profiles (cycling, MTB, hiking, overland), derived
+# from the release's and kept in this repository: see the header of each and
+# docs/navigation-plan.md. The all-in-one image copies /opt/brouter whole, so
+# its backend serves these same files to phones.
+COPY profiles/*.brf /opt/brouter/profiles/
 EXPOSE 17777
 # Segments (the rd5 routing tiles) live in /map-data, downloaded per region by
 # the backend; profiles are baked in above.

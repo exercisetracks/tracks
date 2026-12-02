@@ -18,6 +18,7 @@ unplannable without a `.brf` to weigh the ways, so all three travel together.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import httpx
@@ -37,11 +38,27 @@ SEGMENTS_URL = "https://brouter.de/brouter/segments4"
 BROUTER_VERSION = "1.7.10"
 PROFILES_URL = f"https://raw.githubusercontent.com/abrensch/brouter/v{BROUTER_VERSION}/misc/profiles2"
 
+# The profile each navigation mode routes with (docs/navigation-plan.md). Car
+# is the release's own; the rest are Tracks' (brouter/profiles/), derived from
+# the release's and baked into the brouter image beside them.
+NAVIGATION_PROFILES = {
+    "car": "car-fast.brf",
+    "cycling": "tracks-cycling.brf",
+    "mtb": "tracks-mtb.brf",
+    "hiking": "tracks-hiking.brf",
+    "overland": "tracks-overland.brf",
+}
+
+# Where Tracks' own profiles are read from: the brouter image's profile
+# directory, which the all-in-one image carries whole (and the development
+# stack mounts from the repository). Upstream does not have them to download.
+TRACKS_PROFILES_DIR = Path(os.environ.get("TRACKS_BROUTER_PROFILES", "/opt/brouter/profiles"))
+
 # What a phone needs to route offline, and no more. `lookups.dat` is the tag
 # dictionary the rd5 files are encoded against and is not optional; `trekking`
-# is the only profile mobile asks for. Adding a profile here is a one-line
-# change, but each one is a download the user pays for.
-OFFLINE_PROFILES = ("lookups.dat", "trekking.brf")
+# is what route drawing uses, and the rest are navigation's modes. Together
+# under 150 KB, fetched once per phone, not per area.
+OFFLINE_PROFILES = ("lookups.dat", "trekking.brf", *NAVIGATION_PROFILES.values())
 
 
 def segments_dir() -> Path:
@@ -71,6 +88,10 @@ def ensure_profiles() -> list[str]:
     present = []
     for name in OFFLINE_PROFILES:
         fpath = dest / name
+        if name.startswith("tracks-"):
+            if _copy_bundled(name, fpath):
+                present.append(name)
+            continue
         if fpath.exists() and fpath.stat().st_size > 0:
             present.append(name)
             continue
@@ -87,6 +108,26 @@ def ensure_profiles() -> list[str]:
         except (httpx.HTTPError, OSError):
             logger.warning("Could not fetch BRouter profile: %s", name)
     return present
+
+
+def _copy_bundled(name: str, fpath: Path) -> bool:
+    """Serve Tracks' own profile from the image, refreshed when the image's
+    copy changes: an upstream profile never changes under a pinned release,
+    but these do with Tracks, and a stale one would route the phone
+    differently from the server."""
+    src = TRACKS_PROFILES_DIR / name
+    try:
+        body = src.read_bytes()
+    except OSError:
+        if fpath.exists():
+            return True
+        logger.warning("Tracks' BRouter profile %s is not in %s", name, TRACKS_PROFILES_DIR)
+        return False
+    if not fpath.exists() or fpath.read_bytes() != body:
+        tmp = fpath.with_suffix(fpath.suffix + ".part")
+        tmp.write_bytes(body)
+        tmp.replace(fpath)
+    return True
 
 
 def ensure_segments(bbox: list[float]) -> list[str]:

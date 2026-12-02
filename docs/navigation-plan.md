@@ -95,7 +95,7 @@ All five modes are BRouter profiles. The same profile file is used by the server
   - primary roads cost about 6.0;
   - motorways cost about 10.0.
   
-  These are tuned against fixtures.
+  As built, the kinematic model's time cost (about 1.0 per metre at 90 km/h, 1.4–1.8 on dirt at 30–40 km/h) plus a surcharge on pavement of 4 (minor), 9 (primary and secondary) and 15 (trunk and motorway) per metre. Dirt is driven at real speeds (gravel 45 km/h, dirt 35, grade3 25, grade4 15); the release priced it at 1–5 km/h to keep road cars off it.
 - **Nothing is excluded for being paved**, so a route always exists where a car route does.
 - **Only access excludes a way:**
   - `access` or `motor_vehicle` of `no` or `private`;
@@ -253,7 +253,7 @@ A saved route is already a course on the watch. FIT course points made from the 
 Updated as each part lands.
 
 - [x] Corner search: wording, per-area corners from the named-roads slim, offline corners on the phone
-- [ ] Profiles: car, cycling, MTB, hiking, overland
+- [x] Profiles: car, cycling, MTB, hiking, overland (`brouter/profiles/`; served to phones, which fetch them in the phone stage)
 - [ ] `POST /maps/route/directions`: cap, areas, steps, names, no-go areas, times
 - [ ] Web directions
 - [ ] Phone preview and offline directions

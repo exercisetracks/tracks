@@ -43,6 +43,12 @@ def map_data(tmp_path, monkeypatch):
     (profiles / "lookups.dat").write_bytes(b"lookups")
     (profiles / "trekking.brf").write_bytes(b"---context:way")
 
+    # Tracks' own profiles come from the brouter image, not upstream.
+    bundled = tmp_path / "bundled"
+    bundled.mkdir()
+    (bundled / "tracks-mtb.brf").write_bytes(b"# mtb v1")
+    monkeypatch.setattr(brouter_downloader, "TRACKS_PROFILES_DIR", bundled)
+
     def upstream_has_nothing(*args, **kwargs):
         # Modelled as a failed fetch rather than a hard assertion, because
         # "upstream has no file for this cell" is a real state the endpoints
@@ -121,8 +127,24 @@ class TestFileDownloads:
         """An allowlist, not a pattern: the profile directory sits inside
         map-data, and "any file whose name ends in .brf" is one symlink away
         from being "any file"."""
-        resp = client.get("/maps/route/offline/profiles/car-fast.brf", headers=headers)
+        resp = client.get("/maps/route/offline/profiles/car-eco.brf", headers=headers)
         assert resp.status_code == 400
+
+    def test_tracks_own_profile_is_served_from_the_image(self, client, headers):
+        """Upstream has never heard of tracks-mtb.brf; fetched from there, the
+        phone would have no MTB routing at all."""
+        resp = client.get("/maps/route/offline/profiles/tracks-mtb.brf", headers=headers)
+        assert resp.status_code == 200
+        assert resp.content == b"# mtb v1"
+
+    def test_a_served_profile_follows_the_image_when_it_changes(self, client, headers, map_data):
+        """An upstream profile is fixed by the pinned release; Tracks' change
+        with Tracks, and a stale copy would route the phone unlike the server."""
+        brouter_downloader.ensure_profiles()
+        (map_data / "bundled" / "tracks-mtb.brf").write_bytes(b"# mtb v2")
+        brouter_downloader.ensure_profiles()
+        resp = client.get("/maps/route/offline/profiles/tracks-mtb.brf", headers=headers)
+        assert resp.content == b"# mtb v2"
 
     def test_a_segment_the_server_does_not_hold_is_a_404(self, client, headers):
         resp = client.get("/maps/route/offline/segments/E5_N45.rd5", headers=headers)

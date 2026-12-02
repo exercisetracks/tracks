@@ -49,6 +49,14 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2014-2026 BRouter contributors"
 SPDX-License-Identifier = "MIT"
 
+# Tracks' navigation profiles are BRouter's release profiles with marked
+# edits, so they keep the upstream licence and both copyright lines.
+[[annotations]]
+path = "brouter/profiles/*.brf"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["2014-2026 BRouter contributors", "2026 Hawk Fugagli"]
+SPDX-License-Identifier = "MIT"
+
 [[annotations]]
 path = "mobile/gradle/wrapper/gradle-wrapper.jar"
 precedence = "aggregate"

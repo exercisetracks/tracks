@@ -62,6 +62,7 @@ services:
     volumes:
       - ./backend:/app          # DEV: live source
       - ./spec:/spec:ro         # shared golden fixtures for the test suite
+      - ./brouter/profiles:/opt/brouter/profiles:ro   # Tracks' BRouter profiles, where the all-in-one image has them
       - ${HOST_FIT_DIR:-./fit-files}:/fit-files
       - ${HOST_MAPDATA_DIR:-./map-data}:/map-data
     ports:
@@ -102,6 +103,7 @@ services:
     volumes:
       - ./backend:/app          # DEV: live source
       - ./spec:/spec:ro         # shared golden fixtures for the test suite
+      - ./brouter/profiles:/opt/brouter/profiles:ro   # Tracks' BRouter profiles, where the all-in-one image has them
       - ${HOST_FIT_DIR:-./fit-files}:/fit-files
     environment:
       - HOST_UID=${HOST_UID:-1000}
