@@ -19,8 +19,16 @@ import com.tracks.core.api.StressDay
 import com.tracks.core.api.TrainingLoadPoint
 import com.tracks.core.api.Vo2MaxPoint
 import com.tracks.core.api.WeeklyVolumePoint
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * What the Dashboard and Health screens last showed, so a cold start can show
@@ -81,6 +89,7 @@ object ScreenSnapshots {
         val days: List<DailyMetricFull> = emptyList(),
         val selectedNight: String? = null,
         val night: SleepNight? = null,
+        @Serializable(with = PackedStressDays::class)
         val stress: List<StressDay> = emptyList(),
         val injuries: List<Injury> = emptyList(),
         val medications: List<Medication> = emptyList(),
@@ -96,4 +105,52 @@ object ScreenSnapshots {
     fun encode(s: Health): String = json.encodeToString(Health.serializer(), s)
     fun decodeHealth(raw: String?): Health? =
         raw?.let { runCatching { json.decodeFromString(Health.serializer(), it) }.getOrNull() }
+
+    /**
+     * A snapshot's stress days, each day's readings packed into one string:
+     * every pair as two 32-bit big-endian integers, in base64.
+     *
+     * Written out as JSON, a month of intraday stress is tens of thousands of
+     * two-number arrays, and decoding them was the largest single cost of a
+     * cold start after the dashboard's own figures, for a page that is not
+     * on the first screen. One string per day decodes in a fraction of that.
+     *
+     * A pair that is not a pair is left out, as [StressDay.samples] leaves it
+     * out; nothing else reads the readings. A snapshot written before this
+     * does not decode, and the page loads the slow way once.
+     */
+    @OptIn(ExperimentalSerializationApi::class, ExperimentalEncodingApi::class)
+    internal object PackedStressDays : KSerializer<List<StressDay>> {
+        @Serializable
+        private class Packed(val date: String, val p: String)
+
+        private val list = ListSerializer(Packed.serializer())
+        override val descriptor: SerialDescriptor = SerialDescriptor("ScreenSnapshots.PackedStressDays", list.descriptor)
+
+        override fun serialize(encoder: Encoder, value: List<StressDay>) =
+            list.serialize(encoder, value.map { Packed(it.date, pack(it.points)) })
+
+        override fun deserialize(decoder: Decoder): List<StressDay> =
+            list.deserialize(decoder).map { StressDay(it.date, unpack(it.p)) }
+
+        fun pack(points: List<List<Int>>): String {
+            val pairs = points.filter { it.size >= 2 }
+            val out = ByteArray(pairs.size * 8)
+            var o = 0
+            for (pair in pairs) for (k in 0..1) {
+                val v = pair[k]
+                out[o++] = (v ushr 24).toByte(); out[o++] = (v ushr 16).toByte()
+                out[o++] = (v ushr 8).toByte(); out[o++] = v.toByte()
+            }
+            return Base64.encode(out)
+        }
+
+        fun unpack(text: String): List<List<Int>> {
+            val b = Base64.decode(text)
+            require(b.size % 8 == 0) { "not whole pairs" }
+            fun at(i: Int) = (b[i].toInt() shl 24) or ((b[i + 1].toInt() and 0xff) shl 16) or
+                ((b[i + 2].toInt() and 0xff) shl 8) or (b[i + 3].toInt() and 0xff)
+            return List(b.size / 8) { n -> listOf(at(n * 8), at(n * 8 + 4)) }
+        }
+    }
 }
