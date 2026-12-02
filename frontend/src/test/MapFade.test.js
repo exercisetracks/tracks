@@ -281,6 +281,7 @@ const GATED_FEATURES = {
   poi_db_icons: { kind: 'peak' },
   labels_parks: { kind: 'park' },
   publiclands_pack_labels: { label: 1 },
+  poi_water_icons: { kind: 'well' },
 };
 
 describe('the style fades everything in', () => {
@@ -329,6 +330,23 @@ describe('the style fades everything in', () => {
     }
     expect(pops).toEqual([]);
     expect(checked).toBeGreaterThanOrEqual(Object.keys(GATED_FEATURES).length);
+  });
+
+  // Wells and drinking water speckled whole valleys from z10, ahead of every
+  // other icon. Springs keep that head start; the other two wait for their
+  // rank, as the icons around them do, and come in by z15 regardless.
+  it('shows springs from z10 and wells and drinking water at their rank', () => {
+    const layer = style.layers.find((l) => l.id === 'poi_water_icons');
+    const icon = (properties, z) => shows(layer, 'icon-opacity', z, properties)
+      && opacityAt(layer.type, 'icon-opacity', layer.paint['icon-opacity'], z, properties);
+    expect(icon({ kind: 'spring', icon_zoom: 14 }, 11)).toBe(1);
+    for (const kind of ['well', 'drinking_water']) {
+      expect(icon({ kind, icon_zoom: 13 }, 12), kind).toBeFalsy();
+      expect(icon({ kind, icon_zoom: 13 }, 14), kind).toBe(1);
+      // Never given a cell by the ranking grid: still drawn, close in.
+      expect(icon({ kind, icon_zoom: 116 }, 14), kind).toBeFalsy();
+      expect(icon({ kind, icon_zoom: 116 }, 16), kind).toBe(1);
+    }
   });
 
   // What a press of + finds: a name or an area due at the zoom it lands on is

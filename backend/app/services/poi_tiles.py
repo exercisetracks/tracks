@@ -85,8 +85,10 @@ EXCLUDED_KINDS = (
     "locality", "neighbourhood", "macrohood", "microhood",
     "administrative", "country", "region", "county", "borough", "pseudo",
 )
-#: Kinds with layers of their own that show regardless of rank (labels.js):
-#: water sources and trailheads from z10, lake names (collision-culled) from z11.
+#: Kinds with layers of their own (labels.js), in the tiles whatever their
+#: rank: springs and trailheads show from z10, lake names (collision-culled)
+#: from z11. Wells and drinking water show at their rank, but by z15 even when
+#: the grid never gave them a cell, so they must be in the tiles regardless too.
 ALWAYS_FROM = {"spring": 10, "well": 10, "drinking_water": 10, "trailhead": 10,
                "lake": 11, "reservoir": 11, "bay": 11, "sea": 11, "strait": 11, "gulf": 11}
 

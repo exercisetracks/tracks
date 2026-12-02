@@ -8,6 +8,7 @@
 // the kind→label map mirrors backend routes/poi.py `_kind_label`.
 import { COLORS } from "../palette";
 import { gateByMinZoom } from "../zoomGate";
+import { APPEARS } from "../fade";
 
 // Friendly fallback label per kind, so every POI icon carries text even when OSM
 // has no `name` (an unnamed viewpoint reads "Viewpoint", a bare shaft "Mine
@@ -59,6 +60,24 @@ function sizeByZoomAnd(prop, def, zoomStops, dataStops) {
 
 const WATER_NAME = ["coalesce", ["get", "name:en"], ["get", "name"]];
 // Water bodies the POI index holds (from GNIS); drawn as water names, not POIs.
+// Wells and drinking water show at the zoom their icon wins in the server's
+// ranking grid (`icon_zoom`, backend poi_tiles.rank), as poi_db_icons does,
+// but by z15 whatever the ranking said: the grid can leave a fountain beside
+// a more important point unshown for good, and these still must not be lost.
+const WATER_RANK = ["min", ["coalesce", ["get", "icon_zoom"], 5], 15];
+const IS_SPRING = ["==", ["get", "kind"], "spring"];
+
+// A zoom step for poi_water_icons' icon and name: a spring's from the layer's
+// first zoom, a well's or drinking water's from WATER_RANK. Not
+// gateByMinZoom, whose hidden output cannot differ by kind; the layer
+// declares the same gate to the fades (APPEARS) for the same reason.
+function springOrRanked(valueAt, from = 10, to = 16) {
+  const at = (z) => ["case", ["any", IS_SPRING, ["<=", WATER_RANK, z]], valueAt(z), ""];
+  const step = ["step", ["zoom"], at(from)];
+  for (let z = from + 1; z <= to; z++) step.push(z, at(z));
+  return step;
+}
+
 const WATER_POI_KINDS = ["lake", "reservoir", "bay", "sea", "strait", "gulf"];
 
 // Green spaces named from the basemap's own points (labels_parks). Not nature
@@ -462,25 +481,31 @@ export function buildLabels() {
     // ── Water sources (spring / well / drinking water) ────────────────────────
     // Drawn last + with icon-allow-overlap so the things hikers care about most
     // never get culled in dense terrain. Slightly larger, blue label ink.
+    //
+    // Springs show from z10, ahead of every other icon: in the backcountry
+    // they are the water, and they are sparse. Wells and drinking water come
+    // in at their ranked zoom like the icons around them (WATER_RANK): a town
+    // is dotted with fountains and stock wells, and from z10 they speckled
+    // whole valleys before anything else had appeared.
     {
       id: "poi_water_icons",
       source: "pois",
       "source-layer": "pois",
       type: "symbol",
-      metadata: { "tracks:collide": true },
+      metadata: { "tracks:collide": true, [APPEARS]: { gate: ["case", IS_SPRING, 0, ["ceil", WATER_RANK]] } },
       minzoom: 10,
       filter: ["in", ["get", "kind"], ["literal", ["spring", "well", "drinking_water"]]],
       layout: {
-        "icon-image": ["match", ["get", "kind"],
+        "icon-image": springOrRanked(() => ["match", ["get", "kind"],
           "spring", "spring",
           "well", "well",
           "drinking_water", "drinking_water",
           "spring",
-        ],
+        ]),
         "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.95, 13, 1.3, 16, 1.6],
         "icon-allow-overlap": true,
         "icon-optional": false,
-        "text-field": ["step", ["zoom"], "", 12, NAME_OR_KIND],
+        "text-field": springOrRanked((z) => (z < 12 ? "" : NAME_OR_KIND)),
         "text-font": ["Noto Sans Italic"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 11, 11.5, 16, 14.5],
         "text-anchor": "top",
