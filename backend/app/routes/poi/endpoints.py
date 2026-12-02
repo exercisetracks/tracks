@@ -621,7 +621,8 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
     "Summit" under "peak" does not; OSM's "pizza" under "restaurant" does):
     the category table matches either, and most rows would otherwise carry
     their kind twice. `categories` and `filler` are that table, so the phone
-    reads "cafes" offline exactly as `/search` does online.
+    reads "cafes" offline exactly as `/search` does online. `corners` are the
+    street corners in the box, so "High St and Monroe Ave" is found offline.
     """
     try:
         parts = [float(x) for x in bbox.split(",")]
@@ -665,7 +666,18 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
             if detail and detail.lower() != (m["kind"] or "").lower():
                 point["detail"] = detail
             points.append(point)
-        return {"points": points, **vocabulary()}
+        # Street corners (street_junctions), for "Maple and Broadway" with no
+        # signal. Kept apart from the points: a town holds far more corners
+        # than places, and the phone reads them only for a query that names
+        # two streets. Names only; the phone tokenises them itself.
+        corners = [
+            {"id": r.id, "lat": round(r.lat, 6), "lng": round(r.lng, 6), "names": list(r.names)}
+            for r in db.execute(text(
+                "SELECT id, lat, lng, names FROM street_junctions "
+                "WHERE lng BETWEEN :w AND :e AND lat BETWEEN :s AND :n"),
+                {"s": s, "n": n, "w": w, "e": e})
+        ]
+        return {"points": points, "corners": corners, **vocabulary()}
     except Exception as exc:
         # The cause goes to the log, not the client: it can be a database
         # error carrying the SQL and schema behind this endpoint.

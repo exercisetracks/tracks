@@ -4,13 +4,16 @@ package com.tracks.app.map
 
 import android.content.Context
 import android.util.Log
+import com.tracks.core.api.OfflineCorner
 import com.tracks.core.api.OfflinePoi
 import com.tracks.core.api.OfflinePoiVocabulary
 import com.tracks.core.api.PoiHit
 import com.tracks.core.api.PoiSearch
 import com.tracks.core.api.TracksClient
+import com.tracks.core.api.decodeOfflineCorners
 import com.tracks.core.api.decodeOfflinePoi
 import com.tracks.core.api.decodeOfflinePoiVocabulary
+import com.tracks.core.api.encodeOfflineCorners
 import com.tracks.core.api.encodeOfflinePoi
 import com.tracks.core.api.encodeOfflinePoiVocabulary
 import kotlinx.coroutines.Dispatchers
@@ -48,17 +51,27 @@ import kotlin.math.cos
  * guaranteed to agree on. The fresh copy wins a conflict, on the off chance
  * the gazetteer itself changed between two downloads. Taking an area off the
  * phone drops what no remaining area covers ([retainWithin]).
+ *
+ * ## Street corners
+ *
+ * Kept in a file of their own ([OfflineCorners]), merged the same way by OSM
+ * node id, and read only when a query names two streets: a town has far more
+ * corners than places, and every other search would carry them for nothing.
  */
 class OfflinePoiData(context: Context) {
 
     private val file = File(context.applicationContext.filesDir, "offline_poi.json")
     private val vocabularyFile = File(context.applicationContext.filesDir, "offline_poi_vocabulary.json")
+    private val cornersFile = File(context.applicationContext.filesDir, "offline_corners.json")
 
     @Volatile
     private var cache: List<OfflinePoi>? = null
 
     @Volatile
     private var vocabularyCache: OfflinePoiVocabulary? = null
+
+    @Volatile
+    private var cornersCache: List<OfflineCorners.Tokenised>? = null
 
     /**
      * Bring down everything named inside a box, in pieces the server accepts
@@ -73,6 +86,7 @@ class OfflinePoiData(context: Context) {
      */
     suspend fun download(client: TracksClient, west: Double, south: Double, east: Double, north: Double): Boolean {
         val fresh = HashMap<Long, OfflinePoi>()
+        val freshCorners = HashMap<Long, OfflineCorner>()
         var vocabulary: OfflinePoiVocabulary? = null
         var complete = true
         for ((w, s, e, n) in offlineChunks(west, south, east, north)) {
@@ -84,18 +98,23 @@ class OfflinePoiData(context: Context) {
                 continue
             }
             export.points.forEach { fresh[it.id] = it }
+            export.corners.forEach { freshCorners[it.id] = it }
             if (export.categories.isNotEmpty()) vocabulary = OfflinePoiVocabulary(export.categories, export.filler)
         }
-        if (fresh.isEmpty() && vocabulary == null) return false
+        if (fresh.isEmpty() && freshCorners.isEmpty() && vocabulary == null) return false
 
         withContext(Dispatchers.IO) {
             if (fresh.isNotEmpty()) {
                 write(file, encodeOfflinePoi(fresh.values + loadFromDisk().filter { it.id !in fresh }))
             }
             vocabulary?.let { write(vocabularyFile, encodeOfflinePoiVocabulary(it)) }
+            if (freshCorners.isNotEmpty()) {
+                write(cornersFile, encodeOfflineCorners(freshCorners.values + loadCorners().filter { it.id !in freshCorners }))
+            }
         }
         cache = null
         vocabularyCache = null
+        cornersCache = null
         return complete
     }
 
@@ -104,15 +123,25 @@ class OfflinePoiData(context: Context) {
      * those of an area taken off the phone are otherwise searched forever.
      */
     suspend fun retainWithin(boxes: List<List<Double>>) = withContext(Dispatchers.IO) {
-        if (!file.isFile) return@withContext
-        val kept = loadFromDisk().filter { p -> boxes.any { b -> p.lng in b[0]..b[2] && p.lat in b[1]..b[3] } }
-        if (kept.isEmpty()) clear() else write(file, encodeOfflinePoi(kept))
+        fun inside(lat: Double, lng: Double) = boxes.any { b -> lng in b[0]..b[2] && lat in b[1]..b[3] }
+        if (file.isFile) {
+            val kept = loadFromDisk().filter { inside(it.lat, it.lng) }
+            if (kept.isEmpty()) file.delete() else write(file, encodeOfflinePoi(kept))
+        }
+        if (cornersFile.isFile) {
+            val kept = loadCorners().filter { inside(it.lat, it.lng) }
+            if (kept.isEmpty()) cornersFile.delete() else write(cornersFile, encodeOfflineCorners(kept))
+        }
         cache = null
+        cornersCache = null
     }
 
     /**
      * The best matches for [query] among whatever has been downloaded.
      *
+     * Two streets ("High St and Monroe Ave") are answered with the corners
+     * where they meet, when there are any — otherwise, as on the server, the
+     * query goes on to be read as a name ("bed and breakfast").
      * A category ("cafes", "nearest springs") is answered as the server
      * answers it, nearest to [nearLat]/[nearLng] first, and reported as one so
      * the map can mark them. Anything else is a name, ranked with none of the
@@ -123,6 +152,10 @@ class OfflinePoiData(context: Context) {
      */
     suspend fun search(query: String, nearLat: Double? = null, nearLng: Double? = null, limit: Int = 10): PoiSearch =
         withContext(Dispatchers.Default) {
+            OfflineCorners.splitIntersection(query)?.let { (first, second) ->
+                val found = OfflineCorners.find(corners(), first, second, nearLat, nearLng, limit)
+                if (found.isNotEmpty()) return@withContext PoiSearch(null, found.map { it.asHit() })
+            }
             val points = points()
             val kinds = matchOfflineCategory(vocabulary(), query)
             if (kinds != null) {
@@ -154,12 +187,14 @@ class OfflinePoiData(context: Context) {
         }
 
     /** Bytes on disk, for a downloads sheet that wants to say what this cost. */
-    fun storedBytes(): Long = file.length() + vocabularyFile.length()
+    fun storedBytes(): Long = file.length() + vocabularyFile.length() + cornersFile.length()
 
-    /** Forget every downloaded point. Shared across areas, like the routing data. */
+    /** Forget every downloaded point and corner. Shared across areas, like the routing data. */
     fun clear(): Boolean {
         cache = null
-        return !file.exists() || file.delete()
+        cornersCache = null
+        val corners = !cornersFile.exists() || cornersFile.delete()
+        return (!file.exists() || file.delete()) && corners
     }
 
     private suspend fun points(): List<OfflinePoi> {
@@ -180,6 +215,17 @@ class OfflinePoiData(context: Context) {
         return loaded
     }
 
+    private suspend fun corners(): List<OfflineCorners.Tokenised> {
+        cornersCache?.let { return it }
+        val loaded = withContext(Dispatchers.IO) { loadCorners() }.map(OfflineCorners::Tokenised)
+        cornersCache = loaded
+        return loaded
+    }
+
+    private fun loadCorners(): List<OfflineCorner> = runCatching {
+        if (!cornersFile.isFile) emptyList() else decodeOfflineCorners(cornersFile.readText())
+    }.getOrDefault(emptyList())
+
     private fun loadFromDisk(): List<OfflinePoi> = runCatching {
         if (!file.isFile) emptyList() else decodeOfflinePoi(file.readText())
     }.getOrDefault(emptyList())
@@ -192,6 +238,13 @@ class OfflinePoiData(context: Context) {
         part.writeText(text)
         part.renameTo(target)
     }
+
+    private fun OfflineCorner.asHit() = PoiHit(
+        name = OfflineCorners.label(this),
+        description = "Intersection",
+        lat = lat,
+        lng = lng,
+    )
 
     private fun OfflinePoi.isOneOf(kinds: Set<String>) =
         kind?.lowercase() in kinds || detail?.lowercase() in kinds

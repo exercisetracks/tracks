@@ -540,7 +540,29 @@ data class OfflinePoiExport(
     val categories: Map<String, List<String>> = emptyMap(),
     /** Words a category query may carry around the category: "nearest", "any". */
     val filler: List<String> = emptyList(),
+    /** Street corners in the box; empty from a server older than them. */
+    val corners: List<OfflineCorner> = emptyList(),
 )
+
+/**
+ * Where two or more named streets meet: `street_junctions`, keyed by the OSM
+ * node id, which two areas' exports of the same corner agree on.
+ */
+@Serializable
+data class OfflineCorner(
+    val id: Long,
+    val lat: Double,
+    val lng: Double,
+    val names: List<String>,
+)
+
+private val OFFLINE_CORNER_LIST = ListSerializer(OfflineCorner.serializer())
+
+fun encodeOfflineCorners(corners: List<OfflineCorner>): String =
+    TracksJson.encodeToString(OFFLINE_CORNER_LIST, corners)
+
+fun decodeOfflineCorners(body: String): List<OfflineCorner> =
+    TracksJson.decodeFromString(OFFLINE_CORNER_LIST, body)
 
 /**
  * What the phone needs to read a query as a category offline, kept beside the

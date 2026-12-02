@@ -435,8 +435,11 @@ class PackStore(private val context: Context) {
         /** Bump to fetch every area's routing data again. */
         const val ROUTING_VERSION = 1
 
-        /** Bump to fetch every area's places again: 1 is places with their categories. */
-        const val PLACES_VERSION = 1
+        /**
+         * Bump to fetch every area's places again: 1 is places with their
+         * categories, 2 adds street corners.
+         */
+        const val PLACES_VERSION = 2
         private const val OPEN_FILES = 48
         const val MAX_FAILURES = 5
 

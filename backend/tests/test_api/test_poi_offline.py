@@ -104,6 +104,19 @@ class TestOfflinePoi:
         assert body["categories"]["coffee"] == ["cafe", "coffee_shop"]
         assert "nearest" in body["filler"]
 
+    def test_the_street_corners_in_the_box_come_with_the_points(self, client, headers, db):
+        """Offline, "High St and Monroe Ave" can only be found from a copy on
+        the phone; a corner outside the box belongs to another download."""
+        from app.models.streets import StreetJunction
+        db.add(StreetJunction(id=5, lat=39.65, lng=-150.5, names=["High Street", "Monroe Avenue"],
+                              tokens=["high", "monroe"]))
+        db.add(StreetJunction(id=6, lat=10.0, lng=-160.0, names=["Far Road", "Away Lane"], tokens=["far", "away"]))
+        db.commit()
+        body = client.get("/maps/poi/offline?bbox=-150.6,39.6,-150.4,39.7", headers=headers).json()
+
+        assert body["corners"] == [{"id": 5, "lat": 39.65, "lng": -150.5,
+                                    "names": ["High Street", "Monroe Avenue"]}]
+
     def test_rejects_an_area_too_large_to_export(self, client, headers):
         resp = client.get("/maps/poi/offline?bbox=-155,35,-145,45", headers=headers)
         assert resp.status_code == 400
