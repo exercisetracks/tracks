@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.security.SecureRandom
+import com.tracks.core.crypto.SqlCipherKey
 import android.util.Base64
 
 /**
@@ -37,6 +38,7 @@ private const val KEY_DEVICE_ID = "device_key_id"
 private const val KEY_DEVICE_SECRET = "device_key_secret"
 private const val KEY_AGENT_TOKEN = "agent_token"
 private const val KEY_DB_PASSPHRASE = "db_passphrase"
+private const val KEY_DB_RAW_KEY = "db_raw_key"
 
 /**
  * Credentials in `EncryptedSharedPreferences`, whose master key lives in the
@@ -124,14 +126,19 @@ class AndroidTokenStore(context: Context) : TokenStore {
  * The passphrase is 32 random bytes generated on first run and kept in the same
  * Keystore-backed preferences as the credentials — so the database is readable
  * only by this app on this device, and an extracted database file is inert.
+ *
+ * SQLCipher is handed the key it would derive from that passphrase rather than
+ * the passphrase itself, so that each connection it opens skips the slow
+ * derivation; see [SqlCipherKey] for why, and [key] for how.
  */
 object EncryptedDatabase {
 
     private const val DB_NAME = "tracks.db"
+    private const val TAG = "EncryptedDatabase"
 
     fun driver(context: Context): SqlDriver {
         System.loadLibrary("sqlcipher")
-        val factory = SupportOpenHelperFactory(passphrase(context))
+        val factory = SupportOpenHelperFactory(key(context))
         return AndroidSqliteDriver(
             // Not TracksDb.Schema: the version and the migrations are kept by
             // hand, starting from the 1.0.0 baseline. See TracksSchema.
@@ -159,26 +166,89 @@ object EncryptedDatabase {
      */
     fun delete(context: Context) {
         context.applicationContext.deleteDatabase(DB_NAME)
+        // Its salt went with it; the next database gets a salt, and so a
+        // key, of its own.
+        prefs(context).edit().remove(KEY_DB_RAW_KEY).commit()
     }
 
-    private fun passphrase(context: Context): ByteArray {
+    /**
+     * What to open the database with: the raw key when it is known to open
+     * this file, the passphrase otherwise.
+     *
+     * - **Remembered:** the raw key worked out on an earlier start.
+     * - **A new database** (no file and no write-ahead log): a fresh salt, and
+     *   the key derived from the passphrase with it. SQLCipher writes that salt into the new file, so
+     *   the key can be derived again from the file if it is ever lost.
+     * - **An existing database without one** (an install from before this):
+     *   the key derived from the passphrase and the salt at the head of the
+     *   file. It is used only after it has opened the file read-only and read
+     *   from it. Otherwise the passphrase is used, as before: slower, never
+     *   wrong.
+     *
+     * Deriving takes as long as one connection used to, on the first start
+     * after an update; every connection after that opens without it.
+     */
+    private fun key(context: Context): ByteArray {
+        val prefs = prefs(context)
+        prefs.getString(KEY_DB_RAW_KEY, null)?.let { return it.toByteArray(Charsets.US_ASCII) }
+        val passphrase = passphrase(prefs)
+        val file = context.applicationContext.getDatabasePath(DB_NAME)
+        val wal = java.io.File(file.path + "-wal")
+        if (!file.exists() && !wal.exists()) {
+            val salt = ByteArray(SqlCipherKey.SALT_BYTES).also { SecureRandom().nextBytes(it) }
+            val raw = SqlCipherKey.rawKey(SqlCipherKey.derive(passphrase, salt), salt)
+            // commit(), not apply(): this has to be on disk before the file it
+            // opens is, or a crash in between leaves a database whose key is
+            // only in memory. (It could still be derived again from the
+            // passphrase and the file's salt, but nothing has to.)
+            prefs.edit().putString(KEY_DB_RAW_KEY, raw.toString(Charsets.US_ASCII)).commit()
+            return raw
+        }
+        // The salt is the head of page one. A database too new to have been
+        // checkpointed can have page one only in its write-ahead log; that
+        // one keeps the passphrase rather than guess.
+        if (file.length() < SqlCipherKey.SALT_BYTES) return passphrase
+        val salt = file.inputStream().use { input -> ByteArray(SqlCipherKey.SALT_BYTES).also { input.read(it) } }
+        val raw = SqlCipherKey.rawKey(SqlCipherKey.derive(passphrase, salt), salt)
+        if (!opens(file, raw)) {
+            android.util.Log.w(TAG, "the derived key does not open the database; using the passphrase")
+            return passphrase
+        }
+        prefs.edit().putString(KEY_DB_RAW_KEY, raw.toString(Charsets.US_ASCII)).apply()
+        return raw
+    }
+
+    /** Whether [key] opens [file] and reads from it. Read-only, so a wrong key can change nothing. */
+    private fun opens(file: java.io.File, key: ByteArray): Boolean = try {
+        net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
+            file.path, key, null, net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READONLY, null, null,
+        ).use { db -> db.rawQuery("SELECT count(*) FROM sqlite_master", emptyArray<String>()).use { it.moveToFirst() } }
+    } catch (e: Exception) {
+        android.util.Log.w(TAG, "checking the derived key", e)
+        false
+    }
+
+    private fun prefs(context: Context): SharedPreferences {
         val masterKey = MasterKey.Builder(context.applicationContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
-        val prefs = EncryptedSharedPreferences.create(
+        return EncryptedSharedPreferences.create(
             context.applicationContext,
             PREFS_NAME,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
+    }
+
+    private fun passphrase(prefs: SharedPreferences): ByteArray {
         prefs.getString(KEY_DB_PASSPHRASE, null)?.let {
             return Base64.decode(it, Base64.NO_WRAP)
         }
         val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
         prefs.edit()
             .putString(KEY_DB_PASSPHRASE, Base64.encodeToString(fresh, Base64.NO_WRAP))
-            .apply()
+            .commit()
         return fresh
     }
 }
