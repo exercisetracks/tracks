@@ -112,18 +112,28 @@ describe('buildStyle', () => {
       expect(style.sources.dem.tiles[0]).toContain('?v=123');
     });
 
-    it('draws relief above the area fills and below the line work', () => {
+    it('draws relief above the ground fills and below the line work', () => {
       // Under the fills the shading is buried — landcover_overview alone is a
       // 55% wash from z8.5 to z13 — which reads as a DEM that never loaded.
       const ids = buildStyle('', { includeDem: true }).layers.map(l => l.id);
       const firstRoad = ids.findIndex(id => id.startsWith('roads'));
-      for (const fill of ['landcover_overview', 'veg_fill', 'publiclands_pack_fill']) {
+      for (const fill of ['landcover_overview', 'veg_fill', 'landuse_parks']) {
         expect(ids.indexOf('hillshade')).toBeGreaterThan(ids.indexOf(fill));
         expect(ids.indexOf('hillshade_overview')).toBeGreaterThan(ids.indexOf(fill));
       }
       expect(ids.indexOf('hillshade')).toBeLessThan(firstRoad);
       // Sharp regional shading above the overzoomed global relief.
       expect(ids.indexOf('hillshade')).toBeGreaterThan(ids.indexOf('hillshade_overview'));
+    });
+
+    it('tints the relief with public land rather than bleaching it off the peaks', () => {
+      // Under the hillshade, its white highlight washed the land's colour off
+      // every sunlit face, and the peaks seemed to rise out of the land.
+      const ids = buildStyle('', { includeDem: true }).layers.map(l => l.id);
+      for (const pl of ['publiclands_pack_fill', 'publiclands_pack_outline']) {
+        expect(ids.indexOf(pl)).toBeGreaterThan(ids.indexOf('hillshade'));
+        expect(ids.indexOf(pl)).toBeLessThan(ids.findIndex(id => id.startsWith('roads')));
+      }
     });
 
     it('crossfades the two relief layers instead of stacking them', () => {
@@ -302,12 +312,14 @@ describe('the style the browser loads', () => {
 
 // A city park used to read only as a place with no roads.
 describe('green spaces', () => {
-  it('fills parks green above the land washes, and names them', () => {
+  it('fills parks green above the ground washes, and names them', () => {
     const layers = buildStyle().layers;
     const ids = layers.map((l) => l.id);
     const parks = layers.find((l) => l.id === 'landuse_parks');
     expect(parks.filter[2][1]).toEqual(expect.arrayContaining(['park', 'golf_course', 'pitch', 'grass', 'garden']));
-    for (const wash of ['landcover_overview', 'publiclands_pack_fill']) {
+    // Not above the public-land wash: that tints the relief, which an opaque
+    // meadow on a mountainside must not cover (index.js).
+    for (const wash of ['landcover_overview', 'veg_fill']) {
       expect(ids, wash).toContain(wash);
       expect(ids.indexOf('landuse_parks'), wash).toBeGreaterThan(ids.indexOf(wash));
     }

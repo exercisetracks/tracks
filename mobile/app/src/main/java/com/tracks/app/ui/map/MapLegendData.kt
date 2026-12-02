@@ -224,7 +224,7 @@ internal val LEGEND_PUBLIC_LANDS: List<Pair<String, Color>> = listOf(
     "State public land" to Color(0xFFBFD45F),
     "Nature reserve" to Color(0xFF5FBFB2),
     "Military land" to Color(0xFFD98E84),
-    "Tribal / reservation" to Color(0xFFE0A35C),
+    "Tribal / reservation" to Color(0xFFBFA07D),
 )
 
 /** The plume wash at each NOAA density, over legend paper. */

@@ -76,7 +76,7 @@ export const FILL_BY_CAT = {
   state:      "#BFD45F",   // state land — bright olive
   reserve:    "#5FBFB2",   // nature reserve — teal
   military:   "#D98E84",   // military — dusty red
-  tribal:     "#E0A35C",   // tribal / reservation — sienna
+  tribal:     "#BFA07D",   // tribal / reservation — muted sienna (half the saturation it had: too loud beside the rest)
 };
 
 // Deep, saturated shade of each category — the tonal ANCHOR the softer boundary

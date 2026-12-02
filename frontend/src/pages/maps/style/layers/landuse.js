@@ -23,10 +23,11 @@ import { COLORS } from "../palette";
 // above stays removed, and so does farmland.
 //
 // Two layers, because the two sizes want different places in the stack:
-// - City green sits above the land washes (landcover, vegetation, public
-//   lands), which otherwise dim it into the grey-green around it, and under
-//   the relief and the roads. It is opaque, and a city park's pond would be
-//   covered by it -- a small price at these sizes.
+// - City green sits above the ground washes (landcover, vegetation), which
+//   otherwise dim it into the grey-green around it, and under the relief and
+//   the roads. It is opaque, and a city park's pond would be covered by it --
+//   a small price at these sizes. The public-land wash lies over it, as over
+//   the relief (index.js): about a tenth at city zooms, inside public land.
 // - Nature reserves can run to hundreds of square kilometres and hold whole
 //   lakes, so they go under the water, lighter, as a tint rather than a fill.
 const PARK_FILLS = [

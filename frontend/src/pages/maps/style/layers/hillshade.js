@@ -24,7 +24,8 @@
 // overzoomed relief everywhere, buys soft shape outside regions at the cost of
 // muddying every region you actually downloaded.
 //
-// Both are drawn above the area fills and below the line work. Under the fills
+// Both are drawn above the ground fills, under the public-land wash (which
+// tints them; see buildStyle), and below the line work. Under the fills
 // — where the runtime insert used to put them, anchored on the lakes — the
 // shading is buried: `landcover_overview` alone is a 55% wash from z8.5 to z13,
 // and vegetation and the public-land tint pile on above that. It reads as "the
@@ -86,11 +87,14 @@ export function buildHillshade() {
 /**
  * Where a runtime insert has to put them to land where `buildStyle` does.
  *
- * The first road layer — the start of the line work, and so the end of the area
- * fills. Found rather than named: the pair is inserted from `ensureDemSource`
- * into a style this same module builds, and an id spelled out in both places is
- * an id that drifts in one of them.
+ * Under the public-land wash, which tints the relief rather than being
+ * bleached by it (see `buildStyle`), or else the first road layer: the start
+ * of the line work, and so the end of the ground fills. Found by prefix rather
+ * than named: the pair is inserted from `ensureDemSource` into a style this
+ * same module builds, and an id spelled out in both places is an id that
+ * drifts in one of them.
  */
 export function hillshadeBeforeId(layers) {
-  return layers.find((l) => l.id.startsWith("roads"))?.id;
+  return (layers.find((l) => l.id.startsWith("publiclands_pack_"))
+    ?? layers.find((l) => l.id.startsWith("roads")))?.id;
 }

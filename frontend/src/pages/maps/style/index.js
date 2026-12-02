@@ -100,24 +100,26 @@ export function buildStyle(version = "", { includeDem = false, merged = false } 
     // OSM vegetation/wetland cover (USGS pattern fills) above the basemap
     // landcover/landuse, below roads.
     ...buildVegetation(),
-    // Public-land / ownership wash (National Forest, BLM, NP, wilderness, state,
-    // military, tribal) ABOVE the vegetation stack, below roads/trails. It must
-    // sit over veg: the alpine bare-rock/scree/glacier fills ramp to ~90%
-    // opacity by z11 and were erasing the translucent wash exactly on the high
-    // peaks ("mountains clipping through the wilderness tint"). The wash is
-    // at most 36%, at the overview zooms, and under 10% close in, so the
-    // veg patterns still read through it.
-    ...buildPublicLands(),
     // City parks, gardens and fields: green over the land washes, which dim
-    // them otherwise (landuse.js).
+    // them otherwise (landuse.js). Under the relief: they are opaque, and
+    // their meadows lie on mountainsides as often as in towns.
     ...buildParks(),
-    // Relief goes ON TOP of every area fill and under all the line work, which
+    // Relief goes ON TOP of the ground fills and under all the line work, which
     // is where landcover.js always said it was ("a soft tint under the
     // hillshade"). Under the fills it is invisible at the zooms that matter:
     // landcover_overview alone is a 55% wash from z8.5 to z13, and the
-    // vegetation and public-land layers add more on top of that. Absent unless
-    // includeDem; see ensureDemSource for the browser's path to the same place.
+    // vegetation adds more on top of that. Absent unless includeDem; see
+    // ensureDemSource for the browser's path to the same place.
     ...(includeDem ? buildHillshade() : []),
+    // Public-land / ownership wash (National Forest, BLM, NP, wilderness, state,
+    // military, tribal) and its edges, over the relief. Under it, the
+    // hillshade's white highlight bleached the wash off every sunlit face, so
+    // the peaks seemed to rise out of the land they belong to. Over it, the
+    // translucent wash tints the shaded terrain and the shadows read through.
+    // It must also sit over the vegetation: the alpine bare-rock/scree/glacier
+    // fills ramp to ~90% opacity by z11 and erased the wash on the high peaks
+    // in the same way.
+    ...buildPublicLands(),
     ...buildRoads(),
     // Infrastructure lines (railroads, power, pipelines, dams, levees) above
     // roads so USGS crossties/pylons read over the road network.
