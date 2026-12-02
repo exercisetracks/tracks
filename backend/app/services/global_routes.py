@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import threading
 import time
 import uuid
@@ -324,6 +325,36 @@ def routes_path() -> Path:
     return Path(settings.map_data_dir) / "master_routes.pmtiles"
 
 
+# Off in the tests, whose stand-in crawl cannot cross into a spawned process.
+IN_CHILD = True
+# _build_into's exit code for a build a reset stopped.
+_SUPERSEDED = 3
+
+
+def _build_into(tmp: str, ticket: str) -> int:
+    """The build itself, in the child: its exit code."""
+    from app.services.global_download_tracker import global_download_tracker
+    try:
+        build_global_routes(
+            tmp, cancelled=lambda: _read_ticket().get("id") != ticket,
+            progress_cb=lambda pct, detail: global_download_tracker.set_progress("routes", pct, detail))
+    except BuildSuperseded:
+        return _SUPERSEDED
+    except Exception:
+        logger.exception("Global routes build failed")
+        return 1
+    return 0
+
+
+def _precompute_profiles() -> None:
+    """Elevation profiles for the fresh routes, so a trail's panel opens at once."""
+    from app.services.route_profile import precompute_route_profiles
+    try:
+        precompute_route_profiles()
+    except Exception:
+        logger.exception("Route profile precompute failed")
+
+
 def start_global_routes_build() -> bool:
     """Build master_routes.pmtiles in the background, tracked as "routes".
 
@@ -341,31 +372,37 @@ def start_global_routes_build() -> bool:
         return False
     ticket = _read_ticket().get("id") or _write_ticket(True)
 
-    def cancelled() -> bool:
-        return _read_ticket().get("id") != ticket
-
     def _run():
-        from app.services import region_merger
+        from app.services import machine, region_merger
         from app.services.global_download_tracker import global_download_tracker
-        from app.services.route_profile import precompute_route_profiles
 
         out = routes_path()
         tmp = out.with_suffix(".building.pmtiles")
         global_download_tracker.register("routes", "Building long-trail overview", "")
         global_download_tracker.start("routes")
         try:
-            build_global_routes(str(tmp), cancelled=cancelled, progress_cb=lambda pct, detail: (
-                global_download_tracker.set_progress("routes", pct, detail)))
-            tmp.replace(out)
-            global_download_tracker.complete("routes")
-            region_merger.write_reload_trigger()
-            try:
-                precompute_route_profiles()   # cache elevation profiles for the fresh routes
-            except Exception:
-                logger.exception("Route profile precompute failed")
-        except BuildSuperseded:
-            logger.info("Long-trail build stopped by a map-data reset")
-            tmp.unlink(missing_ok=True)
+            # The crawl holds every long trail in the world in memory and
+            # tiles them, an hour or more: in a process of its own, not the
+            # web server's (machine.run_in_child says why).
+            code = (machine.run_in_child(_build_into, str(tmp), ticket) if IN_CHILD
+                    else _build_into(str(tmp), ticket))
+            if code == 0:
+                tmp.replace(out)
+                global_download_tracker.complete("routes")
+                region_merger.write_reload_trigger()
+                if IN_CHILD:
+                    machine.run_in_child(_precompute_profiles)
+                else:
+                    _precompute_profiles()
+            elif code == _SUPERSEDED:
+                logger.info("Long-trail build stopped by a map-data reset")
+                tmp.unlink(missing_ok=True)
+            else:
+                global_download_tracker.fail(
+                    "routes", "The server ran out of memory building the long trails"
+                    if code == -signal.SIGKILL else f"The long-trail build failed (exit {code})")
+                logger.error("Global routes build failed with exit code %s", code)
+                tmp.unlink(missing_ok=True)
         except Exception as exc:
             global_download_tracker.fail("routes", str(exc))
             logger.exception("Global routes build failed")

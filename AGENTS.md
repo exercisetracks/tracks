@@ -214,6 +214,10 @@ worth more than the code they explain:
   one `master_publiclands` from the union, and names are ranked at build
   time (`label_z`). Read it before touching `landuse_builder.py`, the
   parcel files or the public-lands style layers.
+- [docs/server-memory.md](docs/server-memory.md) — what each map build
+  step needs in memory, measured, and what keeps a build within a 4 GB
+  server: builds in a process of their own, the `osmium extract` floor and
+  the route taken without it. Read it before adding a step to a build.
 - [docs/map-screenshot-testing.md](docs/map-screenshot-testing.md) — driving
   the map headlessly, which is the only way to see what a tile change did.
 - [mobile/README.md](mobile/README.md) — module layout and what is verified on

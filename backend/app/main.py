@@ -495,6 +495,11 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    # A map job running in a child of this worker ends with it; uncounted, so
+    # a restart does not use up one of the area's attempts.
+    from app.services import map_builds
+    map_builds.stop()
+
 
 app = FastAPI(title="Tracks", lifespan=lifespan)
 

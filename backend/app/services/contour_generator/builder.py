@@ -110,25 +110,6 @@ def _process_one_contour_tile(
 _WORKER_BYTES = 450 * 1024 * 1024
 
 
-def _available_bytes() -> int | None:
-    """Memory this container can still use: the cgroup limit's headroom when
-    there is one, else the host's MemAvailable. None when neither is readable."""
-    try:
-        limit = Path("/sys/fs/cgroup/memory.max").read_text().strip()
-        if limit != "max":
-            used = int(Path("/sys/fs/cgroup/memory.current").read_text().strip())
-            return max(0, int(limit) - used)
-    except (OSError, ValueError):
-        pass
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemAvailable:"):
-                return int(line.split()[1]) * 1024
-    except (OSError, ValueError, IndexError):
-        pass
-    return None
-
-
 def _worker_count(n_jobs: int) -> int:
     """One worker per core, as many as memory allows, at most 32.
 
@@ -136,12 +117,8 @@ def _worker_count(n_jobs: int) -> int:
     than it could hold; the kernel killed one, and the whole build failed with
     "A process in the process pool was terminated abruptly".
     """
-    n = min(os.cpu_count() or 4, n_jobs, 32)
-    available = _available_bytes()
-    if available is not None:
-        # Leave a quarter for everything else running beside the build.
-        n = min(n, int(available * 0.75) // _WORKER_BYTES)
-    return max(1, n)
+    from app.services.machine import workers_that_fit
+    return workers_that_fit(_WORKER_BYTES, min(os.cpu_count() or 4, n_jobs, 32))
 
 
 def build_contours_pmtiles(

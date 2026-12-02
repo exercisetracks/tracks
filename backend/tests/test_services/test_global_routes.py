@@ -125,12 +125,13 @@ def background(monkeypatch, tmp_path):
     from app.services import global_download_tracker as tracker_mod
     from app.services import region_merger, route_profile
     monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+    monkeypatch.setattr(global_routes, "IN_CHILD", False)
     monkeypatch.setattr(tracker_mod, "_STATE_FILE", tmp_path / ".download_state.json")
     monkeypatch.setattr(region_merger, "write_reload_trigger", lambda: None)
     monkeypatch.setattr(route_profile, "precompute_route_profiles", lambda: None)
     builds, release, finished = [], threading.Event(), threading.Event()
 
-    def build(path, progress_cb=None, cancelled=lambda: False):
+    def build(path, progress_cb=None, cancelled=lambda: False):  # noqa: ARG001
         builds.append(path)
         if len(builds) == 1:
             assert release.wait(5)

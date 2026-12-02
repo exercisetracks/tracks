@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+import signal
 import threading
 import time
 from pathlib import Path
@@ -174,6 +175,27 @@ def next_job() -> dict | None:
 
 
 def run(job: dict) -> None:
+    """Build or remove one area, in a process of its own (see _in_child)."""
+    if not PARALLEL:
+        _run(job)
+        return
+    code = _in_child(_run, job)
+    if code == 0:
+        return
+    # The row is still in the state it was in, so the next pass of the queue
+    # takes it up again, and build() counts the attempt against MAX_ATTEMPTS.
+    if code == -signal.SIGKILL:
+        logger.error("Map job for area %s was killed (out of memory?)", job["id"])
+        row = region_registry.get(job["id"])
+        if row is not None:
+            region_registry.update_status(
+                job["id"], row["status"],
+                error="The server ran out of memory building this area")
+    else:
+        logger.error("Map job for area %s ended with exit code %s", job["id"], code)
+
+
+def _run(job: dict) -> None:
     status = job["status"]
     if status in _TEARDOWN_STATUSES:
         teardown(job)
@@ -212,9 +234,12 @@ def build(job: dict) -> None:
     rid, bbox = job["id"], job["bbox"]
     done = list(job.get("phases_done") or [])
     if done.count("attempt") >= MAX_ATTEMPTS:
+        # Why the last attempt ended, when it is known (run() records an
+        # out-of-memory kill), says more than the count does.
         region_registry.update_status(
             rid, "error",
-            error=f"Stopped after {MAX_ATTEMPTS} attempts — the server could not finish this area")
+            error=f"Stopped after {MAX_ATTEMPTS} attempts — "
+                  + (job.get("error") or "the server could not finish this area"))
         return
     region_registry.record_attempt(rid)  # before the work, so a crash counts too
     done = set(done)
@@ -453,6 +478,60 @@ def preflight_disk(bbox: list[float]) -> None:
         raise RuntimeError(
             f"Not enough disk space on the server: this area needs about {need / 1e9:.1f} GB "
             f"free and {free / 1e9:.1f} GB is")
+
+
+# ── Running map work in a process of its own ─────────────────────────────────
+#
+# A build used to run on a thread of the uvicorn worker that held the queue,
+# and that cost the worker itself. uvicorn pings each worker every few seconds
+# and kills one that does not answer in five; a build that held the GIL in C
+# (a large geometry, a big JSON document) or was pushed into swap by its tools
+# could not answer, so the worker died — the web requests it was serving with
+# it — and the build counted a failed attempt. On a small server memory was
+# worse: the build's peak stayed in the long-lived worker after it finished,
+# and when memory ran out the kernel could pick the web server or PostgreSQL.
+#
+# So each job runs in a child of its own (machine.run_in_child), which takes
+# its tools with it when it ends, dies with the worker that started it, and
+# is the first thing the kernel kills when memory runs out: running out of
+# memory costs one build attempt and nothing more.
+
+#: The child running now: (process, job), for stop().
+_child: tuple | None = None
+
+
+def _in_child(fn, *args) -> int:
+    """Run module-level `fn(*args)` in a child process (machine.run_in_child);
+    its exit code. Called on the queue's own thread, which lives as long as
+    the worker: the child's death signal is tied to the thread that started it.
+    """
+    from app.services import machine
+    global _child
+
+    def started(proc):
+        global _child
+        _child = (proc, args[0] if args else None)
+    try:
+        return machine.run_in_child(fn, *args, started=started)
+    finally:
+        _child = None
+
+
+def stop() -> None:
+    """At shutdown: end the running job, and do not count it as an attempt.
+
+    A restart is not the build failing. Counted, three restarts during one
+    long build (an update, a crash elsewhere) stopped it for good.
+    """
+    running = _child
+    if running is None:
+        return
+    proc, job = running
+    from app.services import machine
+    machine.end_child(proc)
+    if job and job.get("status") not in _TEARDOWN_STATUSES:
+        region_registry.forgive_attempt(job["id"])
+    logger.info("Map job for area %s stopped for shutdown; it resumes on start", job and job["id"])
 
 
 # ── Parallel work ────────────────────────────────────────────────────────────
@@ -699,9 +778,16 @@ def recover_missing_masters() -> None:
     contours = map_store.master_path(map_store.MASTER_CONTOURS)
     if dem.exists() and not contours.exists():
         logger.warning("Contours missing — tracing them again from the terrain")
-        from app.services.contour_generator import build_contours_pmtiles
-        build_contours_pmtiles(dem, contours)
-        map_store.write_reload_trigger()
+        if PARALLEL:
+            _in_child(_retrace_contours, str(dem), str(contours))
+        else:
+            _retrace_contours(str(dem), str(contours))
+
+
+def _retrace_contours(dem: str, contours: str) -> None:
+    from app.services.contour_generator import build_contours_pmtiles
+    build_contours_pmtiles(Path(dem), Path(contours))
+    map_store.write_reload_trigger()
 
 
 def wait_idle(timeout: float = 30.0) -> bool:

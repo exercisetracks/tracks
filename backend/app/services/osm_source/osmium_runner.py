@@ -43,6 +43,18 @@ def _lock_for(key: str) -> threading.Lock:
         return lock
 
 
+# osmium reads ahead into queues of decoded blocks, per input file. With its
+# defaults, merging ten state extracts held 1.3 GB in those queues; at two
+# blocks each it held 372 MB and wrote the same file, a few seconds slower.
+# libosmium reads these at run time, so pyosmium takes them from os.environ.
+OSMIUM_QUEUES = {"OSMIUM_MAX_INPUT_QUEUE_SIZE": "2", "OSMIUM_MAX_OSMDATA_QUEUE_SIZE": "2",
+                 "OSMIUM_MAX_OUTPUT_QUEUE_SIZE": "2"}
+
+
+def _osmium_env() -> dict:
+    return {**os.environ, **OSMIUM_QUEUES}
+
+
 def _run_osmium(args: list[str], timeout: int = 1800, cancel=None) -> bool:
     """Run an osmium subcommand. Returns True on success, False on failure.
 
@@ -52,7 +64,7 @@ def _run_osmium(args: list[str], timeout: int = 1800, cancel=None) -> bool:
     """
     if cancel is None:
         try:
-            subprocess.run(["osmium", *args], check=True, timeout=timeout,
+            subprocess.run(["osmium", *args], check=True, timeout=timeout, env=_osmium_env(),
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             return True
         except subprocess.CalledProcessError as exc:
@@ -64,7 +76,7 @@ def _run_osmium(args: list[str], timeout: int = 1800, cancel=None) -> bool:
 
     from app.services.download_cancel import DownloadCancelled
     proc = subprocess.Popen(["osmium", *args], stdout=subprocess.DEVNULL,
-                            stderr=subprocess.PIPE)
+                            stderr=subprocess.PIPE, env=_osmium_env())
     cancel.add_proc(proc)
     try:
         _, err = proc.communicate(timeout=timeout)
@@ -249,13 +261,55 @@ def _download_resumable(url: str, dest: Path, label: str, cancel=None, progress=
     raise RuntimeError(f"could not download {label}: {last_error}")
 
 
+# What `osmium extract -s smart` holds, whatever the size of its input: it
+# keeps its object ids in bitmaps laid out over every id OSM has issued, and
+# OSM's ids follow time, not place, so even a small region touches all of
+# them. Measured at 3.4-4.0 GB for inputs from 36 to 250 MB (osmium 1.18);
+# no option or environment variable changes it.
+EXTRACT_BYTES = 4 * 1024**3
+
+
+def _temp_pbf() -> Path:
+    fd, out = tempfile.mkstemp(suffix=".osm.pbf", dir=str(_osm_dir()))
+    os.close(fd)
+    Path(out).unlink(missing_ok=True)  # osmium writes it fresh
+    return Path(out)
+
+
+def _whole_sources(sources: list[Path], cancel=None) -> Path | None:
+    """The sources themselves, as one temp PBF the caller may delete: the
+    route for a server without the memory to cut the box out of them
+    (EXTRACT_BYTES). Everything downstream keeps only what reaches the box,
+    so the result is the same, read from more data. A merge streams its
+    inputs; one source is linked, not copied."""
+    out = _temp_pbf()
+    if len(sources) == 1:
+        try:
+            os.link(sources[0], out)
+        except OSError:
+            import shutil
+            shutil.copyfile(sources[0], out)
+        return out
+    ok = _run_osmium(["merge", "-O", "-o", str(out), *map(str, sources)], timeout=1800, cancel=cancel)
+    if not ok or not out.exists():
+        out.unlink(missing_ok=True)
+        return None
+    return out
+
+
 def _extract_region(bbox: tuple[float, float, float, float], source,
                     cancel=None) -> Path | None:
     """osmium-extract the exact bbox from the slim source → a tiny temp PBF.
 
     ``source`` may be several extracts (a box across a border): each is clipped
     and the clips are merged, which is far cheaper than reading their parent.
+    Without the memory the cut takes (EXTRACT_BYTES), the sources whole.
     """
+    from app.services import machine
+    if not machine.fits(EXTRACT_BYTES):
+        logger.info("Too little memory to cut the box out of its OSM extract; reading it whole")
+        return _whole_sources(list(source) if isinstance(source, (list, tuple)) else [source],
+                              cancel=cancel)
     if isinstance(source, (list, tuple)):
         clips = []
         try:
@@ -264,21 +318,17 @@ def _extract_region(bbox: tuple[float, float, float, float], source,
                 if clip is None:
                     return None
                 clips.append(clip)
-            fd, out = tempfile.mkstemp(suffix=".osm.pbf", dir=str(_osm_dir()))
-            os.close(fd)
-            Path(out).unlink(missing_ok=True)
-            ok = _run_osmium(["merge", "-O", "-o", out, *map(str, clips)], timeout=600, cancel=cancel)
-            if not ok or not Path(out).exists():
-                Path(out).unlink(missing_ok=True)
+            out = _temp_pbf()
+            ok = _run_osmium(["merge", "-O", "-o", str(out), *map(str, clips)], timeout=600, cancel=cancel)
+            if not ok or not out.exists():
+                out.unlink(missing_ok=True)
                 return None
-            return Path(out)
+            return out
         finally:
             for c in clips:
                 c.unlink(missing_ok=True)
     w, s, e, n = bbox
-    fd, out = tempfile.mkstemp(suffix=".osm.pbf", dir=str(_osm_dir()))
-    Path(out).unlink(missing_ok=True)  # osmium writes it fresh
-    os.close(fd)
+    out = _temp_pbf()
     # `smart` completes relations that only partly fall in the box — but by
     # default only type=multipolygon. National forests, parks and wilderness
     # are mostly type=boundary relations, so for a box inside one (smaller than
@@ -287,8 +337,8 @@ def _extract_region(bbox: tuple[float, float, float, float], source,
     # was not on the map; only areas wholly inside the box survived. Measured on
     # Colville National Forest: 0 polygons without `boundary` here, 1 with.
     ok = _run_osmium(["extract", "-O", "-s", "smart", "-S", "types=multipolygon,boundary",
-                      "-b", f"{w},{s},{e},{n}", "-o", out, str(source)], timeout=600, cancel=cancel)
-    if not ok or not Path(out).exists():
-        Path(out).unlink(missing_ok=True)
+                      "-b", f"{w},{s},{e},{n}", "-o", str(out), str(source)], timeout=600, cancel=cancel)
+    if not ok or not out.exists():
+        out.unlink(missing_ok=True)
         return None
-    return Path(out)
+    return out

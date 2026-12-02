@@ -226,6 +226,13 @@ def _build_thematic_streaming(owned, out_path, progress, cancel=None, *, parcels
                     continue
                 if geom.is_empty:
                     continue
+                # Nothing beyond the box is wanted. Read whole (a server short
+                # of memory skips cutting the box out; osmium_runner
+                # EXTRACT_BYTES) the export is most of a state or more, and
+                # its places would be indexed for ground no area holds.
+                fw, fs, fe, fn = geom.bounds
+                if fe < bbox[0] or fw > bbox[2] or fn < bbox[1] or fs > bbox[3]:
+                    continue
                 # POIs are indexed for the whole box (an upsert, so the
                 # overlap with another area costs nothing); drawn features are
                 # cut to the ground this part owns.

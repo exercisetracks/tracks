@@ -413,3 +413,19 @@ def test_the_master_draws_parcels_as_the_dissolve_does():
     via_dissolve = _dissolve(*parcels)
     assert [(g.wkt, p, mz) for g, p, mz in via_master] == [(g.wkt, p, mz) for g, p, mz in via_dissolve]
     assert not any("region" in p for _, p, _ in via_master)
+
+
+def test_nothing_beyond_the_box_is_read(tmp_path, monkeypatch):
+    """A server short of memory reads its OSM extracts whole, most of a
+    state or more: the places of all of it were indexed for ground no area
+    holds, and every feature in it was classified for nothing."""
+    from app.services import poi_builder as pois
+    seen = []
+    real = pois.collect_feature
+    monkeypatch.setattr(pois, "collect_feature", lambda tags, geom, rows: seen.append(geom.bounds) or real(tags, geom, rows))
+    near = Point(9.95, 44.95)
+    far = Point(14.0, 47.0)
+    features = [{"type": "Feature", "id": f"n{i}", "geometry": mapping(p), "properties": {"amenity": "shelter"}}
+                for i, p in enumerate((near, far))]
+    _stream(tmp_path, monkeypatch, features, box(9.9, 44.9, 10.0, 45.0))
+    assert seen == [near.bounds]

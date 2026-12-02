@@ -14,6 +14,7 @@ separate light pyosmium pass — osmium export doesn't emit route-relation geome
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from app.services.osm_source.config import logger, osmium_available
@@ -45,10 +46,14 @@ def export_geojson(region_pbf: Path, cancel=None) -> Path | None:
     # `-u type_id` gives each feature its OSM identity ("w10", "a41"): a
     # public-land parcel is kept by that id, so the parcels two areas share are
     # drawn once (landuse_builder.parcel_id).
+    # The node locations go to a file, not memory: by default osmium picks a
+    # layout over every node id there is once its input is large, and held
+    # 1.2 GB for one area; on file, 130 MB, as fast, the rest page cache the
+    # kernel takes back when it needs it.
     ok = _run_osmium([
-        "export", str(region_pbf), "-f", "geojsonseq",
+        "export", str(region_pbf), "-f", "geojsonseq", "-i", "sparse_file_array",
         "--geometry-types=point,linestring,polygon", "-u", "type_id", "-O", "-o", str(out),
-    ], timeout=1800, cancel=cancel)
+    ], timeout=7200, cancel=cancel)
     if not ok or not out.exists():
         out.unlink(missing_ok=True)
         return None
@@ -82,19 +87,32 @@ def iter_geojson_records(geojson_path: Path):
                 yield feat.get("id"), geom, (feat.get("properties") or {})
 
 
-def parse_route_relations(region_pbf: Path) -> list[dict]:
+def parse_route_relations(region_pbf: Path):
     """Hiking/foot route relations in a region PBF, Overpass-shaped (tags + member
-    geometry inlined), for ``trail_builder._route_features``.
+    geometry inlined), for ``trail_builder._route_features``. A generator: one
+    relation's dicts at a time.
 
     osmium export emits nodes/ways/areas but NOT route-relation geometry, so this
     light pyosmium pass collects just those relations. Two passes (way-id collect,
     then geometry resolve) keep peak memory bounded to the member ways only.
+
+    Bounded twice over: the node locations are indexed on file (pyosmium's
+    default index held 4 GB for one large area), and each way's points are
+    kept packed, 16 bytes a point, not as tuples, with the Overpass-shaped
+    dicts made only for the relation being handed out — built for every
+    relation at once they held 650 MB.
     """
     try:
         import osmium
     except Exception as exc:
         logger.warning("pyosmium import failed (routes): %s", exc)
-        return []
+        return
+
+    from array import array
+
+    from app.services.osm_source.osmium_runner import OSMIUM_QUEUES
+    for k, v in OSMIUM_QUEUES.items():
+        os.environ.setdefault(k, v)
 
     wanted_ways: set[int] = set()
     rel_meta: list[tuple[int, dict, list[tuple[int, str]]]] = []
@@ -113,39 +131,39 @@ def parse_route_relations(region_pbf: Path) -> list[dict]:
         _RelScan().apply_file(str(region_pbf))
     except Exception as exc:
         logger.warning("route relation pre-scan failed: %s", exc)
-        return []
+        return
     if not rel_meta:
-        return []
+        return
 
-    way_geom: dict[int, list[tuple[float, float]]] = {}
+    way_geom: dict[int, array] = {}
 
     class _WayGeom(osmium.SimpleHandler):
         def way(self, w):
             if w.id not in wanted_ways:
                 return
-            pts = []
+            pts = array("d")
             for nd in w.nodes:
                 try:
                     if nd.location.valid():
-                        pts.append((nd.location.lon, nd.location.lat))
+                        pts.append(nd.location.lon)
+                        pts.append(nd.location.lat)
                 except Exception:
                     continue
-            if len(pts) >= 2:
+            if len(pts) >= 4:
                 way_geom[w.id] = pts
 
     try:
-        _WayGeom().apply_file(str(region_pbf), locations=True)
+        _WayGeom().apply_file(str(region_pbf), locations=True, idx="sparse_file_array")
     except Exception as exc:
         logger.warning("route way-geometry pass failed: %s", exc)
-        return []
+        return
+    del wanted_ways
 
-    out: list[dict] = []
     for rid, tags, members in rel_meta:
         mlist = []
         for ref, role in members:
             g = way_geom.get(ref)
             if g:
                 mlist.append({"type": "way", "role": role,
-                              "geometry": [{"lon": p[0], "lat": p[1]} for p in g]})
-        out.append({"type": "relation", "id": rid, "tags": tags, "members": mlist})
-    return out
+                              "geometry": [{"lon": g[i], "lat": g[i + 1]} for i in range(0, len(g), 2)]})
+        yield {"type": "relation", "id": rid, "tags": tags, "members": mlist}

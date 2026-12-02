@@ -215,6 +215,17 @@ def reset_phases(region_id: int) -> None:
     _set(region_id, phases_done=[], heartbeat_at=None)
 
 
+def forgive_attempt(region_id: int) -> None:
+    """Take back the last attempt: the build was stopped by a shutdown, not
+    by failing."""
+    done = phases_done(region_id)
+    if "attempt" in done:
+        done.reverse()
+        done.remove("attempt")
+        done.reverse()
+        _set(region_id, phases_done=done)
+
+
 def clear_attempts(region_id: int) -> None:
     """A person asked again: the finished phases stand, the count starts over."""
     _set(region_id, phases_done=[p for p in phases_done(region_id) if p != "attempt"])
