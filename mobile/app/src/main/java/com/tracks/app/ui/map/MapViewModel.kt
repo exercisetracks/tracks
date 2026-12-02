@@ -55,10 +55,10 @@ fun blankStyleJson(backgroundHex: String): String =
     """{"version":8,"name":"blank","sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"$backgroundHex"}}]}"""
 
 /**
- * Fetches the style, then the heatmap.
+ * The style, and the heatmap.
  *
- * The style is cached to disk on first fetch and read from there afterwards.
- * That is not a speed optimisation — it is what makes the Map tab open at all
+ * The style is cached to disk on every fetch and shown from there first (see
+ * [openStyle]). That is not only a speed optimisation — it is what makes the Map tab open at all
  * with no signal. A 124-layer style document is the one thing the map cannot
  * render without, and re-fetching it on every visit would mean the map works
  * in town and shows an error in a valley.
@@ -79,41 +79,45 @@ class MapViewModel(private val container: AppContainer) : ViewModel() {
 
     fun load() {
         viewModelScope.launch {
-            // Only the first fetch blanks the screen. This is also called when
-            // the server's coverage changes — a region landing adds whole
-            // sources to the style — and replacing a perfectly good map with a
-            // spinner because somebody finished a download elsewhere is a worse
-            // answer than swapping the document underneath it.
-            _state.update { it.copy(loading = it.styleJson == null, error = null) }
             val cache = container.mapStyleCache()
-
-            val style = runCatching { container.client().mapStyleJson() }
-                .onSuccess { fresh -> withContext(Dispatchers.IO) { cache.write(fresh) } }
-                .recoverCatching {
-                    // Offline, or the server is unreachable. The cached copy is
-                    // the whole reason the tab is usable in the field.
-                    withContext(Dispatchers.IO) { cache.read() }
-                        ?: throw it
+            val cached = withContext(Dispatchers.IO) { cache.read() }
+            val linked = container.isLinked()
+            // Only an open with nothing to draw waits, and only one that has a
+            // server to wait for. This is also called when the server's
+            // coverage changes (a region landing adds whole sources to the
+            // style), and replacing a perfectly good map with a spinner because
+            // a download finished elsewhere is worse than swapping the
+            // document underneath it.
+            if (_state.value.styleJson == null && cached == null) {
+                _state.update {
+                    if (linked) it.copy(loading = true, error = null)
+                    // A phone that has never had a server has no style to fall
+                    // back on, and that is a normal state, not an error.
+                    else it.copy(loading = false, blankBasemap = true)
                 }
-                .getOrElse { e ->
-                    // A phone that has never had a server has no style to
-                    // fall back on, and that is a normal state, not an error.
-                    if (!container.isLinked()) {
-                        _state.update { it.copy(loading = false, blankBasemap = true) }
-                        loadHeatmap()
-                        return@launch
-                    }
-                    _state.update {
-                        it.copy(
-                            loading = false,
-                            error = "Could not load the map style: ${e.message ?: "no connection"}",
-                        )
-                    }
-                    return@launch
-                }
+            }
+            // The heatmap is the phone's own and has no reason to wait on a
+            // server that may never answer.
+            launch { loadHeatmap() }
 
-            _state.update { it.copy(loading = false, styleJson = style, blankBasemap = false) }
-            loadHeatmap()
+            val failure = openStyle(
+                cached = cached,
+                show = { style ->
+                    _state.update { it.copy(loading = false, styleJson = style, blankBasemap = false, error = null) }
+                },
+                fetch = {
+                    container.client().mapStyleJson()
+                        .also { fresh -> withContext(Dispatchers.IO) { cache.write(fresh) } }
+                },
+            )
+            if (failure != null && _state.value.styleJson == null && linked) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = "Could not load the map style: ${failure.message ?: "no connection"}",
+                    )
+                }
+            }
         }
     }
 
@@ -140,4 +144,31 @@ class MapViewModel(private val container: AppContainer) : ViewModel() {
 
     private companion object {
     }
+}
+
+/**
+ * Shows [cached] at once, then fetches, and shows the fresh style too if it
+ * differs. Returns why the fetch failed, if it did.
+ *
+ * The disk first, the server second. The other way round, the Map tab sat on
+ * a spinner whenever the server could not be reached (in the field, or with
+ * the server down) for as long as the request took to give up, though the
+ * style and the downloaded regions it draws were on the phone all along.
+ *
+ * Still fetched every time, not only when the disk is empty: the server
+ * narrows each source's zooms to the tile archives that exist, so the style
+ * changes when a region is built, and a copy never refreshed pins the phone
+ * to whatever it saw first. A fresh copy identical to the cached one is not
+ * shown again, since each new document is a full style reload.
+ */
+internal suspend fun openStyle(
+    cached: String?,
+    show: (String) -> Unit,
+    fetch: suspend () -> String,
+): Throwable? {
+    cached?.let(show)
+    return runCatching { fetch() }.fold(
+        onSuccess = { fresh -> if (fresh != cached) show(fresh); null },
+        onFailure = { it },
+    )
 }
