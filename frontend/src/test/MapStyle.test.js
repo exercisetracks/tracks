@@ -464,48 +464,35 @@ describe('public lands from the pack', () => {
     const fill = layerOf(style, 'publiclands_pack_fill');
     const band = layerOf(style, 'publiclands_pack_outline');
     const forest = { cat: 'forest', min_zoom: 4 };
-    // The look before this change, from z14 up.
-    const CLOSE_IN = { 14: 0.0925, 15: 0.09, 16: 0.09 };
-
-    it('is the close-in look from z14 up', () => {
-      for (const [z, wash] of Object.entries(CLOSE_IN)) {
-        expect(paintAt(fill, 'fill-opacity', +z, forest)).toBeCloseTo(wash, 4);
-        expect(paintAt(band, 'line-opacity', +z, forest)).toBeCloseTo(0.85, 4);
-        expect(paintAt(band, 'line-width', +z, forest)).toBeCloseTo(3.4, 4);
-        expect(paintAt(band, 'line-blur', +z, forest)).toBeCloseTo(0.5, 4);
-        // 40% of the way from a forest's deep edge (#2A4C16) to its wash.
-        const c = paintAt(band, 'line-color', +z, forest);
-        expect([c.r, c.g, c.b].map((v) => Math.round(v * 255))).toEqual([0x58, 0x7f, 0x40]);
-      }
-    });
-
-    // Measured where the old look had faded in (from z5).
-    const OLD = {
-      wash: (z) => (z <= 8.5 ? 0.22 : 0.22 - (0.12 * (z - 8.5)) / 2.5),
-      width: (z) => (z <= 6 ? 0.6 + 0.2 * (z - 4) : 1 + (1.4 * (z - 6)) / 5),
-      opacity: (z) => 0.65 + (0.2 * (z - 4.6)) / 7.4,
-    };
     const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
-    // The maintainer, after the first pass: still not visible enough far
-    // out, so double it. The wash departs from the close-in one by twice
-    // what the first pass's did (0.36 at z5, 0.0925 close in).
-    it('far out, carries twice the first pass\'s extra weight', () => {
-      const first = { 5: 0.359, 7: 0.34, 9: 0.25 };
-      for (const [z, was] of Object.entries(first)) {
-        const extra = paintAt(fill, 'fill-opacity', +z, forest) - 0.0925;
-        expect(extra, `wash z${z}`).toBeCloseTo(2 * (was - 0.0925), 1);
+    it('closes in on a soft band in the category hue', () => {
+      // 40% of the way from a forest's deep edge (#2A4C16) to its wash.
+      const c = paintAt(band, 'line-color', 14, forest);
+      expect([c.r, c.g, c.b].map((v) => Math.round(v * 255))).toEqual([0x58, 0x7f, 0x40]);
+    });
+
+    // The wash lies over the hillshade (index.js). Strong enough to hide the
+    // shading, it would flatten every mountain inside public land.
+    it('stays light enough at every zoom for the relief to read through it', () => {
+      for (let z = 4; z <= 18; z += 0.25) {
+        expect(paintAt(fill, 'fill-opacity', z, forest), `z${z}`).toBeLessThanOrEqual(0.3);
       }
     });
 
-    it('carries more weight further out: a stronger wash and a wider, darker, crisper edge', () => {
-      for (const z of [5, 6, 7, 8, 9, 10]) {
-        expect(paintAt(fill, 'fill-opacity', z, forest), `wash z${z}`).toBeGreaterThan(OLD.wash(z) + 0.02);
-        expect(paintAt(band, 'line-width', z, forest), `width z${z}`).toBeGreaterThan(OLD.width(z));
-        expect(paintAt(band, 'line-opacity', z, forest), `opacity z${z}`).toBeGreaterThan(OLD.opacity(z));
+    it('carries more weight further out: a stronger wash and a darker edge', () => {
+      for (const z of [5, 7, 9, 11]) {
+        expect(paintAt(fill, 'fill-opacity', z, forest), `wash z${z}`)
+          .toBeGreaterThan(paintAt(fill, 'fill-opacity', 14, forest));
       }
       expect(lum(paintAt(band, 'line-color', 5, forest))).toBeLessThan(lum(paintAt(band, 'line-color', 14, forest)));
-      expect(paintAt(band, 'line-blur', 5, forest)).toBeLessThan(paintAt(band, 'line-blur', 14, forest));
+    });
+
+    // Close in, the edge is the band that says where the land is; far out it
+    // only outlines a shape a few pixels across.
+    it('widens and softens the edge close in', () => {
+      expect(paintAt(band, 'line-width', 14, forest)).toBeGreaterThan(paintAt(band, 'line-width', 5, forest));
+      expect(paintAt(band, 'line-blur', 14, forest)).toBeGreaterThan(paintAt(band, 'line-blur', 5, forest));
     });
 
     it('eases down with the zoom, never back up, between z5 and z14', () => {

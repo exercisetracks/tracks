@@ -334,18 +334,20 @@ describe('the style fades everything in', () => {
   // What a press of + finds: a name or an area due at the zoom it lands on is
   // there, whole, having faded in over the zoom before.
   it('shows each feature whole at its grade where its tiles carry it a zoom early', () => {
+    // [layer, property, feature, grade, geometry type, its full opacity there]
     const cases = [
-      ['publiclands_pack_labels', 'text-opacity', { label: 1, name: 'A', label_z: 8 }, 8, 1],
-      ['publiclands_pack_fill', 'fill-opacity', { cat: 'forest', min_zoom: 8 }, 8, 3],
-      ['publiclands_pack_outline', 'line-opacity', { cat: 'forest', min_zoom: 8 }, 8, 3],
-      ['labels_place_locality', 'text-opacity', { kind: 'locality', name: 'A', min_zoom: 8 }, 8, 1],
+      ['publiclands_pack_labels', 'text-opacity', { label: 1, name: 'A', label_z: 8 }, 8, 1, 0.2],
+      // The wash is light by design (publiclands.js), about 0.14 at z8.
+      ['publiclands_pack_fill', 'fill-opacity', { cat: 'forest', min_zoom: 8 }, 8, 3, 0.1],
+      ['publiclands_pack_outline', 'line-opacity', { cat: 'forest', min_zoom: 8 }, 8, 3, 0.2],
+      ['labels_place_locality', 'text-opacity', { kind: 'locality', name: 'A', min_zoom: 8 }, 8, 1, 0.2],
     ];
-    for (const [id, prop, properties, grade, type] of cases) {
+    for (const [id, prop, properties, grade, type, whole] of cases) {
       const layer = style.layers.find((l) => l.id === id);
       const at = (z) => opacityAt(layer.type, prop, layer.paint[prop], z, properties);
       expect(shows(layer, prop, grade - 1, properties, type), `${id} at z${grade - 1}`).toBe(true);
       expect(at(grade - 1), id).toBe(0);
-      expect(at(grade), id).toBeGreaterThan(0.2);
+      expect(at(grade), id).toBeGreaterThan(whole);
     }
   });
 

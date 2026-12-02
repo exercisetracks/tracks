@@ -135,9 +135,9 @@ const FILL = matchByCat(FILL_BY_CAT, DEFAULT_FILL);
 const BAND = mixByCat(0.4);
 const LABEL_INK = mixByCat(0.3);
 
-// Fill + boundary — placed low in the stack (above basemap landcover, below
-// roads/trails) so it tints the terrain without burying the line network. The
-// fill comes before the outline, so the wash is never laid over the band.
+// Fill + boundary — placed low in the stack (above basemap landcover and the
+// hillshade, below roads/trails) so it tints the terrain without burying the
+// line network. The fill comes before the outline, so the wash is never laid over the band.
 //
 // From z4, together with the state names: the builder grades the largest areas
 // (national forests, big wildernesses) down to z4 (landuse_builder), so they
@@ -149,8 +149,8 @@ const LABEL_INK = mixByCat(0.3);
 //    contours and trails inside the land read, under a soft, translucent band
 //    in the category hue.
 //  • Far out (z4-8) the land is a shape to recognise, a few pixels across, and
-//    the close-in look all but vanishes there. So the wash is strong, and the
-//    edge is a crisp line in the category's deep shade that outlines the shape.
+//    the close-in look all but vanishes there. So the wash is stronger, and the
+//    edge is a thinner line in the category's deep shade that outlines the shape.
 // Between them every property eases from one to the other, done by z14.
 //
 // ── Tuning ──────────────────────────────────────────────────────────────────
@@ -159,25 +159,27 @@ const LABEL_INK = mixByCat(0.3);
 // to the phone's map_style.json; on a host Node older than 24, run
 // `node scripts/build-map-style.mjs <out>` in the frontend container and copy
 // the three files it writes into backend/app/static.
-// Keep z14 and above as they are: that is the close-in look.
 //
-// The low-zoom emphasis is twice the first pass's (the maintainer's brief,
-// 2026-12-01): each value below z14 departs from the close-in one by double
-// what it did, so the z5-7 wash is 0.63 where it was 0.36.
+// Tuned by eye by the maintainer (2026-12-01), after the wash moved above the
+// hillshade: light at every zoom so the relief reads through it, and the land
+// told by its edge, which widens and softens into a band close in.
 export const PUBLIC_LAND_LOOK = {
-  // Fill opacity of the category wash. 0 at z4: it fades in from there.
-  wash:        { 4: 0, 4.6: 0.63, 7: 0.59, 9: 0.41, 11: 0.19, 13: 0.11, 14: 0.0925, 15: 0.09 },
+  // Fill opacity of the category wash. 0 at z4: it fades in from there. At
+  // most ~0.3, or it flattens the relief under it (MapStyle.test.js).
+  wash:        { 4: 0, 4.6: 0.25, 7: 0.17, 9: 0.11, 11: 0.08, 13: 0.02, 14: 0.01, 15: 0.001 },
   // How far the edge colour is lifted from the category's deep shade toward
   // its wash: 0 is the deep shade itself, 0.4 the soft close-in band.
   edgeLift:    { 4: 0, 7: 0, 9: 0.12, 14: 0.4 },
   // Edge width in px.
-  edgeWidth:   { 4: 1.6, 6: 2.0, 8: 2.4, 11: 2.8, 14: 3.4 },
-  // Edge opacity. 0 at z4: it fades in from there.
-  edgeOpacity: { 4: 0, 4.6: 1, 8: 0.95, 12: 0.85 },
+  edgeWidth:   { 4: 1.5, 6: 2, 8: 2.4, 11: 3.5, 14: 5 },
+  // Edge opacity. Above 1 at z4 on purpose: the fade-in multiplies this
+  // (fade.js) and MapLibre clamps the product, so 1.5 has an edge whole two
+  // thirds of the way through its fade, outlining the shape as it appears.
+  edgeOpacity: { 4: 1.5, 4.6: 1, 8: 0.95, 12: 0.85 },
   // Edge blur in px: crisp far out, the GAIA softness close in.
-  edgeBlur:    { 4: 0, 8: 0, 10: 0.4, 14: 0.5 },
+  edgeBlur:    { 4: 0.5, 8: 0.55, 10: 0.6, 14: 0.8 },
   // The area name's text size, at the centre of the area.
-  labelSize:   { 4: 12.5, 7: 14, 11: 16, 14: 18.5 },
+  labelSize:   { 4: 14.5, 7: 15, 11: 16, 14: 17.5 },
   // The name repeated along the edge, from z12.5.
   edgeLabelSize: { 8: 12, 16: 14.5 },
 };
