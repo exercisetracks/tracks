@@ -209,12 +209,14 @@ Both producers are held to the same goldens.
 
 ## The web
 
-- **A directions panel** in the place of the place card:
-  - stops, each with search, which includes corners;
-  - the mode chips (kit `chip`), each with its expected time;
-  - the summary with the arrival time, the turn list and the height profile.
-- **Hovering a turn** marks it on the line (`useMapCursor`).
-- **Save as track** stores the route as a track. **Open on phone** puts it in the synced state, and the phone offers to start it.
+**As built** (`pages/maps/hooks/useDirections.js`, `components/DirectionsPanel.jsx`, wording in `utils/directions.js`):
+- **The directions card** takes the place card's slot. It opens from **Directions** under Draw, or from a place card (that place becomes the destination).
+- **Stops** are lettered and draggable on the map. While the card is open, a map click or a searched place (corners included) fills the next empty stop, instead of opening the place card. Stops can be added, removed and reversed.
+- **Modes** are a segmented control, each with its expected time. The chosen mode is asked for first, so its line draws as soon as it can. The others follow one at a time: BRouter would queue five at once anyway. A refusal that is the stops' doing (outside the areas, too far) is shown for every mode without asking again.
+- **The summary** shows time, distance, climb and descent, and where the time came from ("From your recent hikes").
+- **The turn list:** clicking a turn marks it on the line and flies there.
+- **Save as track** hands the line to the track editor.
+- Not yet: the arrival time, the height profile, and **Open on phone** (which puts the route in the synced state for the phone to offer).
 
 ## The watch (later)
 
@@ -268,6 +270,6 @@ Updated as each part lands.
 - [x] Directions: street names from the areas' tiles (goldens: invented lines along recorded routes)
 - [x] Directions: travel times from the user's own activities (`GET /maps/route/pace` for the phone)
 - [x] Directions: MTB no-go areas (wilderness; national parks whole)
-- [ ] Web directions
+- [x] Web directions: card, stops, mode times, turn list, Save as track (arrival time, height profile, Open on phone still to come)
 - [ ] Phone preview and offline directions
 - [ ] Phone navigation

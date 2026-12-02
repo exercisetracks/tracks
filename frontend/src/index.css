@@ -293,6 +293,27 @@ input[type="range"].appearance-none::-moz-range-thumb {
   cursor: pointer;
 }
 
+/* A directions stop: its letter on the map (draggable) and beside its row in
+   the directions card, drawn the same so the two read as one. */
+.directions-stop {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #2563eb;
+  color: #ffffff;
+  font: 700 11px/16px ui-sans-serif, system-ui, sans-serif;
+  text-align: center;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  cursor: grab;
+}
+.directions-stop-inline {
+  display: inline-block;
+  flex-shrink: 0;
+  cursor: default;
+  box-shadow: none;
+}
+
 /* Clicked-point marker for the map point-info panel */
 .point-info-marker {
   width: 18px;

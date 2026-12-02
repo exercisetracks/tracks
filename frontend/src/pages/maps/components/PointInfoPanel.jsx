@@ -38,7 +38,7 @@ const OWNERSHIP_BADGE = {
   restricted: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
 };
 
-function PointInfoPanel({ point, trails, pois, activities = [], land, info, loading, imperial, onClose, onSelectRoute, onSelectActivity, onHoverActivity, onSavePlace }) {
+function PointInfoPanel({ point, trails, pois, activities = [], land, info, loading, imperial, onClose, onSelectRoute, onSelectActivity, onHoverActivity, onSavePlace, onDirections }) {
   const [copied, setCopied] = useState(false);
   const [openDay, setOpenDay] = useState(null);
   const [hours, setHours] = useState({ date: null, list: [], loading: false });
@@ -101,13 +101,23 @@ function PointInfoPanel({ point, trails, pois, activities = [], land, info, load
       </div>
 
       <div className="px-2.5 py-2 space-y-3">
-        {onSavePlace && (
+        {(onSavePlace || onDirections) && (
           // Named from what is here when there is a name to use: usually close,
           // always better than an empty field — and the editor opens on it.
-          <button type="button" className="btn btn-tonal btn-sm w-full"
-                  onClick={() => onSavePlace(point, pois[0]?.name || info?.nearest_poi?.name || "")}>
-            Save place
-          </button>
+          <div className="flex gap-1.5">
+            {onDirections && (
+              <button type="button" className="btn btn-primary btn-sm flex-1"
+                      onClick={() => onDirections(point, pois[0]?.name || info?.nearest_poi?.name || "")}>
+                Directions
+              </button>
+            )}
+            {onSavePlace && (
+              <button type="button" className="btn btn-tonal btn-sm flex-1"
+                      onClick={() => onSavePlace(point, pois[0]?.name || info?.nearest_poi?.name || "")}>
+                Save place
+              </button>
+            )}
+          </div>
         )}
         {/* Elevation + Land (side by side) */}
         <div className="flex gap-4">

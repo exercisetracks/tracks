@@ -97,8 +97,14 @@ async function _send(method, path, body, { signal } = {}) {
     if (res.status === 401 && data.detail === "session_expired" && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(VAULT_LOCKED_EVENT));
     }
-    const err = new Error(data.detail ?? `HTTP ${res.status}`);
+    // A refusal a client can act on comes as {code, message} (directions:
+    // "too_far", "outside_areas"): the message reads as the error, the code
+    // rides along for the caller to choose what to offer.
+    const detail = data.detail;
+    const structured = detail && typeof detail === "object" && !Array.isArray(detail) && detail.message;
+    const err = new Error(structured ? detail.message : (detail ?? `HTTP ${res.status}`));
     err.status = res.status;
+    if (structured) err.code = detail.code;
     throw err;
   }
 
@@ -215,6 +221,7 @@ export const api = {
   downloadRegion:  (d)     => post("/maps/regions/download", d),
   deleteRegion:    (id)    => del(`/maps/regions/${id}`),
   snapRoute:       (d)     => post("/maps/route/snap", d),
+  directions:      (d, o)  => post("/maps/route/directions", d, o),
   routeElevation:  (d)     => post("/maps/route/elevation", d),
   getRouteDetail:  (id, section = null) =>
     get(`/maps/route/${id}${section ? `?section=${encodeURIComponent(section)}` : ""}`),

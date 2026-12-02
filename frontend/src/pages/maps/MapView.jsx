@@ -24,6 +24,7 @@ import { useCourseSelection } from "./hooks/useCourseSelection";
 import { useActivitySelect } from "./hooks/useActivitySelect";
 import { useMergeSelect } from "./hooks/useMergeSelect";
 import { useWildfires } from "./hooks/useWildfires";
+import { useDirections } from "./hooks/useDirections";
 import LayerPanel from "./components/LayerPanel";
 import WildfirePanel from "./components/WildfirePanel";
 import ControlPopup from "./components/ControlPopup";
@@ -35,6 +36,7 @@ import ItemEditor from "./components/ItemEditor";
 import ItemDetail from "./components/ItemDetail";
 import ActivityDetailPanel from "./components/ActivityDetailPanel";
 import MergePanel from "./components/MergePanel";
+import DirectionsPanel from "./components/DirectionsPanel";
 import MapToolbar from "../../components/map/MapToolbar";
 import ProgressRing from "./components/ProgressRing";
 import MapLegend from "./components/MapLegend";
@@ -131,9 +133,16 @@ export default function MapView() {
   // search box and covered the results.
   const pointCloseRef = useRef(null);
   const pointOpenRef = useRef(null);
+  // Directions: while its card is open, a map click or a searched place
+  // fills its next stop instead of opening that place's details.
+  const directions = useDirections(map, ready);
+  const directionsRef = useRef(directions);
+  directionsRef.current = directions;
   const search = usePoiSearch(map, ready, {
     onTyping: () => pointCloseRef.current?.(),
-    onPick: (lngLat, name) => pointOpenRef.current?.(lngLat, name),
+    onPick: (lngLat, name) => (directionsRef.current.active
+      ? directionsRef.current.fillNext(lngLat, name)
+      : pointOpenRef.current?.(lngLat, name)),
   });
   // 3D camera/terrain state, lifted here so the toolbar, the grid overlay, and the
   // layer panel all share one is3D truth (the grid is force-hidden in 3D).
@@ -147,7 +156,7 @@ export default function MapView() {
   // Point-info is suppressed while merging UNLESS no track is selected yet — then an
   // empty-map click should dismiss the merge panel and reveal the location details.
   const pointInfo = usePointInfo(map, ready,
-    !editor.open && !region.drawing && (!mergeMode || mergeSources.length === 0),
+    !editor.open && !region.drawing && !directions.active && (!mergeMode || mergeSources.length === 0),
     useCallback((routeId, sectionId) => { setRouteDetail({ routeId, sectionId }); setSelected(null); }, []));
   pointCloseRef.current = pointInfo.close;
   pointOpenRef.current = pointInfo.openAt;
@@ -169,6 +178,13 @@ export default function MapView() {
   useEffect(() => { if (pointInfo.point) closeFire(); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [pointInfo.point]);
+  // Directions take the same slot, and put away for the editor: a route
+  // saved as a track is edited there.
+  useEffect(() => { if (directions.active) closeFire(); },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [directions.active]);
+  const closeDirections = directions.close;
+  useEffect(() => { if (editor.open) closeDirections(); }, [editor.open, closeDirections]);
 
   // Past-activity tracks layer (theme-coloured lines; toggle in the layer panel).
   const { setHoveredActivity } = useActivityTracks(map, ready, toggles.activity_tracks);
@@ -429,6 +445,7 @@ export default function MapView() {
   const touchPanel = usePanelStack({
     editor: { open: editor.open, close: editor.close },
     point: { open: !!pointInfo.point, close: pointInfo.close },
+    directions: { open: directions.active, close: directions.close },
     fire: { open: !!selectedFire, close: closeFire },
     route: { open: !!routeDetail, close: () => setRouteDetail(null) },
     item: { open: selected != null && !editor.open, close: () => setSelected(null) },
@@ -484,8 +501,20 @@ export default function MapView() {
         onSelectActivity={(id) => { setHoveredActivity(null); pointInfo.close(); openActivityById(id); }}
         onHoverActivity={setHoveredActivity}
         onSavePlace={(pt, name) => { pointInfo.close(); editor.startNew([pt.lng, pt.lat], { name }); }}
+        onDirections={(pt, name) => directions.open({ lng: pt.lng, lat: pt.lat, name })}
       />
       </div>
+
+      {directions.active && (
+        <div {...grab("directions")}>
+          <DirectionsPanel
+            dir={directions} imperial={imperial} onClose={directions.close}
+            onSaveTrack={(doc) => editor.startFromLine(doc.geometry.coordinates.map((c) => [c[0], c[1]]), {
+              name: directions.stops[directions.stops.length - 1]?.name || "",
+            })}
+          />
+        </div>
+      )}
 
       {/* How many of a searched category are marked — and when the view holds
           more than are drawn, that zooming in shows the rest. */}
@@ -538,6 +567,15 @@ export default function MapView() {
             <button onClick={() => editor.startNew()} title="Click the map to draw a track or drop a place (or right-click anywhere)"
                     className="btn btn-primary btn-sm shadow-lg">
               Draw
+            </button>
+          )}
+          {/* Solid, as My Tracks is: .btn-neutral is a translucent tint
+              meant for a card, and over the map it let the map show through. */}
+          {!editor.open && !directions.active && (
+            <button onClick={() => { pointInfo.close(); directions.open(); }}
+                    title="Directions between places in your downloaded areas"
+                    className="btn btn-sm shadow-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-accent-700 dark:text-accent-300 hover:bg-slate-100 dark:hover:bg-slate-800">
+              Directions
             </button>
           )}
         </div>
