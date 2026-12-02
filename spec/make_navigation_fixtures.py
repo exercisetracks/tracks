@@ -21,6 +21,12 @@ a rule: a crossing street at every turn (wrong bearing), a parallel street
 30 m off (out of reach), an unnamed line nearer than a named one (unnamed
 wins), and a ref with no name (kept, as a motorway's is).
 
+The `pace` section holds travel times (app.services.navigation.pace): each
+recorded route of a mode a person powers, priced with an invented pace model
+(never a real person's) and with the hiking fallback, and the times that
+come out. `curves` samples the generic pace curves for a port to check
+first.
+
 Recomputing the expected documents needs only Python:
 
     python3 spec/make_navigation_fixtures.py
@@ -45,7 +51,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "backend"))
 sys.path.insert(0, "/app")
 
-from app.services.navigation import names  # noqa: E402
+from app.services.navigation import names, pace  # noqa: E402
 from app.services.navigation.steps import build_document  # noqa: E402
 
 OUT = HERE / "fixtures" / "navigation.json"
@@ -144,6 +150,36 @@ def _named(case: dict) -> dict:
     }
 
 
+# Invented pace models: a ratio per 2 % grade bin, as pace_model builds them.
+def _invented_model(mode: str, flat: float, climb: float) -> dict:
+    top = pace.grade_bin(mode, pace.MAX_GRADE[mode])
+    return {"source": "your_pace", "ratio": flat,
+            "bins": [[b, round(flat + climb * max(0, b) / top, 4)] for b in range(-top, top + 1)]}
+
+
+PACED = [
+    ("cycling off the main road", _invented_model("cycling", 1.25, 0.3)),
+    ("mtb on tracks and paths", _invented_model("mtb", 1.15, -0.1)),
+    ("hiking to an alpine summit", _invented_model("hiking", 1.05, 0.2)),
+    ("hiking to an alpine summit", pace.TOBLER),
+]
+
+
+def _paced(case: dict, model: dict) -> dict:
+    doc = copy.deepcopy(case["expected"])
+    pace.apply(doc, case["brouter"], model)
+    return {"case": case["name"], "model": model,
+            "expected": {"duration_s": doc["summary"]["duration_s"],
+                         "duration_source": doc["summary"]["duration_source"],
+                         "steps": [s["duration_s"] for s in doc["steps"]]}}
+
+
+def _curves() -> list:
+    grades = [-0.5, -0.31, -0.2, -0.1, -0.05, -0.011, 0.0, 0.013, 0.05, 0.1, 0.2, 0.33, 0.5]
+    return [[mode, g, round(pace.generic_pace(mode, g), 9), pace.grade_bin(mode, g)]
+            for mode in pace.PERSONAL_MODES for g in grades]
+
+
 _KEPT = ("track-length", "filtered ascend", "total-time", "voicehints", "messages", "times")
 
 
@@ -173,7 +209,10 @@ def main() -> None:
     cases.append({"name": "hand-made edge rules", "mode": "car", "brouter": HANDMADE,
                   "expected": build_document(HANDMADE, "car")})
     named = [_named(c) for c in cases if c["name"] in NAMED]
-    OUT.write_text(json.dumps({"cases": cases, "names": named}, separators=(",", ":")) + "\n")
+    by_name = {c["name"]: c for c in cases}
+    paced = [_paced(by_name[name], model) for name, model in PACED]
+    OUT.write_text(json.dumps({"cases": cases, "names": named, "pace": paced, "curves": _curves()},
+                              separators=(",", ":")) + "\n")
     print(f"{OUT}: {len(cases)} cases, {OUT.stat().st_size // 1024} KB")
 
 

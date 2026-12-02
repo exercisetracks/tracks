@@ -132,9 +132,10 @@ def build_document(brouter: dict, mode: str) -> dict:
     }
 
 
-def _roads(messages: list, coords: list[list[float]]) -> list[dict | None]:
-    """The road leaving each geometry point: class and surface, from the
-    message row whose stretch contains the segment after it."""
+def tags_per_point(messages: list, coords: list[list[float]]) -> list[dict | None]:
+    """The way tags of the stretch leaving each geometry point, from the
+    message row whose stretch contains the segment after it. Points on one
+    stretch share one dict."""
     n = len(coords)
     out: list[dict | None] = [None] * n
     if len(messages) < 2 or n == 0:
@@ -154,19 +155,33 @@ def _roads(messages: list, coords: list[list[float]]) -> list[dict | None]:
         end = next((j for j in range(start + 1, n) if keys[j] == key), None)
         if end is None:
             continue
-        road = _road(row[itags])
+        tags = dict(t.split("=", 1) for t in (row[itags] or "").split() if "=" in t)
         for i in range(start, end):
-            out[i] = road
+            out[i] = tags
         start = end
     # The last point leaves on nothing; anything after the last matched row
-    # (none, from a well-formed answer) keeps the last road seen.
+    # (none, from a well-formed answer) keeps the last stretch seen.
     for i in range(start, n - 1):
         out[i] = out[i - 1] if i > 0 else None
     return out
 
 
-def _road(way_tags: str) -> dict:
-    tags = dict(t.split("=", 1) for t in (way_tags or "").split() if "=" in t)
+def _roads(messages: list, coords: list[list[float]]) -> list[dict | None]:
+    """The road (class and surface) leaving each geometry point."""
+    made: dict[int, dict] = {}
+    out = []
+    for tags in tags_per_point(messages, coords):
+        if tags is None:
+            out.append(None)
+            continue
+        road = made.get(id(tags))
+        if road is None:
+            road = made[id(tags)] = _road(tags)
+        out.append(road)
+    return out
+
+
+def _road(tags: dict) -> dict:
     return {
         "class": tags.get("highway") or ("ferry" if tags.get("route") == "ferry" else None),
         "surface": tags.get("surface"),

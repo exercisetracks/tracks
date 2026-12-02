@@ -108,12 +108,15 @@ All five modes are BRouter profiles. The same profile file is used by the server
 Every route shows an expected time, on the web and the phone. Each mode answers it from the best source it has:
 
 - **Car and Overland:** BRouter's own kinematic model. It uses road class, speed limits, curves and stops, and is reported as the route's `total-time`.
-- **Cycling, MTB and Hiking:** the user's own pace when they have one. Tracks already models pace by grade for race plans, using per-sport pace curves from the user's activities. A route's time is its distance priced grade by grade on that curve, as a race plan prices a course.
-  - With too little history for the sport, it falls back to BRouter's estimate, and says so.
-  - Hiking falls back to a Tobler/Naismith-style estimate, since BRouter's foot timing is crude.
+- **Cycling, MTB and Hiking:** the user's own pace when they have one (`app/services/navigation/pace.py`, `pace_model.py`). A stretch's time is its length × a generic pace for its grade × the user's ratio at that grade ÷ a terrain factor from its way tags.
+  - The generic curves are Tobler's for hiking and a 150 W power balance for cycling and MTB (tarmac and dirt rolling resistance). A bike is never priced below a pushing pace of 2.5 km/h.
+  - The ratio is the user's moving pace over the generic one in 2 % grade bins, from their most recent 40 activities of the mode's sports in three years: hiking and mountaineering; mountain rides for MTB; every other outdoor ride for cycling. Only moving time counts, and grades are measured over 100 m in the data and on the route alike.
+  - Terrain factors (SAC scale for hiking; surface, track type and MTB scale for bikes) are mild, because the user's ratio already holds part of the cost of the ground they usually ride, which the server cannot see.
+  - With too little history (3 activities and 10/30/20 km of hiking, cycling and MTB), hiking falls back to Tobler with terrain (`duration_source: "tobler"`), and cycling and MTB to BRouter's own times (`"brouter"`). The user's own is `"your_pace"`.
+  - The phone gets the user's models from `GET /maps/route/pace` and prices offline routes with a port of the same arithmetic, held to `spec/fixtures/navigation.json` (which uses invented models, never a user's).
 - **During navigation**, the remaining time is recomputed from the same model and the user's speed over the last few minutes.
 
-The pace-curve pricing exists on both the server and the phone (from the race plan work). It needs a function that prices a line rather than a race course, not a new model.
+The race plan's pace curves were not reused: they are running's (Minetti) and price a course for a race effort, where a route wants the moving pace of an ordinary day out.
 
 ## Long trips
 
@@ -258,7 +261,7 @@ Updated as each part lands.
 - [x] Profiles: car, cycling, MTB, hiking, overland (`brouter/profiles/`; served to phones, which fetch them in the phone stage)
 - [x] `POST /maps/route/directions`: 500 km cap, downloaded areas only, steps from voice hints, goldens
 - [x] Directions: street names from the areas' tiles (goldens: invented lines along recorded routes)
-- [ ] Directions: travel times from the user's own activities
+- [x] Directions: travel times from the user's own activities (`GET /maps/route/pace` for the phone)
 - [ ] Directions: MTB no-go areas
 - [ ] Web directions
 - [ ] Phone preview and offline directions

@@ -22,7 +22,7 @@ import httpx
 
 from app.config import settings
 from app.services import brouter_downloader, region_registry
-from app.services.navigation import names
+from app.services.navigation import names, pace
 from app.services.navigation.steps import build_document, haversine_m
 
 logger = logging.getLogger(__name__)
@@ -66,8 +66,12 @@ def check(stops, mode: str) -> list[list[float]]:
     return points
 
 
-async def directions(stops, mode: str, options: dict | None = None) -> dict:
-    """The directions document between `stops` for `mode`, or Refused."""
+async def directions(stops, mode: str, options: dict | None = None, pace_for=None) -> dict:
+    """The directions document between `stops` for `mode`, or Refused.
+
+    `pace_for()`, when given, returns the pace model the times are priced
+    with (app.services.navigation.pace); it is asked only once BRouter has
+    found a route, since it reads the person's activities."""
     points = check(stops, mode)
     options = options or {}
     params = {
@@ -100,7 +104,15 @@ async def directions(stops, mode: str, options: dict | None = None) -> dict:
         # passed on, since it can name the server's own paths.
         logger.warning("BRouter refused directions (%s): %s", resp.status_code, resp.text[:300])
         raise Refused("no_route", "No route was found between these stops")
-    doc = build_document(resp.json(), mode)
+    answer = resp.json()
+    doc = build_document(answer, mode)
+    if pace_for is not None and mode in pace.PERSONAL_MODES:
+        try:
+            model = await asyncio.to_thread(pace_for)
+            await asyncio.to_thread(pace.apply, doc, answer, model)
+        except Exception:
+            # BRouter's own time is a fair answer; no time at all is not.
+            logger.warning("Pricing directions from the person's pace failed", exc_info=True)
     try:
         # Tile reads and the matching are blocking work: off the event loop.
         await asyncio.to_thread(names.name_steps, doc)

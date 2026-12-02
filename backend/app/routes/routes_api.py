@@ -51,20 +51,42 @@ async def snap_route(data: dict):
 
 
 @router.post("/route/directions")
-async def route_directions(data: dict):
+async def route_directions(data: dict, user: User = Depends(require_auth)):
     """Turn-by-turn directions between stops, for one mode.
 
     `{stops: [[lng, lat], …], mode: car|cycling|mtb|hiking|overland,
     options: {allow_4x4}}` → `{geometry, summary, steps}`; see
     app.services.navigation and docs/navigation-plan.md. A refusal is a
     `{code, message}` detail, so a client can tell "too far" and "outside
-    your areas" from a failure.
+    your areas" from a failure. Times for the modes a person powers are
+    priced from the signed-in user's own activities.
     """
     from app.services.navigation.directions import Refused, directions
+    mode = str(data.get("mode") or "")
     try:
-        return await directions(data.get("stops"), str(data.get("mode") or ""), data.get("options"))
+        return await directions(data.get("stops"), mode, data.get("options"),
+                                pace_for=lambda: _pace_model(user.id, mode))
     except Refused as r:
         raise HTTPException(r.status, {"code": r.code, "message": r.message})
+
+
+@router.get("/route/pace")
+def route_pace(user: User = Depends(require_auth)):
+    """The signed-in user's pace model per mode, for the phone to price its
+    offline routes as the server does (app.services.navigation.pace). None
+    for a mode means BRouter's own times."""
+    from app.services.navigation import pace
+    return {mode: _pace_model(user.id, mode) for mode in pace.PERSONAL_MODES}
+
+
+def _pace_model(user_id: int, mode: str):
+    # A session of its own: directions call this from a worker thread.
+    from app.services.navigation import pace_model
+    db = SessionLocal()
+    try:
+        return pace_model.model_for(db, user_id, mode)
+    finally:
+        db.close()
 
 
 # ── Offline routing data ─────────────────────────────────────────────────────

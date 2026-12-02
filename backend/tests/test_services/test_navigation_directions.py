@@ -258,7 +258,8 @@ def brouter(monkeypatch, tmp_path):
     fetched = []
     monkeypatch.setattr(brouter_downloader, "ensure_segments", lambda bbox: fetched.append(bbox) or [])
     seen = []
-    answers = {"car-fast": CASES[0], "tracks-mtb": CASES[2], "tracks-overland": CASES[4]}
+    answers = {"car-fast": CASES[0], "tracks-mtb": CASES[2], "tracks-hiking": CASES[3],
+               "tracks-overland": CASES[4]}
     state = {"text": None}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -324,6 +325,30 @@ def test_brouters_own_error_text_is_not_passed_on(client, headers, covered, brou
     assert resp.status_code == 422
     assert resp.json()["detail"]["code"] == "no_route"
     assert "segments4" not in resp.text
+
+
+def test_a_hike_is_priced_by_tobler_for_someone_with_no_hikes(client, headers, covered, brouter):
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, [12.0469, 46.5375]], "mode": "hiking"})
+    assert resp.status_code == 200, resp.text
+    summary = resp.json()["summary"]
+    assert summary["duration_source"] == "tobler"
+    assert summary["duration_s"] != CASES[3]["expected"]["summary"]["duration_s"]
+
+
+def test_a_drive_keeps_brouters_time(client, headers, covered, brouter):
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, PASSO_GIAU], "mode": "car"})
+    assert resp.json()["summary"]["duration_source"] == "brouter"
+
+
+def test_the_phone_is_sent_the_same_pace_models(client, headers):
+    """The phone prices offline routes with these; without them its times
+    would differ from the server's for the same route."""
+    resp = client.get("/maps/route/pace", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json() == {"hiking": {"source": "tobler", "ratio": 1.0, "bins": []},
+                           "cycling": None, "mtb": None}
 
 
 def test_directions_need_a_signed_in_user(client, headers, covered, brouter):
