@@ -3,6 +3,7 @@
 package com.tracks.app.ui.dashboard
 
 import android.graphics.Bitmap
+import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -90,7 +91,7 @@ internal class HeatmapGlow(
     }
 
     /** One drawn view: the bitmap and where on the map it goes. */
-    private class Frame(val bitmap: Bitmap, val quad: LatLngQuad)
+    internal class Frame(val bitmap: Bitmap, val quad: LatLngQuad)
 
     private var lines: List<Line> = emptyList()
     private var dark = true
@@ -113,6 +114,23 @@ internal class HeatmapGlow(
     private var green = FloatArray(0)
     private var blue = FloatArray(0)
     private val buffers = Mutex()
+
+    /**
+     * The part of the buffers a draw has written, as a range of indices: all
+     * of them outside it are zero. A draw clears only this rather than the
+     * whole image — tens of megabytes, which on the map page was half of every
+     * redraw's time when the routes filled a corner of it, or none of it. Kept
+     * up to date as [splat] writes, so a draw cancelled part way is still
+     * cleared after.
+     */
+    private var dirtyFrom = 0
+    private var dirtyTo = 0
+
+    /** The pixels this draw has touched, so only they are turned into a bitmap. */
+    private var touchedLeft = 0
+    private var touchedRight = -1
+    private var touchedTop = 0
+    private var touchedBottom = -1
 
     /**
      * Install on a freshly loaded style; a theme switch loads a new one.
@@ -186,10 +204,13 @@ internal class HeatmapGlow(
         }
     }
 
-    private class View(
+    internal class View(
         val x0: Double, val x1: Double, val y0: Double, val y1: Double,
         val widthPx: Float, val heightPx: Float, val zoom: Double,
     )
+
+    @VisibleForTesting
+    internal suspend fun render(view: View) = buffers.withLock { render(lines, view, dark, valueColoured) }
 
     private suspend fun render(lines: List<Line>, view: View, dark: Boolean, valueColoured: Boolean): Frame? {
         val spanX = view.x1 - view.x0
@@ -224,17 +245,26 @@ internal class HeatmapGlow(
         val sy = bh / (ry1 - ry0)
 
         val n = bw * bh
-        if (weight.size < n) weight = FloatArray(n) else weight.fill(0f, 0, n)
+        // A colour buffer is never bigger than the weights (both are sized
+        // together), so a new weight buffer means new colour buffers too.
+        if (weight.size < n) weight = FloatArray(n) else weight.fill(0f, dirtyFrom, min(dirtyTo, weight.size))
         if (valueColoured) {
             if (red.size < n) {
                 red = FloatArray(n); green = FloatArray(n); blue = FloatArray(n)
             } else {
-                red.fill(0f, 0, n); green.fill(0f, 0, n); blue.fill(0f, 0, n)
+                val to = min(dirtyTo, red.size)
+                red.fill(0f, dirtyFrom, to); green.fill(0f, dirtyFrom, to); blue.fill(0f, dirtyFrom, to)
             }
         } else if (red.isNotEmpty()) {
             // Let a value mode's colour buffers go when it is left.
             red = FloatArray(0); green = FloatArray(0); blue = FloatArray(0)
         }
+        dirtyFrom = 0
+        dirtyTo = 0
+        touchedLeft = bw
+        touchedRight = -1
+        touchedTop = bh
+        touchedBottom = -1
 
         // The web's widths, which widen as the map zooms out so a city's
         // worth of short dense segments does not thin to nothing.
@@ -274,13 +304,23 @@ internal class HeatmapGlow(
         val fr = ((one shr 16) and 0xFF) / 255f
         val fg = ((one shr 8) and 0xFF) / 255f
         val fb = (one and 0xFF) / 255f
+        // Only the rectangle the routes touched becomes the image, with its
+        // corners moved to match: the rest is clear, and a full-size image
+        // was copied on the main thread and again to the GPU at every redraw.
+        // Its edges are whole pixels of the full image, so a pixel still lands
+        // where it would have. With no route in view, one clear pixel.
+        if (touchedRight < touchedLeft || touchedBottom < touchedTop) {
+            return Frame(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), quad(rx0, rx1, ry0, ry1))
+        }
+        val cw = touchedRight - touchedLeft + 1
+        val ch = touchedBottom - touchedTop + 1
         // Written a row at a time rather than from one array the size of the
         // image, which on a full-screen map was another tens of megabytes.
-        val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        val row = IntArray(bw)
-        for (y in 0 until bh) {
-            val base = y * bw
-            for (x in 0 until bw) {
+        val bitmap = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val row = IntArray(cw)
+        for (y in 0 until ch) {
+            val base = (touchedTop + y) * bw + touchedLeft
+            for (x in 0 until cw) {
                 val i = base + x
                 val w = weight[i]
                 row[x] = when {
@@ -289,15 +329,21 @@ internal class HeatmapGlow(
                     else -> tone(w, fr, fg, fb, dark, false, frequencyIntensity)
                 }
             }
-            bitmap.setPixels(row, 0, bw, 0, y, bw, 1)
+            bitmap.setPixels(row, 0, cw, 0, y, cw, 1)
         }
-
-        val quad = LatLngQuad(
-            LatLng(lat(ry0), lng(rx0)), LatLng(lat(ry0), lng(rx1)),
-            LatLng(lat(ry1), lng(rx1)), LatLng(lat(ry1), lng(rx0)),
+        return Frame(
+            bitmap,
+            quad(
+                rx0 + touchedLeft / sx, rx0 + (touchedRight + 1) / sx,
+                ry0 + touchedTop / sy, ry0 + (touchedBottom + 1) / sy,
+            ),
         )
-        return Frame(bitmap, quad)
     }
+
+    private fun quad(x0: Double, x1: Double, y0: Double, y1: Double) = LatLngQuad(
+        LatLng(lat(y0), lng(x0)), LatLng(lat(y0), lng(x1)),
+        LatLng(lat(y1), lng(x1)), LatLng(lat(y1), lng(x0)),
+    )
 
     /**
      * Add one segment, A to B in image pixels, to the buffers.
@@ -323,6 +369,17 @@ internal class HeatmapGlow(
         val uy = (by - ay) / len
         val yFrom = max(0, floor(min(ay, by) - r).toInt())
         val yTo = min(bh - 1, ceil(max(ay, by) + r).toInt())
+        if (yFrom > yTo) return
+        val xMin = max(0, floor(min(ax, bx) - r).toInt())
+        val xMax = min(bw - 1, ceil(max(ax, bx) + r).toInt())
+        if (xMin > xMax) return
+        // Marked before writing, so a cancelled draw's writes are still cleared.
+        dirtyFrom = if (dirtyTo == 0) yFrom * bw else min(dirtyFrom, yFrom * bw)
+        dirtyTo = max(dirtyTo, (yTo + 1) * bw)
+        touchedLeft = min(touchedLeft, xMin)
+        touchedRight = max(touchedRight, xMax)
+        touchedTop = min(touchedTop, yFrom)
+        touchedBottom = max(touchedBottom, yTo)
         for (y in yFrom..yTo) {
             val dy = y + 0.5 - ay
             var lo = Double.NEGATIVE_INFINITY
