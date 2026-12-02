@@ -202,6 +202,18 @@ class TestIntersections:
             resp = client.get(f"/maps/poi/search?q={q}&{_BBOX}", headers=headers)
             assert len(resp.json()["features"]) == 1, q
 
+    def test_a_corner_asked_for_as_an_intersection_is_found(self, client, headers, db):
+        """The way people actually type it, which used to fall through to a
+        name search for a place called "Intersection of High"."""
+        _junction(db, 1, ["High Street", "Monroe Avenue"], 40.019, -150.281)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=Intersection of high st and monroe ave&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert len(features) == 1
+        assert features[0]["properties"]["kind"] == "intersection"
+
     def test_numbered_streets_normalise(self, client, headers, db):
         _junction(db, 1, ["5th Street", "Walnut Street"], 40.017, -150.283)
         db.commit()

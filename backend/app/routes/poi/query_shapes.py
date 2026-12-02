@@ -143,7 +143,18 @@ def strip_self_reference(q: str) -> str:
 
 # ── "A and B" (a street corner) ──────────────────────────────────────────────
 
-_JOINERS = (" and ", " & ", " at ", " / ", " x ", " cross ")
+_JOINERS = (" and ", " & ", " at ", " / ", " x ", " cross ", " meets ", " meet ")
+
+# Words people put in front of a corner — "intersection of High St and Monroe
+# Ave", "the corner of 5th & Main", "where Maple meets Broadway". Left in, the
+# first street is read as "intersection of high", which no street is called,
+# and the corner is never found. Longest first, so "the intersection of" is
+# not cut down to "the".
+_CORNER_LEAD_INS = tuple(sorted((
+    "the intersection of", "intersection of", "intersection",
+    "the corner of", "corner of", "the junction of", "junction of",
+    "crossing of", "where",
+), key=len, reverse=True))
 
 
 def split_intersection(q: str) -> tuple[str, str] | None:
@@ -154,6 +165,7 @@ def split_intersection(q: str) -> tuple[str, str] | None:
     breakfast" splits here too and then finds no junction, which costs one
     indexed lookup and falls through to the ordinary name search.
     """
+    q = _strip_corner_lead_in(q)
     lowered = q.lower()
     for joiner in _JOINERS:
         index = lowered.find(joiner)
@@ -164,3 +176,12 @@ def split_intersection(q: str) -> tuple[str, str] | None:
         if left and right and " and " not in right.lower():
             return left, right
     return None
+
+
+def _strip_corner_lead_in(q: str) -> str:
+    stripped = q.strip()
+    lowered = stripped.lower()
+    for lead in _CORNER_LEAD_INS:
+        if lowered.startswith(lead + " "):
+            return stripped[len(lead):].strip()
+    return stripped

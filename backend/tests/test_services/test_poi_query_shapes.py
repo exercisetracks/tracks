@@ -107,6 +107,13 @@ class TestIntersection:
     def test_ampersand_splits(self):
         assert split_intersection("Maple & Broadway") == ("Maple", "Broadway")
 
+    def test_a_lead_in_before_a_corner_is_not_part_of_the_first_street(self):
+        """"Intersection of High St and Monroe Ave" was read as a street called
+        "intersection of high", which never met anything."""
+        assert split_intersection("Intersection of High St and Monroe Ave") == ("High St", "Monroe Ave")
+        assert split_intersection("the corner of 5th & Main") == ("5th", "Main")
+        assert split_intersection("where Maple meets Broadway") == ("Maple", "Broadway")
+
     def test_a_plain_name_does_not_split(self):
         assert split_intersection("Granite Peak") is None
 
