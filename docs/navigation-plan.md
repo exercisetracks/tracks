@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Navigation
 
-> **Plan, revised 2026-12-02 after the maintainer's review. Not built.**
+> **Plan of record, 2026-12-02. Being built: see Status at the end.**
 >
-> This covers turn-by-turn navigation on the phone and directions on the web, in five modes: car, cycling, mountain bike, hiking and overland. The maintainer's decisions are recorded first. The questions still open are at the end.
+> This covers turn-by-turn navigation on the phone and directions on the web, in five modes: car, cycling, mountain bike, hiking and overland. The maintainer's decisions are recorded first.
 
 ## What the maintainer decided
 
@@ -15,13 +15,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   - Cycling and MTB replace the single bike mode. `trekking` is a touring compromise and is right for neither.
   - MTB prefers singletrack, and only singletrack that bikes are allowed on.
   - The walking mode is **Hiking**. It does not leave out difficult alpine paths.
-- **No length limit, for car or any other mode.** Long car trips must work. How they are routed is settled by measurement in stage 1 (see [Long trips](#long-trips)).
+- **Routes are capped at 500 km for now** (the sum of the straight-line legs between stops). BRouter's limits on long trips are dealt with later; see [Long trips](#long-trips).
+- **Routing, names and corners only inside downloaded areas.** Every stop must lie in an area downloaded at full detail: on the server, an installed area; on the phone offline, one of its own. Names come from those areas' tiles only, never from the remote basemap source.
 - **Overland strongly prefers dirt, but never refuses a route because it is paved.** When the only way from A to B is a paved road, it takes it. Surface only changes the cost, never whether a road can be used.
 - **Street names are in the first release**, not a later stage.
 - **Corner search:** "Intersection of High St and Monroe Ave" finds that corner and opens it on the map.
-- **Turn-by-turn is the core of the work.** An Android Auto app for the maps will follow (the maintainer mentioned AARE/Gearslip), so guidance must not be tied to the phone's own screens.
+- **Turn-by-turn is the core of the work.** An Android Auto app may follow some day. Tracks will not be on Google Play soon, so there is no Android Auto work now, but guidance is built so that a car screen could drive it.
 - **The web is for planning only.** Both the web and the phone show the expected travel time for every route.
 - **Spoken turns, re-routing and arrival are kept as first proposed.**
+- **Travel times come from the user's own activities where there are enough**, allowing for climb and terrain, with a generic estimate otherwise.
 
 ## What a user gets
 
@@ -93,7 +95,7 @@ All five modes are BRouter profiles. The same profile file is used by the server
   - primary roads cost about 6.0;
   - motorways cost about 10.0.
   
-  These are tuned against fixtures in stage 1.
+  These are tuned against fixtures.
 - **Nothing is excluded for being paved**, so a route always exists where a car route does.
 - **Only access excludes a way:**
   - `access` or `motor_vehicle` of `no` or `private`;
@@ -115,28 +117,14 @@ The pace-curve pricing exists on both the server and the phone (from the race pl
 
 ## Long trips
 
-**No cap is allowed, so the engine has to be shown to manage a country-length car route on the server Tracks targets: 4 GB of memory.**
+**For now, a route request is refused above 500 km.** The measure is the sum of the straight-line legs between stops, checked before BRouter is asked. Stops must also lie in downloaded areas, which keeps BRouter on ground whose rd5 cells are already on the server.
 
-**What BRouter already does for this:**
-- It routes cars over the same rd5 data.
-- The server fetches the rd5 cells along a route on demand (`ensure_segments`).
-- It is not a hierarchical router, so its search grows with distance.
-- The server's BRouter has `-Xmx256M` today, which is far too small for long car trips.
-
-**Stage 1 measures it, before anything else is built.** On a 4 GB server, with routes kept clear of the maintainer's own areas:
-- car routes of 200, 500, 1,000 and 2,500 km;
-- the time, the peak memory at a raised `-Xmx`, and the disk the rd5 cells take.
-
-**The decision rule:**
-- **If BRouter routes 2,500 km in under about 20 s within about 1.5 GB, car stays on BRouter.** Everything stays one engine.
-- **Otherwise, car (and only car) gets a hierarchical router.** The candidates are:
-  - **Valhalla:** tiled, built for small memory at query time, with names and maneuvers built in;
-  - **a stitched route:** BRouter for the first and last stretch, plus a motorway/trunk backbone for the middle.
-
-  Each has a real cost. Valhalla needs its own road graph for the whole country, built and stored on the server, which is several GB of disk and a heavy one-off build. The stitched route needs careful joins. Stage 1 ends with the measurements and one recommendation, put to the maintainer before stage 2.
+**Later**, long car trips are revisited. The server's BRouter has `-Xmx256M`, and BRouter is not a hierarchical router. The plan then is:
+- measure 200 to 2,500 km car routes on a 4 GB server;
+- either raise BRouter's memory, or give car mode a hierarchical router (Valhalla, or a highway backbone joined to BRouter at each end).
 
 **On the phone:**
-- A long route is computed online and kept, whole, on the phone. Guidance continues through dead zones.
+- A route is kept, whole, on the phone, so guidance continues through dead zones.
 - Off the route with no signal, outside downloaded areas, the phone shows the way back to the route (a bearing and a distance) until a new route can be computed.
 - Inside downloaded areas it re-routes on its own.
 
@@ -171,7 +159,7 @@ BRouter's data has no names (`lookups.dat` has no `name` or `ref`). The map does
 - Carry the name forward until the next step.
 
 Where the tiles come from:
-- **On the server**, from the local basemap where an area has it (areas keep it to z15). Elsewhere, from the basemap source by range requests, which are pmtiles' purpose and already how areas are extracted. Long car trips across country with no area downloaded are therefore named too.
+- **On the server**, from the installed areas' basemap and trail overlay (areas keep the basemap to z15). The remote basemap source is never read for names.
 - **On the phone**, from its packs. That needs a small MVT reader, which is also what the MTB wilderness no-go polygons need.
 
 Both producers are held to the same goldens.
@@ -224,10 +212,9 @@ A saved route is already a course on the watch. FIT course points made from the 
 
 ## Stages
 
-1. **Measure and decide.**
-   - Long car routes on a 4 GB server (above), which decides the car engine.
-   - Overland and MTB cost tuning on fixtures.
+1. **Corners and profiles.**
    - The corner wording fix, plus the named-roads slim and corner coverage. This part ships on its own.
+   - The five profiles, with overland and MTB costs tuned on fixtures.
 2. **The contract.**
    - `POST /maps/route/directions` with all five profiles.
    - The step builder in Python, with names from tiles, the wilderness no-go areas, and expected times (BRouter's and the user's pace).
@@ -240,24 +227,34 @@ A saved route is already a course on the watch. FIT course points made from the 
    - expected times on saved tracks.
 5. **Phone navigation:** `NavigationSession`, the service, the banner, spoken turns, re-routing, the way back to the route, and arrival.
 6. **Watch course points.**
-7. **The Android Auto surface** on `NavigationSession`, when the maintainer is ready (see the open questions).
+7. **Later:** long trips past 500 km, and an Android Auto surface on `NavigationSession`.
 
-## Open questions
+## Decided after the first review
 
-1. **Corner coverage: downloaded areas only?** Proposed: corners anywhere an area is downloaded, online and offline. Covering a whole country would mean holding a named-roads file for every state, which is a few GB.
-2. **Expected times from the user's own pace for Cycling, MTB and Hiking.** Proposed: yes, with the fallback named in the preview ("from your rides" / "estimated"). Or should every mode use the routers' generic estimate?
-3. **Android Auto distribution.** Android Auto shows only apps installed from Google Play unless its developer settings allow unknown sources. Tracks is not on Play (`mobile/RELEASE.md`). The maintainer has a route in mind (AARE/Gearslip). Stage 7 waits until that is settled. Nothing before it depends on it.
+1. **Corners:** only in downloaded areas, online and offline.
+2. **Times:** from the user's own pace for the sport, by grade and terrain, with a generic fallback.
+3. **Android Auto:** not now. `NavigationSession` stays free of any UI so that a car screen can be added later.
 
 ## Verification
 
 - **Goldens in `spec/navigation/`:** routes, steps with names, and corners, run by the backend and the phone suites.
-- **Stage 1's measurements** are written into this file with the machine they ran on.
 - **On the device:**
   - an offline route and re-route with flight mode on, inside a downloaded area;
-  - a long online route followed through a dead zone;
+  - an online route followed through a dead zone;
   - spoken turns with names, heard with the screen off;
   - 30 minutes of navigating, its battery use measured against recording a run.
 - **Fixtures for the profiles:**
   - Overland takes the dirt road beside a paved one unless the dirt is more than about 3× longer, and still finds a route when only pavement connects.
   - MTB never enters a wilderness polygon or a `bicycle=no` way.
   - Hiking reaches a T5 summit.
+
+## Status
+
+Updated as each part lands.
+
+- [ ] Corner search: wording, named-roads slim, offline corners
+- [ ] Profiles: car, cycling, MTB, hiking, overland
+- [ ] `POST /maps/route/directions`: cap, areas, steps, names, no-go areas, times
+- [ ] Web directions
+- [ ] Phone preview and offline directions
+- [ ] Phone navigation
