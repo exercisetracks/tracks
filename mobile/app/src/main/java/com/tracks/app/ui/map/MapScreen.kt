@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -348,6 +349,21 @@ fun MapScreen(
                         ready.uiSettings.setCompassMargins(0, COMPASS_TOP_MARGIN, COMPASS_RIGHT_MARGIN, 0)
                     },
                 )
+
+                // Straight after the map, so every sheet and panel drawn later
+                // covers it rather than the other way round. Bottom centre, as
+                // on the web: MapLibre's logo and attribution hold the corner.
+                map?.let { ready ->
+                    val imperial by toolsVm.container.imperial.collectAsStateWithLifecycle()
+                    MapScaleBar(
+                        ready,
+                        imperial,
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 8.dp),
+                    )
+                }
 
                 // Re-applied on every style load as well as every mode change:
                 // the dot lives in the style's own layers, so a region download
