@@ -25,7 +25,7 @@ Bump `MIN_CLIENT_API_VERSION` only when you remove something old clients
 depend on — that's a deliberate act of dropping support, not a side effect.
 """
 
-SERVER_VERSION = "1.9.4"
+SERVER_VERSION = "1.10.0"
 
 # 2: /sync/push + /sync/pull replace /sync/delta and the old offline write
 # paths outright (docs/offline-first.md: no backwards compatibility), so a
@@ -69,5 +69,8 @@ SERVER_VERSION = "1.9.4"
 # under a negative id that no track mark matches, and the phone builds its
 # own; an older server takes a synced intensity past its 0.90–1.10 and
 # plans it at the end of its own range, as it clamps any value.
+#
+# Nor for 1.10.0 dropping `publiclands` from /tiles/version: only the web map
+# reads that endpoint, and it is served by the server it asks.
 API_VERSION = 2
 MIN_CLIENT_API_VERSION = 2
