@@ -252,7 +252,7 @@ A saved route is already a course on the watch. FIT course points made from the 
 
 Updated as each part lands.
 
-- [ ] Corner search: wording, named-roads slim, offline corners
+- [ ] Corner search: wording and per-area corners from the named-roads slim done (server); offline corners on the phone still to do
 - [ ] Profiles: car, cycling, MTB, hiking, overland
 - [ ] `POST /maps/route/directions`: cap, areas, steps, names, no-go areas, times
 - [ ] Web directions

@@ -200,6 +200,8 @@ def _fetch_and_slim(extract_id: str, url: str, slim: Path, cancel=None, progress
     except DownloadCancelled:
         tmp.unlink(missing_ok=True)
         raise
+    if ok and tmp.exists():
+        _slim_roads(raw, roads_path(slim), cancel=cancel)
     raw.unlink(missing_ok=True)
     if not ok or not tmp.exists():
         tmp.unlink(missing_ok=True)
@@ -208,6 +210,63 @@ def _fetch_and_slim(extract_id: str, url: str, slim: Path, cancel=None, progress
     _stamp_path(slim).write_text(tags_filter_stamp())
     logger.info("Cached slim extract %s (%.0f MB)", extract_id, slim.stat().st_size / 1e6)
     return slim
+
+
+def roads_path(slim: Path) -> Path:
+    """The named-roads file kept beside an extract's slim trail file."""
+    return slim.with_name(slim.name.replace(".filtered.osm.pbf", ".roads.osm.pbf"))
+
+
+def _slim_roads(raw: Path, roads: Path, cancel=None) -> None:
+    """Keep the streets people name corners by, from the raw extract, while it
+    is still on disk.
+
+    The trail file drops residential, secondary and primary roads (the trail
+    map never draws them), which left the corner index almost all rural:
+    "Maple and Broadway" needs Broadway. A second streaming filter here costs
+    one more pass over a file already being read, where keeping the raw
+    extract, or widening the trail filter and so rebuilding every map, would
+    cost far more. Best effort: an area without it still builds, with no
+    corners.
+    """
+    from app.services.street_junctions import NAMED_ROAD_TYPES
+    from app.services.download_cancel import DownloadCancelled
+    tmp = roads.with_suffix(".tmp.pbf")
+    try:
+        ok = _run_osmium(["tags-filter", "-O", "-o", str(tmp), str(raw),
+                          "w/highway=" + ",".join(sorted(NAMED_ROAD_TYPES))], cancel=cancel)
+    except DownloadCancelled:
+        tmp.unlink(missing_ok=True)
+        raise
+    if ok and tmp.exists():
+        tmp.replace(roads)
+        logger.info("Cached named roads %s (%.0f MB)", roads.name, roads.stat().st_size / 1e6)
+    else:
+        tmp.unlink(missing_ok=True)
+        logger.warning("Filtering named roads into %s failed; no corners from it", roads.name)
+
+
+def ensure_roads(bbox: tuple[float, float, float, float], cancel=None, progress=None) -> list[Path]:
+    """The named-roads files of every extract covering ``bbox``.
+
+    An extract cached before these files existed is fetched again (the raw
+    file is gone), which brings its trail file up to date as well. Empty when
+    any could not be had: corners from part of an area would look complete.
+    """
+    from app.services.osm_source.geofabrik import find_cover
+    if not osmium_available():
+        return []
+    roads = []
+    for extract_id, url in find_cover(bbox) or []:
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", extract_id)
+        slim = _osm_dir() / f"{safe}.filtered.osm.pbf"
+        with _lock_for(safe):
+            if not roads_path(slim).exists():
+                _fetch_and_slim(extract_id, url, slim, cancel=cancel, progress=progress)
+        if not roads_path(slim).exists():
+            return []
+        roads.append(roads_path(slim))
+    return roads
 
 
 def _download_resumable(url: str, dest: Path, label: str, cancel=None, progress=None) -> None:

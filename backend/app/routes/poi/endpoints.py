@@ -6,7 +6,7 @@
   GET  /maps/poi/features         POIs visible in a bbox/zoom → GeoJSON (icons)
   GET  /maps/poi/offline          every POI in a bbox, compact → the phone
   POST /maps/poi/reindex          kick off a background POI reindex
-  POST /maps/poi/streets/reindex  rebuild street corners from an OSM extract
+  POST /maps/poi/streets/reindex  rebuild every area's street corners (or one extract's)
 
 Every path is static (no dynamic ``/{...}`` segments), so registration order is
 not load-bearing here.
@@ -688,41 +688,39 @@ def reindex_poi():
 
 @router.post("/streets/reindex")
 def reindex_streets(pbf: str | None = Query(None, description="Path to an OSM .pbf")):
-    """Rebuild the street-corner index from an OSM extract, in the background.
+    """Rebuild the street-corner index, in the background.
 
-    Takes a path because coverage depends entirely on which file it reads: the
-    region cache under /map-data/osm is filtered down to trail-relevant roads
-    and has no residential or primary streets in it, so corners built from it
-    are real but rural. Point this at an unfiltered Geofabrik extract to get a
-    city's grid. See app.services.street_junctions for the full reasoning.
+    With no path, every downloaded area's corners are built again, each from
+    its extracts' named roads and only inside its own box (the map queue's
+    backfill_corners, one area a pass) — the same index an area gets when it
+    is downloaded. A path rebuilds from that one file, whole, for checking an
+    extract by hand. See app.services.street_junctions for the reasoning.
     """
     import os
     import threading
 
+    from app.services import map_builds, map_store, region_registry
     from app.services.street_junctions import build_junctions
 
-    target = pbf or _default_pbf()
-    if target is None:
-        raise HTTPException(400, "No OSM extract found — pass ?pbf=/path/to/extract.osm.pbf")
+    # Any signed-in user, like /reindex beside it: on a household server the
+    # cost is a rebuild from roads files already on disk (an extract is fetched
+    # again only when its roads file is missing), one area a queue pass.
+    if pbf is None:
+        areas = [r["id"] for r in region_registry.list_active() if r["status"] == "installed"]
+        for rid in areas:
+            (map_store.area_dir(rid) / "corners.version").unlink(missing_ok=True)
+        # Asked for by hand, so areas that failed before are tried again.
+        map_builds._corners_failed.clear()
+        map_builds.kick()
+        return {"status": "indexing", "areas": len(areas)}
     # Confined to the map-data volume: this path is turned into a file read, and
     # an unconstrained one would read anything the backend can reach.
     root = os.path.realpath("/map-data")
-    resolved = os.path.realpath(target)
+    resolved = os.path.realpath(pbf)
     if not resolved.startswith(root + os.sep) or not resolved.endswith(".pbf"):
         raise HTTPException(400, "Extract must be a .pbf under /map-data")
     if not os.path.exists(resolved):
-        raise HTTPException(404, f"No such extract: {target}")
+        raise HTTPException(404, f"No such extract: {pbf}")
 
     threading.Thread(target=build_junctions, args=(resolved,), daemon=True).start()
     return {"status": "indexing", "extract": resolved}
-
-
-def _default_pbf() -> str | None:
-    """The largest extract in the region cache — the best coverage on hand."""
-    import glob
-    import os
-
-    candidates = glob.glob("/map-data/osm/*.osm.pbf")
-    if not candidates:
-        return None
-    return max(candidates, key=os.path.getsize)

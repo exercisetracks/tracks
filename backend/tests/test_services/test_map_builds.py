@@ -91,6 +91,9 @@ def phases(monkeypatch, reg):
     monkeypatch.setattr(map_store, "drop_area", lambda name, area, rem: ran.append(("drop", name)))
     monkeypatch.setattr(map_builds, "_build_contours", lambda *a: ran.append("contours"))
     monkeypatch.setattr(map_builds, "_index_pois", lambda src: None)
+    from app.services import street_junctions
+    monkeypatch.setattr(street_junctions, "build_for_area", lambda bbox, cancel=None: 3)
+    monkeypatch.setattr(map_builds, "_corners_failed", set())
     return ran
 
 
@@ -310,3 +313,50 @@ def test_only_one_process_builds_at_a_time(monkeypatch):
         finally:
             other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": map_builds.LOCK_KEY})
     assert map_builds.drain() is True
+
+
+class TestCorners:
+    def test_a_built_area_has_its_corners_marked_done(self, reg, phases):
+        job = reg.add(1, "queued", (-121, 44, -120, 45))
+        map_builds.build(job)
+        assert (map_store.area_dir(1) / "corners.version").read_text() == str(map_builds.CORNERS_VERSION)
+
+    def test_corners_that_cannot_be_had_do_not_fail_the_area(self, reg, phases, monkeypatch):
+        """Corner search sits on top of the map; losing it to a network blip
+        must not cost someone the map they asked for."""
+        from app.services import street_junctions
+
+        def broken(bbox, cancel=None):
+            raise RuntimeError("no network")
+        monkeypatch.setattr(street_junctions, "build_for_area", broken)
+        job = reg.add(1, "queued", (-121, 44, -120, 45))
+        map_builds.build(job)
+        assert reg.rows[1]["status"] == "installed"
+        assert not (map_store.area_dir(1) / "corners.version").exists(), "left for the backfill"
+
+    def test_installed_areas_get_their_corners_one_a_pass(self, reg, phases, monkeypatch):
+        """Areas installed before corners were per area have none; one a pass,
+        so a new download never waits behind every area's backfill."""
+        from app.services import street_junctions
+        built = []
+        monkeypatch.setattr(street_junctions, "build_for_area",
+                            lambda bbox, cancel=None: built.append(tuple(bbox)) or 3)
+        reg.add(1, "installed", (-121, 44, -120, 45))
+        reg.add(2, "installed", (-119, 44, -118, 45))
+        map_builds.backfill_corners()
+        assert built == [(-121, 44, -120, 45)]
+        map_builds.backfill_corners()
+        map_builds.backfill_corners()
+        assert built == [(-121, 44, -120, 45), (-119, 44, -118, 45)]
+
+    def test_an_area_whose_corners_failed_is_not_retried_every_poll(self, reg, phases, monkeypatch):
+        """The queue polls every few seconds; a missing extract re-fetched on
+        each would never let the server rest."""
+        from app.services import street_junctions
+        tries = []
+        monkeypatch.setattr(street_junctions, "build_for_area", lambda bbox, cancel=None: tries.append(1))
+        reg.add(1, "installed", (-121, 44, -120, 45))
+        map_builds.backfill_corners()
+        map_builds.backfill_corners()
+        assert len(tries) == 1
+

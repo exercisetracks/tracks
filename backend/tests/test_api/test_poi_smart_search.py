@@ -306,6 +306,23 @@ class TestStreetReindexEndpoint:
     def test_it_requires_authentication(self, client, headers):
         assert client.post("/maps/poi/streets/reindex").status_code == 401
 
+    def test_with_no_path_every_area_is_indexed_again_inside_its_own_box(
+            self, client, headers, monkeypatch, tmp_path):
+        """Without a path the old route read the largest extract whole, which
+        stored corners far beyond any downloaded area."""
+        from app.config import settings
+        from app.services import map_builds, map_store, region_registry
+        monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+        monkeypatch.setattr(region_registry, "list_active",
+                            lambda: [{"id": 7, "status": "installed"}, {"id": 8, "status": "queued"}])
+        monkeypatch.setattr(map_builds, "kick", lambda: None)
+        marker = map_store.area_dir(7) / "corners.version"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("1")
+        resp = client.post("/maps/poi/streets/reindex", headers=headers)
+        assert resp.json() == {"status": "indexing", "areas": 1}
+        assert not marker.exists(), "the backfill takes it up again"
+
 
 class TestCategoriesOnTheMap:
     """A category searched with the map open marks every match in view, as a

@@ -159,6 +159,7 @@ def drain() -> bool:
                 if job is None:
                     break
                 run(job)
+            backfill_corners()
         finally:
             conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
     return True
@@ -346,6 +347,8 @@ def build(job: dict) -> None:
                 if src.exists():
                     status("merging", 95, "Indexing places…")
                     _index_pois(src)
+                status("merging", 97, "Indexing street corners…")
+                _index_corners(rid, bbox, cancel)
                 finish(phase)
 
             phase = "publish"
@@ -597,6 +600,8 @@ def teardown(job: dict) -> None:
             finally:
                 drops()
             drop_pois(area, remaining)
+            from app.services.street_junctions import drop_junctions
+            drop_junctions(area, remaining)
             shutil.rmtree(map_store.work_dir(rid), ignore_errors=True)
         region_registry.mark_deleted(rid)
         map_store.write_reload_trigger()
@@ -748,6 +753,68 @@ def sweep_orphan_pois() -> None:
         drop_pois(box(-180, -90, 180, 90), region_registry.coverage(include_partial=True))
     except Exception:
         logger.exception("Sweeping orphaned places failed")
+
+
+# Bumped when what an area's corner index holds changes; areas whose marker
+# says otherwise are built again by backfill_corners.
+CORNERS_VERSION = 1
+_corners_failed: set[int] = set()
+
+
+def _corners_marker(rid: int) -> Path:
+    return map_store.area_dir(rid) / "corners.version"
+
+
+def _index_corners(rid: int, bbox, cancel=None) -> bool:
+    """Street corners for the area (street_junctions.build_for_area), best effort.
+
+    Corner search is a convenience on top of the map, so its failing never
+    fails the area: the marker is left unwritten and backfill_corners tries
+    again on a later pass.
+    """
+    from app.services.street_junctions import build_for_area
+    try:
+        count = build_for_area(bbox, cancel=cancel)
+    except download_cancel.DownloadCancelled:
+        raise
+    except Exception:
+        logger.exception("Area %s: indexing street corners failed", rid)
+        return False
+    if count is None:
+        return False
+    marker = _corners_marker(rid)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(str(CORNERS_VERSION))
+    logger.info("Area %s: %d street corners", rid, count)
+    return True
+
+
+def _backfill_one(rid: int, bbox: list[float]) -> None:
+    if not _index_corners(rid, bbox):
+        raise SystemExit(1)
+
+
+def backfill_corners() -> None:
+    """One installed area a pass gets the corner index it was built without.
+
+    Areas installed before corners were kept per area have none, or only the
+    few the old trail-file build found. One area a pass, after the queue is
+    empty, so a new download never waits behind a backfill of every area; an
+    area that fails is left for the next process rather than retried each poll.
+    """
+    for r in region_registry.list_active():
+        rid = r["id"]
+        if r["status"] != "installed" or rid in _corners_failed:
+            continue
+        marker = _corners_marker(rid)
+        if marker.exists() and marker.read_text().strip() == str(CORNERS_VERSION):
+            continue
+        bbox = list(region_registry.region_geom(r).bounds)
+        logger.info("Area %s: indexing its street corners", rid)
+        ok = (_in_child(_backfill_one, rid, bbox) == 0) if PARALLEL else _index_corners(rid, bbox)
+        if not ok:
+            _corners_failed.add(rid)
+        return
 
 
 def recover_missing_masters() -> None:
