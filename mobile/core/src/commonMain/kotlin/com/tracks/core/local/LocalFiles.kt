@@ -58,7 +58,7 @@ class LocalFiles(
 
     suspend fun get(sha256: String): ByteArray? = raw.get(sha256)
 
-    /** See [LocalImporter.backfillSummaries]. Once per launch is plenty; it is a no-op when current. */
+    /** See [LocalImporter.backfillSummaries]. Once per set of keys (AppContainer.backfillActivitySummaries). */
     suspend fun backfillSummaries(): Int = importer.backfillSummaries { raw.get(it) }
 
     /** See [LocalImporter.repairDurations]. Once per install. */

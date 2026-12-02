@@ -41,6 +41,32 @@ class ReplicaEngineTest {
         assertEquals(1, store.pendingCount())
     }
 
+    /**
+     * [ReplicaStore.rows] keeps what it read until the next write. A list
+     * that outlived an edit, a delete or a pull would show a screen the
+     * value from before it, and nothing would ever correct it.
+     */
+    @Test
+    fun `rows read again after an edit, a delete or a pull are current`() = runTest {
+        val store = replica()
+        val server = FakeServer(now)
+        val (uid, _) = store.create("waypoint", mapOf("name" to str("first")))
+        assertEquals(str("first"), store.rows("waypoint").single().fields["name"])
+
+        store.edit("waypoint", uid, mapOf("name" to str("second")))
+        assertEquals(str("second"), store.rows("waypoint").single().fields["name"])
+
+        ReplicaSyncEngine(store, server).sync()
+        clockMs += 1_000
+        server.serverWrite(Change("waypoint", uid, mapOf("name" to Stamped(str("web"), server.stamp()))))
+        store.applyPulled(server.pull(store.cursor(), 100).changes, 0)
+        assertEquals(str("web"), store.rows("waypoint").single().fields["name"])
+
+        store.delete("waypoint", uid)
+        assertTrue(store.rows("waypoint").isEmpty())
+        assertTrue(store.rows("waypoint", includeDeleted = true).single().isTombstone)
+    }
+
     @Test
     fun `the node and clock survive a restart`() = runTest {
         val dir = Files.createTempDirectory("replica").toFile()

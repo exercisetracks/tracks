@@ -76,6 +76,20 @@ class LocalAutoThresholdsTest {
         assertEquals(170.0, t.maxHr)
     }
 
+    /**
+     * Each ride's best 20 minutes is kept between calls (LocalLibrary.perActivity),
+     * so a ride's file imported again, with other numbers, must be measured
+     * again rather than answered from what the old row gave.
+     */
+    @Test
+    fun a_ride_imported_again_is_measured_again() = runBlocking {
+        val w = world()
+        w.ride("r1", 300)
+        assertEquals(285.0, w.sources.importThresholds().ftp)
+        w.ride("r1", 200)
+        assertEquals(190.0, w.sources.importThresholds().ftp)
+    }
+
     @Test
     fun a_field_test_beats_the_history_estimate() = runBlocking {
         val w = world()

@@ -61,6 +61,20 @@ class ReplicaStore(
     private val dirtyList = ListSerializer(String.serializer())
     private val lock = Mutex()
 
+    /**
+     * Bumped by every write, inside [lock], so a read under the same lock
+     * can tell whether what it read last time is still what is there.
+     */
+    private var generation = 0L
+
+    /** Live rows by entity, as [rows] last read them at [generation]. */
+    private val rowsCache = HashMap<Pair<String, Boolean>, Pair<Long, List<SyncedRow>>>()
+
+    /** [lock], for anything that writes rows or state: see [generation]. */
+    private suspend fun <T> writing(block: suspend () -> T): T = lock.withLock {
+        try { block() } finally { generation++ }
+    }
+
     private val clock: HlcClock = run {
         val state = q.selectState().executeAsOneOrNull()
         if (state == null) {
@@ -116,7 +130,7 @@ class ReplicaStore(
      *
      * A phone holding no data has nothing to protect and simply rebinds.
      */
-    suspend fun link(server: ServerIdentity, account: String, username: String? = null): LinkResult = lock.withLock {
+    suspend fun link(server: ServerIdentity, account: String, username: String? = null): LinkResult = writing {
         val s = q.selectState().executeAsOne()
         val bound = s.bound_server?.let { AccountBinding(it, s.bound_account.orEmpty()) }
         val wanted = AccountBinding(server.serverId, account)
@@ -138,7 +152,7 @@ class ReplicaStore(
      * re-push a recreated server gets, plus the new binding, in one transaction
      * so a crash cannot leave the phone bound but not queued, or the reverse.
      */
-    suspend fun restoreInto(server: ServerIdentity, account: String) = lock.withLock {
+    suspend fun restoreInto(server: ServerIdentity, account: String) = writing {
         db.transaction {
             // A merge, not a replacement: everything both sides hold survives.
             // The phone's tombstones record deletes made against the server it
@@ -170,7 +184,7 @@ class ReplicaStore(
      * a clock that went backwards could mint stamps older than ones already
      * sent. FIT files are the caller's: see [ReplicaSyncEngine.erase].
      */
-    suspend fun erase() = lock.withLock {
+    suspend fun erase() = writing {
         db.transaction {
             q.deleteAllRows()
             q.setCursor(0)
@@ -187,8 +201,15 @@ class ReplicaStore(
 
     /** Live rows of [entity]; tombstones only on request. */
     suspend fun rows(entity: String, includeDeleted: Boolean = false): List<SyncedRow> = lock.withLock {
+        // Kept until the next write. Settings, the activity edits and the
+        // plan are read by nearly every screen and every figure on them: a
+        // dashboard's first load read the same rows a dozen times over,
+        // decoding each one's JSON every time. A row is immutable, so the
+        // same list can be handed to every reader.
+        val key = entity to includeDeleted
+        rowsCache[key]?.takeIf { it.first == generation }?.let { return@withLock it.second }
         val query = if (includeDeleted) q.selectEntity(entity) else q.selectLiveEntity(entity)
-        query.executeAsList().map { it.toRow() }
+        query.executeAsList().map { it.toRow() }.also { rowsCache[key] = generation to it }
     }
 
     suspend fun allRows(): List<SyncedRow> = lock.withLock { q.selectAll().executeAsList().map { it.toRow() } }
@@ -219,7 +240,7 @@ class ReplicaStore(
     suspend fun delete(entity: String, uid: String): ChangeResult =
         local { stamp -> Change(entity, uid, deleted = stamp) }
 
-    private suspend fun local(build: (String) -> Change): ChangeResult = lock.withLock {
+    private suspend fun local(build: (String) -> Change): ChangeResult = writing {
         db.transactionWithResult {
             val stamp = clock.tick(now()).encoded
             val rows = SqlRows()
@@ -265,7 +286,7 @@ class ReplicaStore(
      * rejection keeps the change queued, because it becomes acceptable once
      * the server's clock catches up.
      */
-    suspend fun acknowledge(sent: List<Change>, results: List<ChangeResult>) = lock.withLock {
+    suspend fun acknowledge(sent: List<Change>, results: List<ChangeResult>) = writing {
         val byKey = results.associateBy { it.entity to it.uid }
         db.transaction {
             for (change in sent) {
@@ -287,11 +308,11 @@ class ReplicaStore(
     }
 
     /** Move the clock past the server's, as the push response asks. */
-    suspend fun receiveClock(stamp: String) = lock.withLock {
-        val hlc = Hlc.parseOrNull(stamp) ?: return@withLock
+    suspend fun receiveClock(stamp: String) = writing {
+        val hlc = Hlc.parseOrNull(stamp) ?: return@writing
         // A server clock a day ahead of ours is refused like any other stamp;
         // the push itself already happened, so there is nothing to undo.
-        if (clock.wouldRefuse(hlc, now())) return@withLock
+        if (clock.wouldRefuse(hlc, now())) return@writing
         clock.receive(hlc, now())
         q.setClock(clock.last.encoded)
     }
@@ -310,7 +331,7 @@ class ReplicaStore(
      * [ReplicaSyncEngine] — because rows from a recreated server, or from an
      * account wiped since, must not be merged as if nothing had happened.
      */
-    suspend fun applyPulled(changes: List<Change>, nextCursor: Long): List<ChangeResult> = lock.withLock {
+    suspend fun applyPulled(changes: List<Change>, nextCursor: Long): List<ChangeResult> = writing {
         val nowMs = now()
         db.transactionWithResult {
             val rows = SqlRows()
@@ -347,7 +368,7 @@ class ReplicaStore(
      * The node id is NOT restored: the old phone may still exist, and two
      * installs minting stamps under one node id could tie where they must not.
      */
-    suspend fun restoreBackup(changes: List<Change>, binding: AccountBinding?) = lock.withLock {
+    suspend fun restoreBackup(changes: List<Change>, binding: AccountBinding?) = writing {
         val nowMs = now()
         db.transaction {
             val rows = SqlRows()
@@ -366,7 +387,7 @@ class ReplicaStore(
     }
 
     /** Record the server identity a pull reported, without touching any rows. */
-    suspend fun recordServer(server: ServerIdentity) = lock.withLock {
+    suspend fun recordServer(server: ServerIdentity) = writing {
         q.setServer(server.serverId, server.epoch)
     }
 
@@ -383,7 +404,7 @@ class ReplicaStore(
      * these are sources, and for data the server no longer has, this phone may
      * be the only copy left.
      */
-    suspend fun resetForNewServer(server: ServerIdentity) = lock.withLock {
+    suspend fun resetForNewServer(server: ServerIdentity) = writing {
         db.transaction {
             markAllDirty()
             q.setCursor(0)
@@ -401,7 +422,7 @@ class ReplicaStore(
      * (a rejected push carries none), in which case the next pull records it
      * without treating it as a second wipe.
      */
-    suspend fun wipeForEpoch(server: ServerIdentity?) = lock.withLock {
+    suspend fun wipeForEpoch(server: ServerIdentity?) = writing {
         db.transaction {
             q.deleteAllRows()
             q.setCursor(0)
@@ -418,7 +439,7 @@ class ReplicaStore(
      * the merge behaves identically over this table and over a map — the JSON
      * round trip and the parent index are where the two could differ.
      */
-    internal suspend fun <T> withRows(block: (RowAccess) -> T): T = lock.withLock {
+    internal suspend fun <T> withRows(block: (RowAccess) -> T): T = writing {
         db.transactionWithResult { block(SqlRows()) }
     }
 

@@ -46,6 +46,21 @@ class LocalDayTest {
         }
     }
 
+    /**
+     * Readiness reads every day's numbers through LocalLibrary.dayMetrics,
+     * which keeps them until a day is written. Last night, synced from the
+     * watch after the dashboard first loaded, has to show on its next load.
+     */
+    @Test
+    fun a_night_written_after_the_days_were_read_is_in_the_next_read() = runBlocking {
+        val p = Phone(null)
+        p.library.q.upsertDay("2026-11-01", """{"hrv": 50}""", "{}")
+        assertEquals(listOf(50.0), p.metrics.dayMetrics().map { it.hrv })
+        p.library.q.upsertDay("2026-11-02", """{"hrv": 61}""", "{}")
+        p.library.q.upsertDay("2026-11-01", """{"hrv": 52}""", "{}")
+        assertEquals(setOf(52.0, 61.0), p.metrics.dayMetrics().map { it.hrv }.toSet())
+    }
+
     @Test
     fun an_evening_run_in_california_is_on_the_dashboard_on_its_own_day() = runBlocking {
         val p = Phone("America/Los_Angeles")

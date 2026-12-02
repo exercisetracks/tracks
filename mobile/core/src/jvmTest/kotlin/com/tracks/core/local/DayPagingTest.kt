@@ -40,6 +40,6 @@ class DayPagingTest {
 
     @Test
     fun the_daily_numbers_come_without_the_series() {
-        assertEquals(200, lib.dayMetrics().size)
+        assertEquals(200, kotlinx.coroutines.runBlocking { lib.dayMetrics() }.size)
     }
 }

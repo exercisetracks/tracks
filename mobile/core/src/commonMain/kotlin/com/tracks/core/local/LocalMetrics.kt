@@ -367,7 +367,7 @@ class LocalMetrics(private val library: LocalLibrary, private val sources: Local
     }
 
     /** The health readings readiness reads, from every day this phone has. */
-    fun dayMetrics(): List<DayMetric> = library.dayMetrics().mapNotNull { (day, metrics) ->
+    suspend fun dayMetrics(): List<DayMetric> = library.dayMetrics().mapNotNull { (day, metrics) ->
         val date = civil(day) ?: return@mapNotNull null
         fun num(k: String) = (metrics[k] as? JsonPrimitive)?.doubleOrNull
         DayMetric(date, hrv = num("hrv"), restingHr = num("resting_hr"), sleepHours = num("sleep_hours"), sleepScore = num("sleep_score"))

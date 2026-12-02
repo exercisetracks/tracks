@@ -254,12 +254,23 @@ class AppContainer(private val context: Context) {
 
     fun backfillActivitySummaries() {
         signalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { files.backfillSummaries() }
-                .onSuccess { if (it > 0) android.util.Log.i("TracksImport", "filled newer summary fields into $it activities") }
-                .onFailure { android.util.Log.w("TracksImport", "summary backfill failed", it) }
+            val prefs = context.getSharedPreferences("tracks_migrations", android.content.Context.MODE_PRIVATE)
+            // Once per set of keys. The importer is the only writer of
+            // activities and the parser writes every one of these keys, null
+            // or not, so once a pass has filled the old rows no row can lack
+            // them again. Looking anyway meant reading every summary's JSON
+            // on every start: a sixteenth of a cold start's CPU.
+            val summaryKeys = com.tracks.core.local.LocalImporter.BACKFILLED_SUMMARY_KEYS.joinToString(",")
+            if (prefs.getString(SUMMARY_KEYS, null) != summaryKeys) {
+                runCatching { files.backfillSummaries() }
+                    .onSuccess {
+                        if (it > 0) android.util.Log.i("TracksImport", "filled newer summary fields into $it activities")
+                        prefs.edit().putString(SUMMARY_KEYS, summaryKeys).apply()
+                    }
+                    .onFailure { android.util.Log.w("TracksImport", "summary backfill failed", it) }
+            }
             // Once per install: nights read before the fenix 6's stage records
             // were understood as stage ends (LocalImporter.redrawSleep).
-            val prefs = context.getSharedPreferences("tracks_migrations", android.content.Context.MODE_PRIVATE)
             if (!prefs.getBoolean(SLEEP_STAGE_ENDS, false)) {
                 runCatching { files.redrawSleep() }
                     .onSuccess {
@@ -1219,6 +1230,9 @@ data class OnboardingProgress(
     val restored: Boolean,
     val hasDevice: Boolean,
 )
+
+/** The summary keys [AppContainer.backfillActivitySummaries] last filled in, comma-separated. */
+private const val SUMMARY_KEYS = "summary_keys_backfilled"
 
 /** Migration flag for [AppContainer.backfillActivitySummaries]'s one-time sleep redraw. */
 private const val SLEEP_STAGE_ENDS = "sleep_stage_ends_v1"

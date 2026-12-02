@@ -47,16 +47,26 @@ class LocalAutoThresholds(private val sources: LocalSources, private val library
                 normalizedPower = r.normalized_power?.toInt(),
             )
         }
-        fun rolling(field: String) = { c: AutoThresholds.Candidate ->
-            AutoThresholds.bestRollingAvg(series(uidOf.getValue(c.id), field))
+        // Each activity's best 20 minutes, kept with its row
+        // (LocalLibrary.perActivity). Worked out afresh, each candidate's
+        // whole detail was decrypted and parsed on every call, and this is
+        // called by the dashboard, readiness, the plan, race plans and every
+        // import: the largest cost of a cold start. A correction or a
+        // deletion changes which activities count, not their averages, so
+        // those still apply at once.
+        return library.perActivity(library.rowIds()) { kept ->
+            fun rolling(field: String) = { c: AutoThresholds.Candidate ->
+                val uid = uidOf.getValue(c.id)
+                kept.get("best_20min_$field", uid) { AutoThresholds.bestRollingAvg(series(uid, field)) }
+            }
+            Values(
+                maxHr = AutoThresholds.maxHr(candidates),
+                thresholdHr = AutoThresholds.thresholdHr(
+                    candidates.filter(AutoThresholds::qualifiesForThresholdHr), rolling("heart_rate"),
+                ),
+                ftp = AutoThresholds.ftp(candidates.filter(AutoThresholds::qualifiesForFtp), rolling("power")),
+            )
         }
-        return Values(
-            maxHr = AutoThresholds.maxHr(candidates),
-            thresholdHr = AutoThresholds.thresholdHr(
-                candidates.filter(AutoThresholds::qualifiesForThresholdHr), rolling("heart_rate"),
-            ),
-            ftp = AutoThresholds.ftp(candidates.filter(AutoThresholds::qualifiesForFtp), rolling("power")),
-        )
     }
 
     /** One stored series as (epoch seconds, value), time order, nulls dropped — `_best_rolling_avg`'s query. */

@@ -115,14 +115,31 @@ class LocalLibrary(
 
     // ── Activities ──────────────────────────────────────────────────────────
 
-    fun activities(): List<ActivitySummary> {
-        // Every alias in one read, not one query per row: this list backs
-        // most screens and the dashboard asks for it several times a load,
-        // and a history of a thousand activities was a thousand lookups each
-        // time. [alias] still mints one for a row that has none yet.
+    fun activities(): List<ActivitySummary> = activitiesByUid().map { it.second }
+
+    /**
+     * Every activity's list row with its uid, newest first, kept until
+     * [version] moves: every write of an activity is followed by [changed].
+     * The version is read before the rows, so a write that lands meanwhile
+     * leaves a stale entry under the old version, which the bump then
+     * retires.
+     *
+     * This list backs most screens and every figure on the dashboard, which
+     * asked for it a dozen times on each load, and each time read every row
+     * and every alias again: a sixth of a cold start's CPU.
+     */
+    fun activitiesByUid(): List<Pair<String, ActivitySummary>> {
+        val v = _version.value
+        listCache?.takeIf { it.first == v }?.let { return it.second }
+        // Every alias in one read, not one query per row; [alias] still
+        // mints one for a row that has none yet.
         val aliases = aliasesByUid()
-        return q.selectActivities().executeAsList().map { activitySummary(it, aliases[it.uid] ?: alias(it.uid)) }
+        return q.selectActivities().executeAsList()
+            .map { it.uid to activitySummary(it, aliases[it.uid] ?: alias(it.uid)) }
+            .also { listCache = v to it }
     }
+
+    @kotlin.concurrent.Volatile private var listCache: Pair<Long, List<Pair<String, ActivitySummary>>>? = null
 
     private fun activitySummary(it: com.tracks.core.db.SelectActivities, id: Int) =
         ActivitySummary(
@@ -186,6 +203,39 @@ class LocalLibrary(
         curves.mapNotNull { (uid, v) -> v.second?.let { uid to it } }.toMap()
     }
 
+    /**
+     * Each activity's row, by uid, read without its detail: the key for
+     * anything worked out from one activity's detail and kept ([perActivity]).
+     */
+    fun rowIds(): Map<String, Long> = q.activityRows().executeAsList().associate { it.uid to it.row_id }
+
+    /**
+     * Figures worked out from one activity's detail, kept until its row
+     * changes, as [paceCurves] keeps curves: a detail is rewritten only by a
+     * new import, which gives the row a new rowid. [block] runs holding the
+     * cache, so a computation can read and fill it without suspending (the
+     * threshold rules take plain functions). Entries for activities no
+     * longer in [live] are dropped.
+     */
+    suspend fun <R> perActivity(live: Map<String, Long>, block: (PerActivity) -> R): R = memoLock.withLock {
+        if (memo.size > 2 * live.size + 16) memo.keys.retainAll { it.second in live }
+        block(PerActivity(live))
+    }
+
+    inner class PerActivity internal constructor(private val live: Map<String, Long>) {
+        /** [compute] for [uid], or what it gave while the row was the same. [what] names the figure. */
+        fun <T> get(what: String, uid: String, compute: () -> T): T {
+            val row = live[uid]
+            @Suppress("UNCHECKED_CAST")
+            memo[what to uid]?.takeIf { it.first == row }?.let { return it.second as T }
+            return compute().also { memo[what to uid] = row to it }
+        }
+    }
+
+    // (what, uid) -> (rowid it was worked out at, the figure); see [perActivity].
+    private val memo = HashMap<Pair<String, String>, Pair<Long?, Any?>>()
+    private val memoLock = Mutex()
+
     // uid -> (rowid it was read at, its curve or null); see [paceCurves].
     private val curves = HashMap<String, Pair<Long, JsonObject?>>()
     private val curvesLock = Mutex()
@@ -214,17 +264,27 @@ class LocalLibrary(
      * account's [zone] ([localDay]).
      */
     fun metricActivities(zone: String?): List<MetricActivity> {
+        // Kept until [version] moves, as [activitiesByUid] is: the dashboard
+        // reads this for each of its cards, and every read was every row
+        // again plus one alias query per activity.
+        val v = _version.value
+        metricCache?.takeIf { it.first == v to zone }?.let { return it.second }
         val offsets = zoneOffsets(zone)
-        return q.selectActivities().executeAsList().mapNotNull { metricActivity(it, offsets) }
+        val aliases = aliasesByUid()
+        return q.selectActivities().executeAsList().mapNotNull { metricActivity(it, offsets, aliases) }
+            .also { metricCache = (v to zone) to it }
     }
+
+    @kotlin.concurrent.Volatile private var metricCache: Pair<Pair<Long, String?>, List<MetricActivity>>? = null
 
     private fun metricActivity(
         row: com.tracks.core.db.SelectActivities,
         offsets: (Long) -> Int,
+        aliases: Map<String, Int>,
     ): MetricActivity? {
         val date = row.started_at?.let { Matching.localDate(it, offsets) }?.let(::civil) ?: return null
         return MetricActivity(
-            id = alias(row.uid).toLong(),
+            id = (aliases[row.uid] ?: alias(row.uid)).toLong(),
             date = date,
             sport = row.sport,
             distanceMeters = row.distance_meters,
@@ -472,9 +532,21 @@ class LocalLibrary(
      * is what ran the phone out of memory on launch after years of history
      * were imported: readiness only wanted these numbers.
      */
-    fun dayMetrics(): List<Pair<String, JsonObject>> = q.selectDayMetrics().executeAsList().map {
-        it.date to TracksJson.parseToJsonElement(it.metrics).jsonObject
+    suspend fun dayMetrics(): List<Pair<String, JsonObject>> = dayMetricsLock.withLock {
+        // Kept until a day is written ([dayStamp]). Readiness and coaching
+        // read every day on each dashboard load, and parsing each one's JSON
+        // again was a tenth of a cold start. Behind a lock so that the
+        // dashboard's cards, which all start at once, wait for one read
+        // rather than each making their own.
+        val stamp = dayStamp()
+        dayMetricsCache?.takeIf { it.first == stamp }?.let { return@withLock it.second }
+        q.selectDayMetrics().executeAsList()
+            .map { it.date to TracksJson.parseToJsonElement(it.metrics).jsonObject }
+            .also { dayMetricsCache = stamp to it }
     }
+
+    private var dayMetricsCache: Pair<Pair<Long, Long>, List<Pair<String, JsonObject>>>? = null
+    private val dayMetricsLock = Mutex()
 
     /**
      * Each day from [since] on (every day when null), oldest first, with

@@ -120,9 +120,8 @@ class LocalSources(
      */
     suspend fun activities(hidden: Boolean = false): List<ActivitySummary> = io {
         val said = replica.rows("activity", includeDeleted = true).associateBy { it.uid }
-        val uids = library.uidsByAlias()
-        return@io library.activities().mapNotNull { a ->
-            val edit = uids[a.id]?.let(said::get) ?: return@mapNotNull a.takeIf { !hidden }
+        return@io library.activitiesByUid().mapNotNull { (uid, a) ->
+            val edit = said[uid] ?: return@mapNotNull a.takeIf { !hidden }
             if (edit.isTombstone) return@mapNotNull null
             if (isHidden(edit) != hidden) return@mapNotNull null
             a.copy(

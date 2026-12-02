@@ -52,11 +52,13 @@ val sportTypes: List<String> get() = SPORT_TYPE_LIST
 private val NON_ALNUM = Regex("[^a-z0-9]")
 
 // Rule patterns are a small fixed set reused across every activity in a list,
-// so they are compiled once rather than per call.
-private val patternCache = HashMap<String, Regex>()
+// so they are compiled once rather than per call. Replaced rather than
+// changed, as [typeCache] is: the figures run on several threads at once, and
+// a HashMap written from two of them can be left corrupt.
+@kotlin.concurrent.Volatile private var patternCache: Map<String, Regex> = emptyMap()
 
 private fun compiled(pattern: String): Regex =
-    patternCache.getOrPut(pattern) { Regex(pattern) }
+    patternCache[pattern] ?: Regex(pattern).also { patternCache = patternCache + (pattern to it) }
 
 internal fun normalise(value: String?): String =
     NON_ALNUM.replace((value ?: "").lowercase(), "_")
@@ -94,6 +96,25 @@ private fun Entry.matches(fields: Fields): Boolean = when (this) {
  * notes in spec/sport_taxonomy.yaml before assuming any rule is independent.
  */
 fun sportType(sport: String?, subSport: String? = null): String {
+    // Every figure over a history asks this of every activity, often several
+    // times over (the load calibration twice per activity), and each answer
+    // runs the rules' regular expressions: a tenth of a dashboard load. The
+    // answer depends only on the two strings, and a history has a handful of
+    // distinct pairs. The map is replaced, never changed, so readers on
+    // other threads see either the old one or the new one; a race costs one
+    // answer worked out twice. Bounded in case some import names sports
+    // without end.
+    val key = sport to subSport
+    typeCache[key]?.let { return it }
+    return classify(sport, subSport).also {
+        typeCache = (if (typeCache.size >= TYPE_CACHE_MAX) emptyMap() else typeCache) + (key to it)
+    }
+}
+
+@kotlin.concurrent.Volatile private var typeCache: Map<Pair<String?, String?>, String> = emptyMap()
+private const val TYPE_CACHE_MAX = 512
+
+private fun classify(sport: String?, subSport: String?): String {
     val fields = Fields(normalise(sport), normalise(subSport))
 
     for (rule in RULES) {

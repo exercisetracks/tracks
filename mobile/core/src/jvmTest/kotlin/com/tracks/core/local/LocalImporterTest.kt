@@ -18,6 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -91,6 +92,25 @@ class LocalImporterTest {
             order.forEach { importer.import(it, bytes("activity_ride.fit")) }
             assertEquals(listOf("aa"), lib.activities().map { lib.activity(lib.uidOf(it.id)!!)!!.sha256 })
         }
+    }
+
+    /**
+     * The activity lists are kept until the library's version moves
+     * (LocalLibrary.activitiesByUid). A copy that replaces an activity after
+     * the list was read must show, or the dashboard would go on showing the
+     * one that lost.
+     */
+    @Test
+    fun a_list_read_before_a_replacing_copy_arrives_is_not_shown_after_it() = runBlocking {
+        val lib = library()
+        val importer = LocalImporter(lib)
+        importer.import("bb", bytes("activity_ride.fit"))
+        val before = lib.activities().single()
+        val metricsBefore = lib.metricActivities(null).single()
+        assertEquals("bb", lib.activity(lib.uidOf(before.id)!!)!!.sha256)
+        importer.import("aa", bytes("activity_ride.fit"))
+        assertEquals(listOf("aa"), lib.activities().map { lib.activity(lib.uidOf(it.id)!!)!!.sha256 })
+        assertTrue(lib.metricActivities(null).single() !== metricsBefore)
     }
 
     @Test
