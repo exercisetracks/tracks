@@ -32,6 +32,10 @@ android {
         // follows the formula again, and is above it.
         versionCode = 11000
         versionName = "1.10.0"
+        // The app is in English only, so the translations its libraries carry
+        // (androidx and Material in some eighty languages) would only ever put
+        // an English screen around a translated dialog button. About 0.5 MB.
+        resourceConfigurations += "en"
     }
 
     /**
@@ -83,6 +87,14 @@ android {
             signingConfig = releaseSigning
             isMinifyEnabled = true
             isShrinkResources = true
+            // Phones only. The map's library (the vendored terrain build of
+            // MapLibre) is built for arm64 alone, so no other kind of CPU can
+            // draw the map anyway. x86 and x86_64 are emulators and a few
+            // Chromebooks, and they were 4.5 MB of SQLCipher in every
+            // download. 32-bit ARM stays: older and cheaper phones still run
+            // it, and everything but the map works there. Debug builds keep
+            // every ABI, so the app still runs on an emulator.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -136,6 +148,27 @@ android {
             // container Android does not have, so either copy will do — the
             // packager just refuses to choose.
             excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            // Nothing reads these at run time. The coroutines debug agent's
+            // table is for a JVM attaching a debugger; Bouncy Castle's
+            // properties are the English and German messages of a
+            // certificate-path reviewer the app never calls; the .proto
+            // files are the sources of protobuf's types and of the watch's
+            // (device-garmin), and the generated code that uses them is
+            // already in the dex.
+            excludes += "DebugProbesKt.bin"
+            excludes += "/org/bouncycastle/**/*.properties"
+            excludes += "/google/protobuf/*.proto"
+            excludes += "/garmin/*.proto"
+        }
+        jniLibs {
+            // Compressed in the APK and unpacked at install, rather than
+            // stored as is and mapped straight from the APK. The download
+            // shrinks by about half its native code (the map's library
+            // alone is 11 MB stored); the cost is that the unpacked copy
+            // also takes room on the phone, and the first install takes a
+            // moment longer. For an app downloaded whole on every update,
+            // through Obtainium or a browser, the download is what counts.
+            useLegacyPackaging = true
         }
     }
 }
