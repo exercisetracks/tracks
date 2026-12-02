@@ -143,9 +143,9 @@ The pace-curve pricing exists on both the server and the phone (from the race pl
 - `distance` to the next step;
 - `road`: its name, its ref, its class and its surface.
 
-Steps are built from BRouter's voice hints (`turnInstructionMode`) and the way tags it reports. A name is attached to each step as described next.
+Steps are built from BRouter's voice hints (asked for with `timode`) and the way tags it reports (`app/services/navigation/steps.py`). A name is attached to each step as described next.
 
-**The phone builds the same document from its own BRouter** when offline. The step builder therefore exists in Python and in Kotlin. Golden fixtures in `spec/navigation/` hold the two together and are run by both suites, as `spec/merged-tiles/` is for tiles. The fixture ground is invented or public, never the maintainer's areas.
+**The phone builds the same document from its own BRouter** when offline. The step builder therefore exists in Python and in Kotlin. Golden fixtures in `spec/fixtures/navigation.json` (recorded and rebuilt by `spec/make_navigation_fixtures.py`) hold the two together and are run by both suites. The fixture ground is invented or public, never the maintainer's areas: the recorded routes are in the Dolomites.
 
 ## Street names
 
@@ -237,7 +237,7 @@ A saved route is already a course on the watch. FIT course points made from the 
 
 ## Verification
 
-- **Goldens in `spec/navigation/`:** routes, steps with names, and corners, run by the backend and the phone suites.
+- **Goldens in `spec/fixtures/navigation.json`:** routes, steps with names, and corners, run by the backend and the phone suites.
 - **On the device:**
   - an offline route and re-route with flight mode on, inside a downloaded area;
   - an online route followed through a dead zone;
@@ -254,7 +254,10 @@ Updated as each part lands.
 
 - [x] Corner search: wording, per-area corners from the named-roads slim, offline corners on the phone
 - [x] Profiles: car, cycling, MTB, hiking, overland (`brouter/profiles/`; served to phones, which fetch them in the phone stage)
-- [ ] `POST /maps/route/directions`: cap, areas, steps, names, no-go areas, times
+- [x] `POST /maps/route/directions`: 500 km cap, downloaded areas only, steps from voice hints, goldens
+- [ ] Directions: street names from the areas' tiles
+- [ ] Directions: travel times from the user's own activities
+- [ ] Directions: MTB no-go areas
 - [ ] Web directions
 - [ ] Phone preview and offline directions
 - [ ] Phone navigation

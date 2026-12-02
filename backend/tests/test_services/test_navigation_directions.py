@@ -1,0 +1,217 @@
+# SPDX-FileCopyrightText: 2026 Hawk Fugagli
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Directions: BRouter's answer → steps, the refusals before it is asked, and
+`POST /maps/route/directions` end to end with BRouter stubbed.
+
+The step builder is held to spec/fixtures/navigation.json, which the phone's
+port replays too; a change here that moves a golden moves the phone's
+directions away from the server's until the port follows.
+"""
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from shapely.geometry import box
+
+from app.services import region_registry
+from app.services.navigation import directions as nav
+from app.services.navigation.steps import build_document
+
+CASES = json.loads(Path("/spec/fixtures/navigation.json").read_text())["cases"]
+# Public ground the fixtures were recorded over (the Dolomites).
+AREA = box(11.9, 46.4, 12.3, 46.7)
+CORTINA, PASSO_GIAU = [12.136, 46.540], [12.054, 46.483]
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
+def test_every_recorded_answer_makes_the_golden_document(case):
+    """The phone checks its port against these same documents; drift here
+    is the server and phone giving different directions for one route."""
+    doc = json.loads(json.dumps(build_document(case["brouter"], case["mode"])))
+    assert doc == case["expected"]
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
+def test_the_steps_cover_the_route_from_departure_to_arrival(case):
+    """A step list that skips a stretch, or counts one twice, gives a
+    'continue for 2 km' that is wrong on the road."""
+    doc = build_document(case["brouter"], case["mode"])
+    steps = doc["steps"]
+    assert steps[0]["maneuver"]["type"] == "depart" and steps[0]["at"] == 0
+    assert steps[-1]["maneuver"]["type"] == "arrive"
+    assert steps[-1]["at"] == len(doc["geometry"]["coordinates"]) - 1
+    assert [s["at"] for s in steps] == sorted(s["at"] for s in steps)
+    total = sum(s["distance_m"] for s in steps)
+    assert abs(total - doc["summary"]["distance_m"]) <= 0.05 * len(steps)
+
+
+def test_a_roundabout_says_which_exit_and_which_way_round():
+    doc = build_document(CASES[0]["brouter"], "car")
+    roundabout = next(s for s in doc["steps"] if s["maneuver"]["type"] == "roundabout")
+    assert roundabout["maneuver"]["exit"] == 3
+    assert roundabout["maneuver"]["clockwise"] is False
+
+
+def test_beeline_and_end_hints_are_not_steps():
+    """BRouter's beeline hint is its own state, not something to do, and a
+    hint on either end would double the depart or arrive this builder adds."""
+    hand = next(c for c in CASES if c["name"] == "hand-made edge rules")
+    types = [s["maneuver"]["type"] for s in build_document(hand["brouter"], "car")["steps"]]
+    assert types == ["depart", "roundabout", "arrive"]
+
+
+def test_an_answer_without_times_has_no_step_durations_but_keeps_the_total():
+    hand = next(c for c in CASES if c["name"] == "hand-made edge rules")
+    doc = build_document(hand["brouter"], "car")
+    assert all("duration_s" not in s for s in doc["steps"])
+    assert doc["summary"]["duration_s"] == 60.0
+
+
+def test_the_arrival_leaves_on_no_road_and_steps_do_not_share_one():
+    """Street names are written into each step's road afterwards; a road
+    shared between steps would name every step after the last one written."""
+    doc = build_document(CASES[0]["brouter"], "car")
+    assert doc["steps"][-1]["road"] is None
+    roads = [s["road"] for s in doc["steps"] if s["road"]]
+    assert len({id(r) for r in roads}) == len(roads)
+
+
+# ── Refusals ───────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def covered(monkeypatch):
+    area = {"geom": AREA}
+    monkeypatch.setattr(region_registry, "coverage", lambda *a, **k: area["geom"])
+    return area
+
+
+def _refusal(stops, mode="car"):
+    with pytest.raises(nav.Refused) as e:
+        nav.check(stops, mode)
+    return e.value
+
+
+def test_a_route_longer_than_500_km_is_refused_before_brouter_is_asked(covered):
+    """BRouter in 256 MB runs out of memory on a long car route after a
+    minute of searching; the cap answers at once instead."""
+    r = _refusal([[0.0, 0.0], [4.6, 0.0]])
+    assert r.code == "too_far" and r.status == 422
+
+
+def test_the_cap_counts_every_leg_not_the_distance_between_the_ends(covered):
+    """Out and back is 0 km end to end and 560 km of road."""
+    r = _refusal([[0.0, 0.0], [2.52, 0.0], [0.0, 0.0]])
+    assert r.code == "too_far"
+
+
+def test_a_stop_outside_every_downloaded_area_is_refused(covered):
+    r = _refusal([CORTINA, [12.5, 46.5]])
+    assert r.code == "outside_areas"
+
+
+def test_with_no_area_downloaded_directions_are_refused(covered):
+    covered["geom"] = None
+    assert _refusal([CORTINA, PASSO_GIAU]).code == "outside_areas"
+
+
+@pytest.mark.parametrize("mode", ["walking", "trekking", ""])
+def test_a_mode_tracks_does_not_offer_is_refused(covered, mode):
+    r = _refusal([CORTINA, PASSO_GIAU], mode)
+    assert r.code == "unknown_mode" and r.status == 400
+
+
+@pytest.mark.parametrize("stops", [None, [CORTINA], [CORTINA, ["a", "b"]], [CORTINA, [12.0, 95.0]],
+                                   [CORTINA] * 26])
+def test_stops_that_are_not_a_route_are_refused(covered, stops):
+    assert _refusal(stops).code == "bad_stops"
+
+
+def test_stops_inside_an_area_pass(covered):
+    assert nav.check([CORTINA, PASSO_GIAU], "hiking") == [CORTINA, PASSO_GIAU]
+
+
+# ── The endpoint ───────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def headers(client):
+    resp = client.post("/auth/setup", json={
+        "username": "admin", "name": "Admin", "password": "testpass123",
+        "enable_garmin_sync": False,
+    })
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+@pytest.fixture
+def brouter(monkeypatch):
+    """BRouter answering from the recorded fixtures, by profile; every
+    request it saw is kept."""
+    seen = []
+    answers = {"car-fast": CASES[0], "tracks-mtb": CASES[2], "tracks-overland": CASES[4]}
+    state = {"text": None}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        seen.append(params)
+        if state["text"] is not None:
+            return httpx.Response(400, text=state["text"])
+        return httpx.Response(200, json=answers[params["profile"]]["brouter"])
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(nav.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    return {"seen": seen, "state": state}
+
+
+def test_directions_come_back_as_the_document(client, headers, covered, brouter):
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, PASSO_GIAU], "mode": "car"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == CASES[0]["expected"]
+    sent = brouter["seen"][0]
+    assert sent["profile"] == "car-fast" and sent["timode"] == "2"
+    assert sent["lonlats"] == "12.136000,46.540000|12.054000,46.483000"
+
+
+def test_each_mode_asks_for_its_own_profile(client, headers, covered, brouter):
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, PASSO_GIAU], "mode": "mtb"})
+    assert resp.status_code == 200, resp.text
+    assert brouter["seen"][0]["profile"] == "tracks-mtb"
+    assert resp.json()["mode"] == "mtb"
+
+
+def test_overland_opens_4x4_tracks_only_when_asked(client, headers, covered, brouter):
+    for options in (None, {"allow_4x4": True}):
+        client.post("/maps/route/directions", headers=headers,
+                    json={"stops": [CORTINA, PASSO_GIAU], "mode": "overland", "options": options})
+    assert "profile:allow_4x4" not in brouter["seen"][0]
+    assert brouter["seen"][1]["profile:allow_4x4"] == "1"
+
+
+def test_a_refusal_carries_a_code_the_client_can_act_on(client, headers, covered, brouter):
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, [12.5, 46.5]], "mode": "car"})
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["code"] == "outside_areas"
+    assert brouter["seen"] == []
+
+
+def test_brouters_own_error_text_is_not_passed_on(client, headers, covered, brouter):
+    """BRouter's failures name the server's datafile paths."""
+    brouter["state"]["text"] = "from-position not mapped in existing datafile /srv/segments4/E10_N45.rd5"
+    resp = client.post("/maps/route/directions", headers=headers,
+                       json={"stops": [CORTINA, PASSO_GIAU], "mode": "car"})
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["code"] == "no_route"
+    assert "segments4" not in resp.text
+
+
+def test_directions_need_a_signed_in_user(client, headers, covered, brouter):
+    """After setup, that is: before it the whole server answers 503."""
+    resp = client.post("/maps/route/directions", json={"stops": [CORTINA, PASSO_GIAU], "mode": "car"})
+    assert resp.status_code == 401

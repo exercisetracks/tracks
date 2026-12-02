@@ -50,6 +50,23 @@ async def snap_route(data: dict):
         raise HTTPException(500, "Routing failed")
 
 
+@router.post("/route/directions")
+async def route_directions(data: dict):
+    """Turn-by-turn directions between stops, for one mode.
+
+    `{stops: [[lng, lat], …], mode: car|cycling|mtb|hiking|overland,
+    options: {allow_4x4}}` → `{geometry, summary, steps}`; see
+    app.services.navigation and docs/navigation-plan.md. A refusal is a
+    `{code, message}` detail, so a client can tell "too far" and "outside
+    your areas" from a failure.
+    """
+    from app.services.navigation.directions import Refused, directions
+    try:
+        return await directions(data.get("stops"), str(data.get("mode") or ""), data.get("options"))
+    except Refused as r:
+        raise HTTPException(r.status, {"code": r.code, "message": r.message})
+
+
 # ── Offline routing data ─────────────────────────────────────────────────────
 #
 # A phone in a valley cannot POST /route/snap, and "plan a route" is exactly the
