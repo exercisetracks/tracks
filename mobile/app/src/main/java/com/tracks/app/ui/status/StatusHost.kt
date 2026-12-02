@@ -77,6 +77,10 @@ import kotlin.math.roundToInt
  * there. Progress ticks of a running job do not pop it again.
  *
  * Tapping it opens the card listing everything, which stays open until closed.
+ *
+ * [quiet] draws none of it, for the map. The news is still taken as popped,
+ * so leaving the map does not bring back what came in while it was open;
+ * it is in the drawer.
  */
 @Composable
 fun StatusHost(
@@ -87,9 +91,11 @@ fun StatusHost(
     onExpirePosted: (StatusSource) -> Unit,
     onSyncNow: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    quiet: Boolean = false,
     onHeight: (Int) -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
+    if (quiet) expanded = false
 
     // A job only earns the pill once it has run long enough to be worth
     // noticing: a sync that finds nothing in half a second should not flash.
@@ -130,6 +136,9 @@ fun StatusHost(
         delay(popMs)
         popped = null
     }
+    // Whatever was up when the map opened goes, rather than waiting out its
+    // pop and showing again on the way out.
+    LaunchedEffect(quiet) { if (quiet) popped = null }
     // A swipe sends it away for good: the news is already marked as popped on
     // the board, so nothing brings it back. It stays in the drawer.
     val sendAway: () -> Unit = { popped = null; expanded = false; popSeq++ }
@@ -139,6 +148,7 @@ fun StatusHost(
         val note = newest ?: return@LaunchedEffect
         if (note.id <= board.lastPoppedNote) return@LaunchedEffect
         board.lastPoppedNote = note.id
+        if (quiet) return@LaunchedEffect
         popMs = popDurationMs(note)
         popSeq++
         popped = Pop.Note(note.id)
@@ -147,6 +157,7 @@ fun StatusHost(
     LaunchedEffect(newJob) {
         val source = newJob ?: return@LaunchedEffect
         board.poppedJobs += source
+        if (quiet) return@LaunchedEffect
         // A job starting is routine; a failure on screen is not, and is not
         // cut short for it. The job is in the "+N" and the drawer.
         val showing = popped
@@ -171,7 +182,7 @@ fun StatusHost(
 
     Column(modifier.onSizeChanged { onHeight(it.height) }.widthIn(max = 420.dp).padding(horizontal = Tokens.Space.s4), horizontalAlignment = Alignment.CenterHorizontally) {
         AnimatedVisibility(
-            visible = headline != null || expanded,
+            visible = !quiet && (headline != null || expanded),
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut() + slideOutVertically { -it / 2 },
         ) {

@@ -21,7 +21,7 @@ Each feature used to report its own way:
 They were drawn in two columns at the top that overlapped. One watch sync could
 show three times at once: the gesture's spinner, the watch pill, and a
 "Sending to the watch…" toast. Now everything goes to `StatusBoard`, and
-`StatusHost` draws it as one pill at the top of every screen.
+`StatusHost` draws it as one pill at the top of every screen but the map.
 
 ## The pill
 
@@ -57,6 +57,12 @@ The card is sized to its words and floats like the pill; it is not a banner
 across the screen. Drag the pill or the card sideways or up to send it away:
 it stays gone (the news is already marked as popped, so nothing re-pops it)
 and remains in the drawer.
+
+**Never over the map** (changed 2026-12-01). The map is for looking at, and
+the pill covered its top edge, where its search and controls are. There the
+news goes to the drawer alone, and the map's floating menu button carries
+the ring and the red dot. What comes in while the map is open is marked as
+popped, so leaving the map does not set it off.
 
 This replaced a pill that stayed for as long as a job ran or a failure was
 unresolved. Syncs and downloads run for many minutes, and the pill sat over

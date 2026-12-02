@@ -725,9 +725,12 @@ fun TracksNavHost(
         }
         // Every status in the app, in one pill at the top: at the bottom it
         // sat over the map's own controls and sheets. Just under the status
-        // bar, small, and only while there is something to say.
+        // bar, small, and only while there is something to say. Never over
+        // the map, which is for looking at: there the news goes to the
+        // drawer alone, and the map's menu button carries the ring and dot.
         StatusHost(
             board = status,
+            quiet = here == Destination.Map,
             jobs = jobs,
             notes = notes,
             onDismiss = status::dismiss,
