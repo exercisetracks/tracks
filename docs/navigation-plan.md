@@ -66,7 +66,7 @@ All five modes are BRouter profiles. The same profile file is used by the server
 
 | Mode | Profile | Character |
 |---|---|---|
-| Car | `car-fast.brf` (release) | The fastest legal road route. |
+| Car | `tracks-car.brf`, from `car-fast` | The fastest legal road route. Dirt roads are timed at the speed they are driven, with a surcharge per metre keeping a car off them unless the paved way round is several times as long. (The release prices dirt at 2 km/h, which steered well but made a 38 km drive with 5 km of dirt take 3 h 11 min.) |
 | Cycling | `tracks-cycling.brf`, from `trekking` | Prefers paved roads, cycleways and bike lanes. Avoids busy roads with no room for a bike, using BRouter's `estimated_traffic_class`. |
 | MTB | `tracks-mtb.brf`, from the release's `mtb.brf` | Prefers singletrack, then doubletrack, then quiet roads to link them. Bikes only where they are allowed (below). |
 | Hiking | `tracks-hiking.brf`, from `hiking-mountain` | All trails, whatever the `sac_scale`. Difficulty costs more but is never forbidden. |
@@ -164,6 +164,7 @@ BRouter's data has no names (`lookups.dat` has no `name` or `ref`). The map does
 - Up to four samples are taken along the step's first stretch, from 8 m past the junction, 12 m apart. At the junction itself the crossing street is as near as the one turned onto.
 - Each sample takes the nearest line within 20 m whose bearing agrees with the route's to within 35°. Unnamed lines take part, so a service road beside a named street is not given its name. Railways, which share the basemap's roads layer, do not.
 - The step takes the result most samples agree on, with its ref; a motorway with a ref and no name keeps the ref.
+- **Then a step that only goes straight on along the road it is already on is folded into the one before** (`drop_continuations`). BRouter hints "straight" wherever a junction offers other ways, before names are known; "Turn right onto Main Street" then "Continue straight onto Main Street" 230 m later was a second instruction that changed nothing. Only named or numbered roads fold: two unnamed tracks in a row may be two tracks. Golden: `continuations` in the fixture file.
 
 There is no preference for trail lines in MTB and Hiking, as first planned: a path is in both layers under the same name, and the nearest line already picks it.
 

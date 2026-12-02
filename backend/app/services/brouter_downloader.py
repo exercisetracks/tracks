@@ -38,11 +38,11 @@ SEGMENTS_URL = "https://brouter.de/brouter/segments4"
 BROUTER_VERSION = "1.7.10"
 PROFILES_URL = f"https://raw.githubusercontent.com/abrensch/brouter/v{BROUTER_VERSION}/misc/profiles2"
 
-# The profile each navigation mode routes with (docs/navigation-plan.md). Car
-# is the release's own; the rest are Tracks' (brouter/profiles/), derived from
-# the release's and baked into the brouter image beside them.
+# The profile each navigation mode routes with (docs/navigation-plan.md). All
+# are Tracks' own (brouter/profiles/), derived from the release's and baked
+# into the brouter image beside them.
 NAVIGATION_PROFILES = {
-    "car": "car-fast.brf",
+    "car": "tracks-car.brf",
     "cycling": "tracks-cycling.brf",
     "mtb": "tracks-mtb.brf",
     "hiking": "tracks-hiking.brf",

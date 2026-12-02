@@ -61,7 +61,7 @@ PASSO_GIAU = (12.054, 46.483)
 TOFANA_DI_ROZES = (12.0469, 46.5375)
 
 REAL = [
-    ("car over a pass, through a roundabout", "car", "car-fast", [CORTINA, PASSO_GIAU], {}),
+    ("car over a pass, through a roundabout", "car", "tracks-car", [CORTINA, PASSO_GIAU], {}),
     ("cycling off the main road", "cycling", "tracks-cycling", [CORTINA, PASSO_GIAU], {}),
     ("mtb on tracks and paths", "mtb", "tracks-mtb", [CORTINA, PASSO_GIAU], {}),
     ("hiking to an alpine summit", "hiking", "tracks-hiking", [CORTINA, TOFANA_DI_ROZES], {}),
@@ -150,6 +150,22 @@ def _named(case: dict) -> dict:
     }
 
 
+def _continuations(case: dict) -> dict:
+    """A named route whose straight steps half stay on the road before them,
+    and half leave it: names.drop_continuations folds the first kind only."""
+    doc = copy.deepcopy(case["expected"])
+    road = None
+    for k, step in enumerate(doc["steps"]):
+        if step["road"] is None:
+            continue
+        stays = step["maneuver"]["type"] == "straight" and k % 2 == 0 and road is not None
+        step["road"].update(road if stays else {"name": f"Road {k}", "ref": None if k % 3 else f"R{k}"})
+        road = {"name": step["road"]["name"], "ref": step["road"]["ref"]}
+    steps = copy.deepcopy(doc["steps"])
+    names.drop_continuations(doc)
+    return {"case": case["name"], "steps": steps, "expected": doc["steps"]}
+
+
 # Invented pace models: a ratio per 2 % grade bin, as pace_model builds them.
 def _invented_model(mode: str, flat: float, climb: float) -> dict:
     top = pace.grade_bin(mode, pace.MAX_GRADE[mode])
@@ -211,7 +227,9 @@ def main() -> None:
     named = [_named(c) for c in cases if c["name"] in NAMED]
     by_name = {c["name"]: c for c in cases}
     paced = [_paced(by_name[name], model) for name, model in PACED]
-    OUT.write_text(json.dumps({"cases": cases, "names": named, "pace": paced, "curves": _curves()},
+    folded = _continuations(by_name["hiking to an alpine summit"])
+    OUT.write_text(json.dumps({"cases": cases, "names": named, "pace": paced, "curves": _curves(),
+                               "continuations": folded},
                               separators=(",", ":")) + "\n")
     print(f"{OUT}: {len(cases)} cases, {OUT.stat().st_size // 1024} KB")
 

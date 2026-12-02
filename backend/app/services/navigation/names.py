@@ -136,6 +136,33 @@ def assign(doc: dict, picks: list[tuple[int, float, float, float]], lines_for) -
         road["ref"] = ref
 
 
+def drop_continuations(doc: dict) -> None:
+    """Fold each step that only says to go straight on along the road it is
+    already on into the step before it.
+
+    BRouter hints "straight" wherever a junction offers other ways, before
+    any names are known; once they are, "Turn right onto Main Street"
+    followed 230 m later by "Continue straight onto Main Street" is a
+    second instruction that changes nothing, and a voice saying it makes the
+    driver look for a turn. Only a named or numbered road is folded: two
+    unnamed tracks in a row may well be two different tracks.
+    """
+    steps = doc["steps"]
+    out = steps[:1]
+    for step in steps[1:]:
+        prev = out[-1]
+        road, before = step.get("road"), prev.get("road")
+        if (step["maneuver"]["type"] == "straight" and road and before
+                and (road.get("name") or road.get("ref"))
+                and (road.get("name"), road.get("ref")) == (before.get("name"), before.get("ref"))):
+            prev["distance_m"] = round(prev["distance_m"] + step["distance_m"], 1)
+            if "duration_s" in prev and "duration_s" in step:
+                prev["duration_s"] = round(prev["duration_s"] + step["duration_s"], 1)
+            continue
+        out.append(step)
+    doc["steps"] = out
+
+
 def _bearing(a, b, lat: float) -> float:
     cos = math.cos(math.radians(lat))
     return math.degrees(math.atan2((b[0] - a[0]) * cos, b[1] - a[1]))
@@ -177,6 +204,7 @@ def name_steps(doc: dict, archives: list[tuple[Path, str]] | None = None) -> Non
             return [ln for ln in lines if _near(ln, lng, lat)]
 
         assign(doc, picks, lines_for)
+        drop_continuations(doc)
     finally:
         for f, _, _ in files:
             f.close()

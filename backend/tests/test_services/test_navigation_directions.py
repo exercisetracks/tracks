@@ -124,6 +124,41 @@ def test_a_road_with_a_ref_and_no_name_keeps_its_ref():
     assert NAMED[0]["expected"][1] == {"name": None, "ref": "A1"}
 
 
+def test_steps_that_only_go_straight_on_are_folded_as_the_golden_says():
+    """The phone folds its offline steps with a port of this."""
+    golden = FIXTURES["continuations"]
+    doc = {"steps": copy.deepcopy(golden["steps"])}
+    names.drop_continuations(doc)
+    assert doc["steps"] == golden["expected"]
+    assert len(golden["expected"]) < len(golden["steps"])
+
+
+def _step(kind, name, ref=None, distance=100.0, duration=10.0, road_class="residential"):
+    return {"maneuver": {"type": kind}, "at": 0, "distance_m": distance, "duration_s": duration,
+            "road": {"class": road_class, "surface": None, "name": name, "ref": ref}}
+
+
+def test_straight_on_along_the_same_road_is_one_step_with_both_lengths():
+    """'Turn right onto Main Street', then 230 m on 'Continue straight onto
+    Main Street': the second tells nobody anything."""
+    doc = {"steps": [_step("depart", "High Street"), _step("turn_right", "Main Street", distance=230.0),
+                     _step("straight", "Main Street", distance=4500.0, duration=300.0),
+                     _step("arrive", None, distance=0.0, duration=0.0)]}
+    names.drop_continuations(doc)
+    assert [s["maneuver"]["type"] for s in doc["steps"]] == ["depart", "turn_right", "arrive"]
+    assert doc["steps"][1]["distance_m"] == 4730.0 and doc["steps"][1]["duration_s"] == 310.0
+
+
+def test_straight_onto_another_road_or_an_unnamed_one_is_kept():
+    """Straight across onto a new name is an instruction; two unnamed tracks
+    in a row may be two different tracks."""
+    doc = {"steps": [_step("depart", "High Street"), _step("straight", "Low Street"),
+                     _step("turn_left", None, road_class="track"), _step("straight", None, road_class="track"),
+                     _step("turn_left", "Main Street"), _step("keep_left", "Main Street")]}
+    names.drop_continuations(doc)
+    assert len(doc["steps"]) == 6
+
+
 EXTENT = 4096
 
 
@@ -257,7 +292,7 @@ def brouter(monkeypatch, tmp_path):
     fetched = []
     monkeypatch.setattr(brouter_downloader, "ensure_segments", lambda bbox: fetched.append(bbox) or [])
     seen = []
-    answers = {"car-fast": CASES[0], "tracks-mtb": CASES[2], "tracks-hiking": CASES[3],
+    answers = {"tracks-car": CASES[0], "tracks-mtb": CASES[2], "tracks-hiking": CASES[3],
                "tracks-overland": CASES[4]}
     state = {"text": None}
 
@@ -278,7 +313,7 @@ def test_directions_come_back_as_the_document(client, headers, covered, brouter)
     assert resp.status_code == 200, resp.text
     assert resp.json() == CASES[0]["expected"]
     sent = brouter["seen"][0]
-    assert sent["profile"] == "car-fast" and sent["timode"] == "2"
+    assert sent["profile"] == "tracks-car" and sent["timode"] == "2"
     assert sent["lonlats"] == "12.136000,46.540000|12.054000,46.483000"
 
 

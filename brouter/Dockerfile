@@ -40,7 +40,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 FROM debian:trixie-slim
 COPY --from=jre /opt/brouter/jre /opt/brouter/jre
 COPY --from=fetch /opt/brouter /opt/brouter
-# Tracks' own navigation profiles (cycling, MTB, hiking, overland), derived
+# Tracks' own navigation profiles (car, cycling, MTB, hiking, overland), derived
 # from the release's and kept in this repository: see the header of each and
 # docs/navigation-plan.md. The all-in-one image copies /opt/brouter whole, so
 # its backend serves these same files to phones.
