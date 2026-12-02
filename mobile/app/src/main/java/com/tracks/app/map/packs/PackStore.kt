@@ -64,9 +64,18 @@ class PackStore(private val context: Context) {
         val createdAt: Long,
         /** The server area it came from, when there is one (for the list). */
         val serverId: Int? = null,
-        /** Routing data and the offline search index have been fetched for it. */
-        val extras: Boolean = false,
-    )
+        /**
+         * The [ROUTING_VERSION] and [PLACES_VERSION] its routing data and
+         * offline search index were last fetched at; 0 is never. Versions
+         * rather than a flag, so a change to what is fetched (places by
+         * category, 2026-12) reaches areas saved before it. Kept apart so a
+         * failing one does not fetch the other again on every run.
+         */
+        val routingVersion: Int = 0,
+        val placesVersion: Int = 0,
+    ) {
+        val extrasDue: Boolean get() = routingVersion < ROUTING_VERSION || placesVersion < PLACES_VERSION
+    }
 
     enum class State { QUEUED, DOWNLOADING, READY, FAILED }
 
@@ -182,8 +191,17 @@ class PackStore(private val context: Context) {
         closeAll()
     }
 
-    fun markExtras(id: String) = update { s ->
-        s.copy(areas = s.areas.map { if (it.id == id) it.copy(extras = true) else it })
+    fun markRouted(id: String) = update { s ->
+        s.copy(areas = s.areas.map { if (it.id == id) it.copy(routingVersion = ROUTING_VERSION) else it })
+    }
+
+    fun markPlaces(id: String) = update { s ->
+        s.copy(areas = s.areas.map { if (it.id == id) it.copy(placesVersion = PLACES_VERSION) else it })
+    }
+
+    /** Areas whose maps are all in but whose routing data or places are not. */
+    fun extrasDue(): List<Area> = _state.value.let { s ->
+        s.areas.filter { it.extrasDue && s.packsFor(it).all { p -> p.current } }
     }
 
     fun setSettings(transform: (Settings) -> Settings) = update { s -> s.copy(settings = transform(s.settings)) }
@@ -359,7 +377,7 @@ class PackStore(private val context: Context) {
             .put("areas", JSONArray(s.areas.map { a ->
                 JSONObject().put("id", a.id).put("name", a.name).put("bbox", JSONArray(a.bbox))
                     .put("cells", JSONArray(a.cells)).put("createdAt", a.createdAt).put("serverId", a.serverId ?: JSONObject.NULL)
-                    .put("extras", a.extras)
+                    .put("routingVersion", a.routingVersion).put("placesVersion", a.placesVersion)
             }))
             .put("packs", JSONArray(s.packs.values.map { p ->
                 JSONObject().put("key", p.key).put("version", p.version).put("url", p.url).put("bytes", p.bytes)
@@ -387,7 +405,11 @@ class PackStore(private val context: Context) {
                      o.getJSONArray("bbox").let { b -> (0 until b.length()).map(b::getDouble) },
                      o.getJSONArray("cells").let { c -> (0 until c.length()).map(c::getString) },
                      o.getLong("createdAt"), if (o.isNull("serverId")) null else o.getInt("serverId"),
-                     o.optBoolean("extras", false))
+                     // A registry from before versions had an "extras" flag,
+                     // read as 0: those areas fetch both once more (routing
+                     // files already on disk are skipped by size), which is
+                     // how areas larger than 3° get places at all.
+                     o.optInt("routingVersion", 0), o.optInt("placesVersion", 0))
             }
         }
         val packs = j.getJSONArray("packs").let { a ->
@@ -409,6 +431,12 @@ class PackStore(private val context: Context) {
 
     companion object {
         const val CELL_ZOOM = 8
+
+        /** Bump to fetch every area's routing data again. */
+        const val ROUTING_VERSION = 1
+
+        /** Bump to fetch every area's places again: 1 is places with their categories. */
+        const val PLACES_VERSION = 1
         private const val OPEN_FILES = 48
         const val MAX_FAILURES = 5
 

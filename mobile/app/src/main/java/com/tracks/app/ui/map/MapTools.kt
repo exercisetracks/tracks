@@ -709,6 +709,10 @@ fun SearchSheet(
             when {
                 pinned != null -> Text(
                     when {
+                        // Offline, the pins are only what the phone's saved
+                        // areas hold, and an empty view says so rather than
+                        // that there are none.
+                        pinned.hits.isEmpty() && pinned.local -> "No ${pinned.category} saved on this phone in or near the view"
                         pinned.hits.isEmpty() -> "No ${pinned.category} in or near the view"
                         pinned.capped -> "${pinned.hits.size}+ ${pinned.category} pinned on the map — zoom in for the rest"
                         else -> "${pinned.hits.size} ${pinned.category} pinned on the map. Pick one here, or close this and tap a pin."

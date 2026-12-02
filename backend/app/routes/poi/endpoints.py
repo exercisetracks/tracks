@@ -29,7 +29,7 @@ from sqlalchemy import bindparam, text
 
 from app.database import SessionLocal
 
-from .categories import match_category
+from .categories import match_category, vocabulary
 from .labels import ICON_ZOOM_LEAD, _SUPPRESS_CATEGORY, _kind_label
 from .query_shapes import (
     parse_coordinates, split_intersection, split_near, strip_self_reference,
@@ -599,10 +599,10 @@ def poi_features(
 
 # A phone with no signal cannot ask `/search` a live question, so it carries a
 # copy of the answer for whatever ground it downloaded instead. Same 3° cap as
-# `/maps/route/offline/manifest` — regions larger than that stay covered for
-# tiles and routing where they already are, and simply have no offline search
-# of their own yet, matching that endpoint's own precedent rather than adding
-# chunking logic nothing else here has.
+# `/maps/route/offline/manifest`: it bounds what one request holds in memory
+# here (a dense 3° box is tens of thousands of rows). A larger area — a state
+# — is asked for in pieces by the phone (OfflinePoiData.download), not by
+# raising this.
 _MAX_OFFLINE_BBOX_DEGREES = 3.0
 
 
@@ -616,6 +616,12 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
     just what today's map viewport would draw. `id` is `poi_search`'s own
     primary key, carried so the phone can de-duplicate a point that two
     overlapping region downloads both happen to cover.
+
+    `detail` is `kind_detail`, only where it says more than `kind` (GNIS's
+    "Summit" under "peak" does not; OSM's "pizza" under "restaurant" does):
+    the category table matches either, and most rows would otherwise carry
+    their kind twice. `categories` and `filler` are that table, so the phone
+    reads "cafes" offline exactly as `/search` does online.
     """
     try:
         parts = [float(x) for x in bbox.split(",")]
@@ -639,7 +645,7 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
         # can ever type their way to is only ever bandwidth.
         rows = db.execute(
             text("""
-                SELECT id, name, kind, lat, lng
+                SELECT id, name, kind, kind_detail, lat, lng
                 FROM poi_search
                 WHERE point(lng, lat) <@ box(point(:w, :s), point(:e, :n))
                   AND name IS NOT NULL AND name != ''
@@ -652,12 +658,14 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
             {"s": s, "n": n, "w": w, "e": e, "junk": _JUNK_KINDS},
         ).fetchall()
 
-        return {
-            "points": [
-                {"id": m["id"], "name": m["name"], "kind": m["kind"], "lat": m["lat"], "lng": m["lng"]}
-                for m in (row._mapping for row in rows)
-            ],
-        }
+        points = []
+        for m in (row._mapping for row in rows):
+            point = {"id": m["id"], "name": m["name"], "kind": m["kind"], "lat": m["lat"], "lng": m["lng"]}
+            detail = m["kind_detail"]
+            if detail and detail.lower() != (m["kind"] or "").lower():
+                point["detail"] = detail
+            points.append(point)
+        return {"points": points, **vocabulary()}
     except Exception as exc:
         # The cause goes to the log, not the client: it can be a database
         # error carrying the SQL and schema behind this endpoint.

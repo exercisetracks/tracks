@@ -200,6 +200,37 @@ class PackStoreTest {
         assertEquals(1, again.state.value.areas.size)
     }
 
+    /**
+     * An area saved before places were versioned had `"extras": true` even
+     * when a state-sized box had been refused both; reading that as done
+     * would leave it without offline search for good.
+     */
+    @Test
+    fun an_area_marked_done_by_the_old_flag_fetches_its_routing_and_places_again() = runBlocking {
+        store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/4" to "v1"))
+        assertTrue(downloader(FakeServer(fixture.readBytes(), sha(fixture.readBytes()))).run())
+        val registry = File(ApplicationProvider.getApplicationContext<Application>().filesDir, "map-packs.json")
+        registry.writeText(registry.readText()
+            .replace(Regex(""""routingVersion":\d+,"placesVersion":\d+"""), """"extras":true"""))
+
+        val again = PackStore(ApplicationProvider.getApplicationContext<Application>())
+
+        assertEquals(listOf("A"), again.extrasDue().map { it.name })
+    }
+
+    @Test
+    fun an_area_is_due_its_extras_only_once_its_maps_are_in_and_until_both_are_fetched() = runBlocking {
+        val area = store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/4" to "v1"))
+        assertTrue("its maps are still to come", store.extrasDue().isEmpty())
+        assertTrue(downloader(FakeServer(fixture.readBytes(), sha(fixture.readBytes()))).run())
+        assertEquals(1, store.extrasDue().size)
+
+        store.markRouted(area.id)
+        assertEquals("places are still missing", 1, store.extrasDue().size)
+        store.markPlaces(area.id)
+        assertTrue(store.extrasDue().isEmpty())
+    }
+
     @Test
     fun the_interceptor_answers_held_tiles_and_passes_the_rest_on() = runBlocking {
         store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/4" to "v1"))

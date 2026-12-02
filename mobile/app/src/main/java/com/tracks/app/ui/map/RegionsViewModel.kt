@@ -343,6 +343,13 @@ class RegionsViewModel(
         viewModelScope.launch {
             row.areaId?.let { packs.removeArea(it) }
             row.storedId?.let { runCatching { legacy.delete(it) } }
+            // Its places go with it, where no other area (nor one still saved
+            // the old way, awaiting its move to packs) covers them.
+            val kept = packs.state.value.areas.map { it.bbox } +
+                runCatching { legacy.stored() }.getOrDefault(emptyList()).map { r ->
+                    r.bounds.let { b -> listOf(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth) }
+                }
+            runCatching { container.offlinePoiData().retainWithin(kept) }
             row.serverId?.let { PendingRegions.settled(container.appContext, it) }
             rebuild()
         }

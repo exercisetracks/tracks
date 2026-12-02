@@ -189,6 +189,8 @@ Any master rewrite bumps the version:
 
 `OfflinePoiData` keeps one ever-growing JSON file, reads all of it into memory and rewrites it whole on each add. The server refuses POI exports more than a few degrees wide, so large areas silently get no offline search.
 
+*Status (2026-12):* the POI part is fixed differently from the plan. The phone asks for a large area's places, and its routing data, in pieces of under 3° (`offlineChunks`), and taking an area off the phone drops the places no other area covers. Areas record which version of each they hold, so a change to the export reaches areas saved before it. It is still one JSON file read whole into memory: a state is a few MB.
+
 **Fix.** Track everything per cell in a pack registry.
 
 ### 1.2 Server: concurrency, durability, cancellation

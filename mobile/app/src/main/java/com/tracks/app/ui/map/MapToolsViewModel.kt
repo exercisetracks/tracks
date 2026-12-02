@@ -878,14 +878,17 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
             _state.update { it.copy(searching = true) }
-            val found = runCatching {
+            val online = runCatching {
                 container.client().searchPoiDetailed(query, near?.latitude, near?.longitude)
-            }.getOrNull() ?: com.tracks.core.api.PoiSearch(null, container.offlinePoiData().search(query))
+            }.getOrNull()
+            val found = online ?: container.offlinePoiData().search(query, near?.latitude, near?.longitude)
             _state.update { it.copy(searching = false, searchResults = found.hits, searchCategory = found.category) }
             // A category is a request to see them, so they are pinned at once,
             // under the sheet, rather than behind a second button; and the
-            // list then picks from the pins. Anything else unmarks.
-            if (found.category != null && view != null) markOnMap(query, view)
+            // list then picks from the pins. Anything else unmarks. Offline,
+            // the pins come from the phone's copy too, without first waiting
+            // on the server that just failed to answer.
+            if (found.category != null && view != null) markOnMap(query, view, local = online == null)
             else if (_state.value.marked != null) clearMarked()
         }
     }
@@ -901,21 +904,28 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
      * Mark every match of a category in and around [bounds] on the map, as a
      * map search does — "campgrounds" is a request to see them, not a list of
      * the nearest ten. The marks follow the map: [refreshMarked] asks again for
-     * whatever is in view after it moves. Needs the server; offline there is
-     * nothing to ask, and the list stays the answer.
+     * whatever is in view after it moves. With no server, they come from the
+     * places downloaded with the phone's areas ([local] skips asking first,
+     * when the server has just failed to answer); outside those, there is
+     * nothing to mark and the list stays the answer.
      */
-    fun markOnMap(query: String, bounds: org.maplibre.android.geometry.LatLngBounds) {
+    fun markOnMap(query: String, bounds: org.maplibre.android.geometry.LatLngBounds, local: Boolean = false) {
         markJob?.cancel()
         markJob = viewModelScope.launch {
             val (w, s, e, n) = searchArea(
                 bounds.longitudeWest, bounds.latitudeSouth, bounds.longitudeEast, bounds.latitudeNorth,
             )
-            val found = runCatching { container.client().searchPoiInView(query, w, s, e, n) }.getOrNull()
-            val category = found?.category
+            val online = if (local) null
+                else runCatching { container.client().searchPoiInView(query, w, s, e, n) }.getOrNull()
+            val found = online ?: container.offlinePoiData().inView(query, w, s, e, n)
+            val category = found.category
             _state.update {
                 it.copy(
-                    marked = if (category == null) null else MarkedSearch(query, category, found.hits),
-                    notice = if (found == null) "Marking places needs a connection to the server" else it.notice,
+                    marked = if (category == null) null else MarkedSearch(query, category, found.hits, local = online == null),
+                    // No category even offline: the phone has no saved
+                    // places (or none from a server new enough to say what
+                    // they are), so nothing could be marked without one.
+                    notice = if (online == null && category == null) "Marking places needs a connection to the server" else it.notice,
                 )
             }
         }
@@ -923,7 +933,9 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
 
     fun refreshMarked(bounds: org.maplibre.android.geometry.LatLngBounds) {
         val marked = _state.value.marked ?: return
-        markOnMap(marked.query, bounds)
+        // Pins found offline follow the map offline too: asking the server
+        // first would hold every pan up for as long as it takes to fail.
+        markOnMap(marked.query, bounds, local = marked.local)
     }
 
     fun clearMarked() {
@@ -2134,7 +2146,13 @@ internal fun searchArea(west: Double, south: Double, east: Double, north: Double
 internal const val SEARCH_MARGIN = 0.25
 
 /** A category's matches in and around the view, marked on the map; [hits] is capped by the server. */
-data class MarkedSearch(val query: String, val category: String, val hits: List<PoiHit>) {
+data class MarkedSearch(
+    val query: String,
+    val category: String,
+    val hits: List<PoiHit>,
+    /** From the places downloaded with the phone's areas, not the server. */
+    val local: Boolean = false,
+) {
     /** The hits nearest [centre] first: a list to pick from is read top down. */
     fun nearestTo(centre: LatLng): List<PoiHit> {
         val cos = kotlin.math.cos(Math.toRadians(centre.latitude))

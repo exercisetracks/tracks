@@ -5,13 +5,18 @@ package com.tracks.app.map
 import android.content.Context
 import android.util.Log
 import com.tracks.core.api.OfflinePoi
+import com.tracks.core.api.OfflinePoiVocabulary
 import com.tracks.core.api.PoiHit
+import com.tracks.core.api.PoiSearch
 import com.tracks.core.api.TracksClient
 import com.tracks.core.api.decodeOfflinePoi
+import com.tracks.core.api.decodeOfflinePoiVocabulary
 import com.tracks.core.api.encodeOfflinePoi
+import com.tracks.core.api.encodeOfflinePoiVocabulary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.cos
 
 /**
  * The phone's own copy of the gazetteer, for the ground it has downloaded.
@@ -21,11 +26,11 @@ import java.io.File
  * `searchPoi` leans on the server's full-text and trigram indexes over
  * `poi_search` — real work Postgres does and a phone should not try to
  * reproduce. But someone standing at a trailhead with no signal still wants
- * to find "crescent lake" among the places near a region they downloaded, and
+ * to find "crescent lake", or the springs, in an area they downloaded, and
  * no search at all offline is a worse answer than a plainer one. This is
- * that plainer one: everything named inside a downloaded region's bounds,
- * kept as a flat file and scored with nothing cleverer than a substring
- * match.
+ * that plainer one: everything named inside a downloaded area's bounds, kept
+ * as a flat file, names scored with nothing cleverer than a substring match,
+ * and categories read with the server's own table (sent with the export).
  *
  * ## Where it lives
  *
@@ -35,71 +40,123 @@ import java.io.File
  * OpenStreetMap and GNIS — with nothing about the user in it, and putting it
  * through SQLCipher would buy nothing.
  *
- * ## Merging across regions
+ * ## Merging across areas
  *
- * Two downloaded regions can overlap, so a download does not replace what is
+ * Two downloaded areas can overlap, so a download does not replace what is
  * already on disk — it merges by [OfflinePoi.id], the server's own primary
  * key and the one thing two independent exports of the same point are
  * guaranteed to agree on. The fresh copy wins a conflict, on the off chance
- * the gazetteer itself changed between two downloads.
+ * the gazetteer itself changed between two downloads. Taking an area off the
+ * phone drops what no remaining area covers ([retainWithin]).
  */
 class OfflinePoiData(context: Context) {
 
     private val file = File(context.applicationContext.filesDir, "offline_poi.json")
+    private val vocabularyFile = File(context.applicationContext.filesDir, "offline_poi_vocabulary.json")
 
     @Volatile
     private var cache: List<OfflinePoi>? = null
 
+    @Volatile
+    private var vocabularyCache: OfflinePoiVocabulary? = null
+
     /**
-     * Bring down everything named inside a box.
+     * Bring down everything named inside a box, in pieces the server accepts
+     * ([offlineChunks]): an area can be a whole state, and the server's cap is
+     * 3° a side.
      *
      * Non-fatal by design, like [com.tracks.app.map.OfflineRoutingData]'s own
-     * download — a region's map and routing data are the thing the user asked
-     * for, and this is a convenience on top that a phone can perfectly well
-     * work without. False means only that offline search will not cover this
-     * area; nothing else about the download failed. Rejected outright by the
-     * server for a box wider than a few degrees, the same limit
-     * [TracksClient.routingDataManifest] enforces and this treats the same
-     * non-fatal way, rather than chunking a big region into many requests.
+     * download — an area's map is the thing the user asked for, and this is a
+     * convenience on top. What did arrive is kept even when a piece failed;
+     * false means the area is not wholly covered yet, and the caller asks
+     * again on its next run.
      */
     suspend fun download(client: TracksClient, west: Double, south: Double, east: Double, north: Double): Boolean {
-        val export = runCatching { client.offlinePoi(west, south, east, north) }
-            .onFailure { Log.w(TAG, "offline POI export failed", it) }
-            .getOrNull() ?: return false
+        val fresh = HashMap<Long, OfflinePoi>()
+        var vocabulary: OfflinePoiVocabulary? = null
+        var complete = true
+        for ((w, s, e, n) in offlineChunks(west, south, east, north)) {
+            val export = runCatching { client.offlinePoi(w, s, e, n) }
+                .onFailure { Log.w(TAG, "offline POI export failed", it) }
+                .getOrNull()
+            if (export == null) {
+                complete = false
+                continue
+            }
+            export.points.forEach { fresh[it.id] = it }
+            if (export.categories.isNotEmpty()) vocabulary = OfflinePoiVocabulary(export.categories, export.filler)
+        }
+        if (fresh.isEmpty() && vocabulary == null) return false
 
         withContext(Dispatchers.IO) {
-            val merged = (export.points + loadFromDisk()).distinctBy { it.id }
-            // Written to a scratch name and moved into place, so a process
-            // killed mid-write cannot leave a truncated file that fails to
-            // decode on the next search.
-            val part = File(file.parentFile, file.name + ".part")
-            part.writeText(encodeOfflinePoi(merged))
-            part.renameTo(file)
+            if (fresh.isNotEmpty()) {
+                write(file, encodeOfflinePoi(fresh.values + loadFromDisk().filter { it.id !in fresh }))
+            }
+            vocabulary?.let { write(vocabularyFile, encodeOfflinePoiVocabulary(it)) }
         }
         cache = null
-        return true
+        vocabularyCache = null
+        return complete
+    }
+
+    /**
+     * Keep only the points inside [boxes] (each west, south, east, north):
+     * those of an area taken off the phone are otherwise searched forever.
+     */
+    suspend fun retainWithin(boxes: List<List<Double>>) = withContext(Dispatchers.IO) {
+        if (!file.isFile) return@withContext
+        val kept = loadFromDisk().filter { p -> boxes.any { b -> p.lng in b[0]..b[2] && p.lat in b[1]..b[3] } }
+        if (kept.isEmpty()) clear() else write(file, encodeOfflinePoi(kept))
+        cache = null
     }
 
     /**
      * The best matches for [query] among whatever has been downloaded.
      *
-     * Ranked with nothing the server's own `/search` has: no full-text index,
-     * no trigram similarity, no viewport bias — a name that starts with the
-     * query wins over one that merely contains it, and among equal matches
-     * the shorter name wins, which is most of what makes "glen" find "Glen"
-     * before "Glen Pass Winter Recreation Area". Good enough to find a
-     * trailhead in a few hundred names; not a replacement for the real thing
-     * when there is a server to ask, which is why [MapToolsViewModel] only
-     * reaches this when the network attempt has already failed.
+     * A category ("cafes", "nearest springs") is answered as the server
+     * answers it, nearest to [nearLat]/[nearLng] first, and reported as one so
+     * the map can mark them. Anything else is a name, ranked with none of the
+     * server's machinery — see [rankOfflinePoi]. Not a replacement for the
+     * real thing when there is a server to ask, which is why
+     * [com.tracks.app.ui.map.MapToolsViewModel] only reaches this when the
+     * network attempt has already failed.
      */
-    suspend fun search(query: String, limit: Int = 10): List<PoiHit> = withContext(Dispatchers.Default) {
-        rankOfflinePoi(points(), query, limit).map { it.asHit() }
-    }
+    suspend fun search(query: String, nearLat: Double? = null, nearLng: Double? = null, limit: Int = 10): PoiSearch =
+        withContext(Dispatchers.Default) {
+            val points = points()
+            val kinds = matchOfflineCategory(vocabulary(), query)
+            if (kinds != null) {
+                val found = points.filter { it.isOneOf(kinds) }
+                val ranked = if (nearLat != null && nearLng != null) found.sortedBy { distance2(it, nearLat, nearLng) } else found
+                PoiSearch(query.trim(), ranked.take(limit).map { it.asHit() })
+            } else {
+                PoiSearch(null, rankOfflinePoi(points, query, limit, nearLat, nearLng).map { it.asHit() })
+            }
+        }
+
+    /**
+     * Every match of a category inside the box, nearest its middle first and
+     * capped as the server caps them: the map's marks, with no server to ask.
+     * A null category is a query that names a place, which marks nothing.
+     */
+    suspend fun inView(query: String, west: Double, south: Double, east: Double, north: Double): PoiSearch =
+        withContext(Dispatchers.Default) {
+            val kinds = matchOfflineCategory(vocabulary(), query)
+                ?: return@withContext PoiSearch(null, emptyList())
+            val midLat = (south + north) / 2
+            val midLng = (west + east) / 2
+            val hits = points()
+                .filter { it.lng in west..east && it.lat in south..north && it.isOneOf(kinds) }
+                .sortedBy { distance2(it, midLat, midLng) }
+                .take(IN_VIEW_CAP)
+                .map { it.asHit() }
+            PoiSearch(query.trim(), hits)
+        }
 
     /** Bytes on disk, for a downloads sheet that wants to say what this cost. */
-    fun storedBytes(): Long = file.length()
+    fun storedBytes(): Long = file.length() + vocabularyFile.length()
 
-    /** Forget every downloaded point. Shared across regions, like the routing data. */
+    /** Forget every downloaded point. Shared across areas, like the routing data. */
     fun clear(): Boolean {
         cache = null
         return !file.exists() || file.delete()
@@ -112,33 +169,80 @@ class OfflinePoiData(context: Context) {
         return loaded
     }
 
+    private suspend fun vocabulary(): OfflinePoiVocabulary {
+        vocabularyCache?.let { return it }
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                if (!vocabularyFile.isFile) OfflinePoiVocabulary() else decodeOfflinePoiVocabulary(vocabularyFile.readText())
+            }.getOrDefault(OfflinePoiVocabulary())
+        }
+        vocabularyCache = loaded
+        return loaded
+    }
+
     private fun loadFromDisk(): List<OfflinePoi> = runCatching {
         if (!file.isFile) emptyList() else decodeOfflinePoi(file.readText())
     }.getOrDefault(emptyList())
 
+    // Written to a scratch name and moved into place, so a process killed
+    // mid-write cannot leave a truncated file that fails to decode on the
+    // next search.
+    private fun write(target: File, text: String) {
+        val part = File(target.parentFile, target.name + ".part")
+        part.writeText(text)
+        part.renameTo(target)
+    }
+
+    private fun OfflinePoi.isOneOf(kinds: Set<String>) =
+        kind?.lowercase() in kinds || detail?.lowercase() in kinds
+
     private fun OfflinePoi.asHit() = PoiHit(
         name = name,
-        description = kind?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }.orEmpty(),
+        description = (detail ?: kind)?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }.orEmpty(),
         lat = lat,
         lng = lng,
     )
 
     private companion object {
         const val TAG = "TracksOfflinePoi"
+
+        /** The server's `_IN_VIEW_CAP`, so a capped view reads the same offline. */
+        const val IN_VIEW_CAP = 300
     }
+}
+
+/** Squared distance in degrees, longitude scaled to the latitude: an ordering, not a length. */
+private fun distance2(p: OfflinePoi, lat: Double, lng: Double): Double {
+    val dx = (p.lng - lng) * cos(Math.toRadians(lat))
+    val dy = p.lat - lat
+    return dx * dx + dy * dy
 }
 
 /**
  * Rank [candidates] against [query], best match first.
  *
+ * A name that is the query wins over one that starts with it, which wins
+ * over one that merely contains it. Among equals, the nearer to
+ * [nearLat]/[nearLng] wins when there is a position — an index of a whole
+ * state holds a thousand names starting "Lake" — and otherwise the shorter,
+ * which is most of what makes "glen" find "Glen Mountain" before "Glen Pass
+ * Winter Recreation Area".
+ *
  * A free function rather than a private method, so [OfflinePoiData.search]'s
- * only untested part is the file I/O around it — the ranking itself is pure
- * and worth checking without a `Context` or a filesystem in the way. See
- * [OfflinePoiData.search]'s own doc comment for what "best" means here.
+ * only untested part is the file I/O around it.
  */
-internal fun rankOfflinePoi(candidates: List<OfflinePoi>, query: String, limit: Int = 10): List<OfflinePoi> {
+internal fun rankOfflinePoi(
+    candidates: List<OfflinePoi>,
+    query: String,
+    limit: Int = 10,
+    nearLat: Double? = null,
+    nearLng: Double? = null,
+): List<OfflinePoi> {
     val needle = query.trim().lowercase()
     if (needle.isEmpty()) return emptyList()
+    val tiebreak: (OfflinePoi) -> Double =
+        if (nearLat != null && nearLng != null) { p -> distance2(p, nearLat, nearLng) }
+        else { p -> p.name.length.toDouble() }
     return candidates.asSequence()
         .mapNotNull { point ->
             val name = point.name.lowercase()
@@ -148,10 +252,44 @@ internal fun rankOfflinePoi(candidates: List<OfflinePoi>, query: String, limit: 
                 name.contains(needle) -> 1
                 else -> return@mapNotNull null
             }
-            Triple(point, score, point.name.length)
+            point to score
         }
-        .sortedWith(compareByDescending<Triple<OfflinePoi, Int, Int>> { it.second }.thenBy { it.third })
+        .sortedWith(compareByDescending<Pair<OfflinePoi, Int>> { it.second }.thenBy { tiebreak(it.first) })
         .take(limit)
         .map { it.first }
         .toList()
+}
+
+/**
+ * The kinds [query] asks for, lower-cased, or null when it names a place.
+ *
+ * The server's `match_category` (backend/app/routes/poi/categories.py), on
+ * its own table: the whole query, once filler words are dropped, must be a
+ * phrase in it, as typed or with its last word made singular ("gas
+ * stations"). The server's near-miss pass for typos is not repeated here;
+ * offline, "campgound" is a name search that finds nothing.
+ */
+internal fun matchOfflineCategory(vocabulary: OfflinePoiVocabulary, query: String): Set<String>? {
+    if (vocabulary.categories.isEmpty()) return null
+    val filler = vocabulary.filler.toSet()
+    val stripped = query.lowercase().replace(NOT_WORD, " ")
+        .split(' ').filter { it.isNotEmpty() && it !in filler }
+    if (stripped.isEmpty()) return null
+    for (candidate in phraseForms(stripped)) {
+        vocabulary.categories[candidate]?.let { kinds -> return kinds.map { it.lowercase() }.toSet() }
+    }
+    return null
+}
+
+private val NOT_WORD = Regex("[^a-z0-9 ]+")
+
+/** The phrase, and the phrase with its last word made singular — the server's `_forms`. */
+private fun phraseForms(words: List<String>): List<String> {
+    val last = words.last()
+    val singular = buildList {
+        if (last.endsWith("ies") && last.length > 4) add(last.dropLast(3) + "y")
+        if (last.endsWith("es") && last.length > 4) add(last.dropLast(2))
+        if (last.endsWith("s") && !last.endsWith("ss") && last.length > 3) add(last.dropLast(1))
+    }
+    return listOf(words.joinToString(" ")) + singular.map { (words.dropLast(1) + it).joinToString(" ") }
 }

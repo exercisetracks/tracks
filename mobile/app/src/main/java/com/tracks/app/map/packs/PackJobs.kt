@@ -24,10 +24,12 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.tracks.app.R
 import com.tracks.app.TracksApplication
+import com.tracks.app.map.offlineChunks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.launch
 
 /**
@@ -59,7 +61,10 @@ object PackJobs {
         val store = (context.applicationContext as TracksApplication).container.packs
         val wifiOnly = store.state.value.settings.wifiOnly
         val waitingOnServer = com.tracks.app.map.PendingRegions.requests(context).isNotEmpty()
-        if (store.pending().isEmpty() && !waitingOnServer) return
+        // Routing data and places come after an area's maps, so an area whose
+        // maps are all in can still have work: without this, a place download
+        // that failed was never asked for again.
+        if (store.pending().isEmpty() && !waitingOnServer && store.extrasDue().isEmpty()) return
         if (userInitiated && Build.VERSION.SDK_INT >= 34) {
             val ok = runCatching {
                 val info = JobInfo.Builder(JOB_ID, ComponentName(context, PackJobService::class.java))
@@ -203,19 +208,32 @@ object PackJobs {
      * all in. Run here, by the job, rather than by the screen that started
      * the download: that screen is usually closed long before a state's packs
      * finish, and these used to be skipped whenever it was (audit F6).
-     * Best effort: a failure leaves a good offline map that routes and
-     * searches through the server instead, and is tried again next run.
+     *
+     * Both are asked for in pieces the server accepts ([offlineChunks]): its
+     * exports stop at 3° a side, and an area can be a state — which before
+     * this got neither, while being marked as having both. Best effort: a
+     * failure leaves a good offline map that routes and searches through the
+     * server instead, and is tried again next run.
      */
     private suspend fun fetchExtras(container: com.tracks.app.AppContainer) {
-        val s = container.packs.state.value
-        for (area in s.areas.filter { !it.extras }) {
-            if (!s.packsFor(area).all { it.current }) continue
+        for (area in container.packs.extrasDue()) {
+            val client = runCatching { container.client() }.getOrNull() ?: return
             val (w, so, e, n) = area.bbox
-            val ok = runCatching {
-                container.offlineRoutingData().download(container.client(), w, so, e, n).collect { }
-                container.offlinePoiData().download(container.client(), w, so, e, n)
-            }.isSuccess
-            if (ok) container.packs.markExtras(area.id)
+            if (area.routingVersion < PackStore.ROUTING_VERSION) {
+                val routed = offlineChunks(w, so, e, n).all { (cw, cs, ce, cn) ->
+                    // Each piece's manifest lists the profiles again; files
+                    // already on disk at their size are not fetched twice.
+                    val last = runCatching {
+                        container.offlineRoutingData().download(client, cw, cs, ce, cn).lastOrNull()
+                    }.getOrNull()
+                    last is com.tracks.app.map.OfflineRoutingData.Progress.Done
+                }
+                if (routed) container.packs.markRouted(area.id)
+            }
+            if (area.placesVersion < PackStore.PLACES_VERSION) {
+                val found = runCatching { container.offlinePoiData().download(client, w, so, e, n) }.getOrDefault(false)
+                if (found) container.packs.markPlaces(area.id)
+            }
         }
     }
 

@@ -265,6 +265,21 @@ def _forms(phrase: str) -> list[str]:
     return [phrase] + [" ".join(words[:-1] + [w]) for w in singular]
 
 
+def vocabulary() -> dict:
+    """The table and filler words, for a phone that matches categories offline.
+
+    Sent with `/maps/poi/offline` rather than copied into the phone's code, so
+    there is one table: a phrase added here is understood offline from the
+    next area download on. The near-miss pass above is the one part not
+    carried — a phone without it still reads "campgrounds" right, only not
+    "campgound".
+    """
+    return {
+        "categories": {k: list(v) for k, v in _CATEGORIES.items()},
+        "filler": sorted(_FILLER),
+    }
+
+
 def category_terms() -> list[str]:
     """Every phrase the search understands as a category. For tests and docs."""
     return list(_CATEGORIES)

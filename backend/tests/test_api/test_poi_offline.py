@@ -8,7 +8,7 @@ Deliberately not exercising ranking or bias the way `test_api`'s (absent)
 bbox and the same coarse filters `/features` already applies, and leaves
 scoring to the phone. The tests that matter are about what gets left in or
 out of that export, and about the size guard that keeps a phone from asking
-for a state at once.
+for a state at once (it asks in pieces instead).
 """
 import pytest
 
@@ -28,11 +28,11 @@ def headers(client):
 _next_id = iter(range(1, 10_000))
 
 
-def _poi(db, name="Spring", kind="spring", lat=40.0, lng=-150.0, min_zoom=12):
-    # An explicit id: BigInteger's autoincrement does not map onto SQLite's
-    # native rowid alias the way a plain Integer PK does, and the test suite
-    # runs against SQLite rather than the Postgres this table is designed for.
-    row = PoiSearch(id=next(_next_id), name=name, kind=kind, lat=lat, lng=lng, min_zoom=min_zoom)
+def _poi(db, name="Spring", kind="spring", lat=40.0, lng=-150.0, min_zoom=12, kind_detail=None):
+    # An explicit id, from a counter: the tests compare against each row's own
+    # id, so any unique value serves.
+    row = PoiSearch(id=next(_next_id), name=name, kind=kind, kind_detail=kind_detail,
+                    lat=lat, lng=lng, min_zoom=min_zoom)
     db.add(row)
     db.flush()
     return row
@@ -80,6 +80,29 @@ class TestOfflinePoi:
         resp = client.get("/maps/poi/offline?bbox=-150.6,39.6,-150.4,39.7", headers=headers)
 
         assert [p["id"] for p in resp.json()["points"]] == [real.id]
+
+    def test_a_detail_is_sent_only_where_it_says_more_than_the_kind(self, client, headers, db):
+        """"pizza" is a category the phone can only match on kind_detail; but
+        GNIS's "Summit" under "peak" says nothing new, and sending it on
+        every row would nearly double the export for nothing."""
+        pizza = _poi(db, name="Slice", kind="restaurant", kind_detail="pizza", lat=39.65, lng=-150.5)
+        peak = _poi(db, name="Bald Top", kind="peak", kind_detail="Peak", lat=39.65, lng=-150.5)
+        db.commit()
+
+        resp = client.get("/maps/poi/offline?bbox=-150.6,39.6,-150.4,39.7", headers=headers)
+
+        by_id = {p["id"]: p for p in resp.json()["points"]}
+        assert by_id[pizza.id]["detail"] == "pizza"
+        assert "detail" not in by_id[peak.id]
+
+    def test_the_category_table_comes_with_the_points(self, client, headers):
+        """Offline, the phone reads "cafes" from this rather than from a copy
+        of its own, which would drift from the server's the first time a
+        phrase was added to one and not the other."""
+        body = client.get("/maps/poi/offline?bbox=-150.6,39.6,-150.4,39.7", headers=headers).json()
+
+        assert body["categories"]["coffee"] == ["cafe", "coffee_shop"]
+        assert "nearest" in body["filler"]
 
     def test_rejects_an_area_too_large_to_export(self, client, headers):
         resp = client.get("/maps/poi/offline?bbox=-155,35,-145,45", headers=headers)

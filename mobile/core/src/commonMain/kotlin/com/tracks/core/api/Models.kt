@@ -536,7 +536,28 @@ data class PoiSearch(val category: String?, val hits: List<PoiHit>)
 @Serializable
 data class OfflinePoiExport(
     val points: List<OfflinePoi> = emptyList(),
+    /** The server's category table, phrase → kinds; empty from a server older than it. */
+    val categories: Map<String, List<String>> = emptyMap(),
+    /** Words a category query may carry around the category: "nearest", "any". */
+    val filler: List<String> = emptyList(),
 )
+
+/**
+ * What the phone needs to read a query as a category offline, kept beside the
+ * points it interprets. The server's own table, sent with every export, so a
+ * phrase added there is understood offline from the next download on.
+ */
+@Serializable
+data class OfflinePoiVocabulary(
+    val categories: Map<String, List<String>> = emptyMap(),
+    val filler: List<String> = emptyList(),
+)
+
+fun encodeOfflinePoiVocabulary(v: OfflinePoiVocabulary): String =
+    TracksJson.encodeToString(OfflinePoiVocabulary.serializer(), v)
+
+fun decodeOfflinePoiVocabulary(body: String): OfflinePoiVocabulary =
+    TracksJson.decodeFromString(OfflinePoiVocabulary.serializer(), body)
 
 /**
  * One named place, as compact as the export gets.
@@ -552,6 +573,8 @@ data class OfflinePoi(
     val kind: String? = null,
     val lat: Double,
     val lng: Double,
+    /** `kind_detail`, sent only where it says more than [kind]: "pizza" under "restaurant". */
+    val detail: String? = null,
 )
 
 /**
