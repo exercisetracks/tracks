@@ -10,6 +10,15 @@ actually did.
 Tracks logs its own GFDI frames, so for our own traffic you only need logcat.
 For Garmin's apps you need the HCI snoop log.
 
+The frames are the vendored stack's DEBUG lines, which are off unless asked
+for (on, they cost a quarter of the app's CPU while the watch talks). Turn
+them on, then force-stop and reopen Tracks, since each logger reads the
+switch once:
+
+```
+adb shell setprop log.tag.GB DEBUG     # and log.tag.GB INFO to turn it off again
+```
+
 1. Developer options → **Enable Bluetooth HCI snoop log** (Full, not Filtered).
 2. **Reboot the phone.** A Bluetooth off/on cycle is *not* enough on Android 17
    — without a reboot you get only `btsnooz_hci.log`, a ~60-packet ring buffer

@@ -158,8 +158,9 @@ The first step is the phone answering `https://tracks.invalid/ciq/config` over
 Bluetooth with the server, username and password. Nothing leaves the phone —
 `.invalid` is a reserved TLD that cannot resolve. The next two are the watch
 logging in to Navidrome and listing playlists *through the phone's proxy*,
-which only forwards to that one host. `adb logcat -s HttpHandler WatchHttpProxy`
-shows both.
+which only forwards to that one host. `adb logcat -s GB.HttpHandler WatchHttpProxy`
+shows both; the vendored stack's DEBUG lines ("Proxying … for the watch")
+need `adb shell setprop log.tag.GB DEBUG` and Tracks restarted first.
 
 | What you see | What it means |
 |---|---|

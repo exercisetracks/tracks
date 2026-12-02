@@ -175,14 +175,28 @@ public class GB {
         }
     }
 
+    private static final char[] HEX = "0123456789abcdef".toCharArray();
+
+    /**
+     * Lowercase hex, two digits a byte.
+     *
+     * By table, not `String.format("%02x")` per byte: the vendored protobuf
+     * handler logs every message it receives and sends at INFO, hex dump
+     * included, and while the watch streams a track to the phone (ten
+     * messages a second) formatting that hex was half of all the CPU the
+     * app used, on the Bluetooth thread.
+     */
     public static String hexdump(byte[] buffer, int offset, int length) {
         if (buffer == null) return "";
         int end = length == -1 ? buffer.length : Math.min(offset + length, buffer.length);
-        StringBuilder sb = new StringBuilder();
-        for (int i = offset; i < end; i++) {
-            sb.append(String.format("%02x", buffer[i]));
+        if (end <= offset) return "";
+        char[] out = new char[(end - offset) * 2];
+        for (int i = offset, o = 0; i < end; i++) {
+            int b = buffer[i] & 0xff;
+            out[o++] = HEX[b >>> 4];
+            out[o++] = HEX[b & 0x0f];
         }
-        return sb.toString();
+        return new String(out);
     }
 
     /**

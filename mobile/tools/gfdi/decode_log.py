@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Turn a Tracks logcat into a readable GFDI transcript.
 
-The app already logs every GFDI frame it sends and receives as hex — that is
+The app logs every GFDI frame it sends and receives as hex — that is
 Gadgetbridge's own debug logging, not something added for this — so for our
 own traffic there is nothing to capture at the HCI level. What was missing was
-a reader.
+a reader. That logging is off unless asked for: `adb shell setprop log.tag.GB
+DEBUG`, then restart Tracks (see docs/garmin-ble-protocol.md).
 
 The part that earns this tool: protobuf sub-messages the vendored .proto files
 do not describe get dropped from the generated lite classes' toString(), so an

@@ -66,21 +66,33 @@ class AndroidSlf4jProvider : SLF4JServiceProvider {
 /**
  * One logger, forwarding to [Log].
  *
- * Everything from DEBUG up is emitted. TRACE is not: the file-transfer code
- * traces every fragment of every file, which on a sync of twenty activities is
- * tens of thousands of lines and would push the interesting ones out of the
- * ring buffer — the exact failure this is meant to prevent.
+ * INFO and up are always emitted: that is where the vendored code reports
+ * what a sync did and what went wrong, which is what a bug report needs.
+ *
+ * DEBUG only when asked for, with `adb shell setprop log.tag.GB DEBUG` and the
+ * app restarted (it is read once, as each logger is made). Always on, it
+ * wrote a line for every packet the watch link sent or received, each one
+ * formatted first: a quarter of the app's CPU while the watch was talking,
+ * on every phone, for logs nobody was reading.
+ *
+ * TRACE never: the file-transfer code traces every fragment of every file,
+ * which on a sync of twenty activities is tens of thousands of lines and
+ * would push the interesting ones out of the ring buffer — the exact failure
+ * this is meant to prevent.
  */
 private class AndroidLogger(name: String) : LegacyAbstractLogger() {
 
     private val tag = tagFor(name)
+    // In JVM unit tests android.util.Log is a stub that throws; there the
+    // answer is "off", like an unset switch on a phone.
+    private val debug = runCatching { Log.isLoggable(DEBUG_SWITCH, Log.DEBUG) }.getOrDefault(false)
 
     init {
         this.name = name
     }
 
     override fun isTraceEnabled(): Boolean = false
-    override fun isDebugEnabled(): Boolean = true
+    override fun isDebugEnabled(): Boolean = debug
     override fun isInfoEnabled(): Boolean = true
     override fun isWarnEnabled(): Boolean = true
     override fun isErrorEnabled(): Boolean = true
@@ -108,6 +120,9 @@ private class AndroidLogger(name: String) : LegacyAbstractLogger() {
     }
 
     private companion object {
+        /** The one tag whose log level turns DEBUG on for the whole stack. */
+        const val DEBUG_SWITCH = "GB"
+
         /**
          * A logcat tag from a class name.
          *
