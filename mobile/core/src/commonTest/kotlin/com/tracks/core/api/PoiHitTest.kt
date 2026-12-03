@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.tracks.core.api
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -39,5 +41,16 @@ class PoiHitTest {
     @Test
     fun `with neither the search is unbiased`() {
         assertEquals(null, searchBias(null, null, null))
+    }
+
+    @Test
+    fun `a search kept to a place names it`() {
+        // So "No cafes in Fairview, GU" can be said, not "in or near the view"
+        // of a map looking somewhere else.
+        val body = Json.parseToJsonElement(
+            """{"features": [], "category": "cafes", "place": {"name": "Fairview, GU", "center": [-150.3, 40.0]}}""",
+        ).jsonObject
+        assertEquals("Fairview, GU", placeOf(body))
+        assertEquals(null, placeOf(Json.parseToJsonElement("""{"features": []}""").jsonObject))
     }
 }

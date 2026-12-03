@@ -1435,7 +1435,7 @@ class TracksClient(
                 searchBias(lat, lon, view)?.let { parameter("bbox", it) }
             }
         }
-        return PoiSearch(body["category"]?.jsonPrimitive?.contentOrNull, poiHits(body))
+        return PoiSearch(body["category"]?.jsonPrimitive?.contentOrNull, poiHits(body), placeOf(body))
     }
 
     /**
@@ -1453,7 +1453,7 @@ class TracksClient(
                 parameter("in_view", true)
             }
         }
-        return PoiSearch(body["category"]?.jsonPrimitive?.contentOrNull, poiHits(body))
+        return PoiSearch(body["category"]?.jsonPrimitive?.contentOrNull, poiHits(body), placeOf(body))
     }
 
     private fun poiHits(body: JsonObject): List<PoiHit> =
@@ -2030,3 +2030,7 @@ internal fun searchBias(lat: Double?, lon: Double?, view: BoundingBox?): String?
     }
     else -> null
 }
+
+/** The town or state a search was kept to ("cafes in Fairview, GU"), if any. */
+internal fun placeOf(body: JsonObject): String? =
+    (body["place"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull

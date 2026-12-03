@@ -922,7 +922,8 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
             val category = found.category
             _state.update {
                 it.copy(
-                    marked = if (category == null) null else MarkedSearch(query, category, found.hits, local = online == null),
+                    marked = if (category == null) null
+                        else MarkedSearch(query, category, found.hits, local = online == null, place = found.place),
                     // No category even offline: the phone has no saved
                     // places (or none from a server new enough to say what
                     // they are), so nothing could be marked without one.
@@ -2153,6 +2154,8 @@ data class MarkedSearch(
     val hits: List<PoiHit>,
     /** From the places downloaded with the phone's areas, not the server. */
     val local: Boolean = false,
+    /** The town or state the query named ("cafes in Fairview"), not the view. */
+    val place: String? = null,
 ) {
     /** The hits nearest [centre] first: a list to pick from is read top down. */
     fun nearestTo(centre: LatLng): List<PoiHit> {
