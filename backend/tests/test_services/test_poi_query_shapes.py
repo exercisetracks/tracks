@@ -69,6 +69,15 @@ class TestCategories:
         assert match_category("Spring Creek") is None
         assert match_category("Lake Marian") is None
 
+    def test_the_everyday_places_people_search_for_are_categories(self):
+        """Golf courses came back as name matches mixed with lakes and
+        peaks, because only "golf" was in the table."""
+        assert match_category("golf course") == ("golf_course",)
+        assert match_category("golf courses") == ("golf_course",)
+        assert match_category("disc golf") == ("disc_golf_course",)
+        assert "hairdresser" in match_category("barber")
+        assert "pitch" in match_category("sports fields")
+
     def test_an_unknown_word_is_not_a_category(self):
         assert match_category("hollowbrook") is None
 
