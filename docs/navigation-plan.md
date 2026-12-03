@@ -191,6 +191,14 @@ Both producers are held to the same goldens.
 
 **Offline:** an area's corners go to the phone with its places, in the same `/maps/poi/offline` export and the same chunks. The phone's offline search answers corners as the server does, so "High and Monroe" works with no signal inside downloaded areas.
 
+**Addresses** (December 2026) follow the same path. A third slim beside each extract keeps everything carrying `addr:housenumber` (`osmium_runner.ensure_addresses`). `street_addresses.build_for_area` stores each house as a point, with a building placed at the middle of its outline, in `street_addresses`.
+- "123 Maple St, Fairview" finds the mapped house (`routes/poi/addresses.py`).
+- A number nobody mapped is estimated between its nearest neighbours on the same side of the street. The estimate is labelled "≈" and `approximate`.
+- A town after the street, with or without a comma, picks between streets of the same name.
+- The phone receives the houses in the offline export and answers the same way (`OfflineAddresses`, a port held to the same cases).
+
+**Every area index** is listed in `map_builds.AREA_INDEXES` (places, corners, addresses), each with a version marker in the area's directory. An area that lacks one, or has an old version, is backfilled one index per pass after the build queue empties. Places come from the detail master's deepest zoom (`poi_indexer.index_area`), since an area keeps no tiles of its own. The startup reindex used to read per-area archives that no longer exist, and in doing so emptied the cafes, parks and fuel from search on every restart.
+
 ## The phone
 
 - **Guidance is an engine of its own**, `NavigationSession`, with no UI.
@@ -222,7 +230,8 @@ Both producers are held to the same goldens.
 **As built, the preview** (`com.tracks.app.map.PhoneDirections`, `ui/map/DirectionsViewModel.kt`, `DirectionsSheet.kt`, wording in `com.tracks.core.nav.DirectionsWords`):
 - **The phone routes first whenever it holds the data**, as route drawing does: a stop inside one of its areas, the mode's profile, the segments, and (for MTB) the public lands. Only then is the server asked. This reverses the earlier "server within 3 s, otherwise the phone": waiting on a weak signal before using what is on disk is the very case offline routing exists for, and both producers run the same engine, profiles and goldens, so the answer does not depend on which made it. The summary says "made on this phone" when it was.
 - **The pace model** is fetched from `GET /maps/route/pace`, kept in `nav/pace.json` and refreshed at most every 6 hours. A phone that never fetched it prices hikes with Tobler and keeps BRouter's times for bikes.
-- **The card** opens from **Directions** on a point's sheet, from the phone's location when it has one; otherwise the first tap fills the start. Taps and search picks fill empty stops while it is open. The modes, the 4x4 switch, the summary with arrival, the height profile (scrubbed along the line) and the turn list are the web's.
+- **The card** opens from **Directions** on a point's sheet, from the phone's location when it has one; otherwise the first tap fills the start. Taps and search picks fill empty stops while it is open.
+- **Tapping a stop opens its field**, as in a map app: suggestions from the map's search (the server, otherwise the areas saved on the phone), **Your location**, and **Choose on map**. A map tap while a field is open moves that stop. Your location uses the dot's fix. If there is none, it turns location on, asking first if needed, and fills the stop with the first fix. After 20 s without one, the card says so. The modes, the 4x4 switch, the summary with arrival, the height profile (scrubbed along the line) and the turn list are the web's.
 - **Open on phone** is offered once at the top of the Map tab ("Route from the web to …"); Show or dismiss clears the setting.
 - **How fast it arrives** (2026-12-03): the phone long-polls `/sync/wait` and pulls the moment the setting changes (`LiveSync`), while the app is open, or in the background while the watch link runs, on Wi-Fi with the battery saver off. Otherwise it arrives when the app is next opened. Each new route is announced once in the notification shade ("Route from the web", whose tap shows it on the map) and on the status pill (`PhoneRouteNotices`). The notification goes away when the route is shown or dismissed.
 - **The turn list is collapsed** under "Turn-by-turn · N steps", here and on the web, so the summary, the profile and Start come first.
@@ -233,6 +242,10 @@ Both producers are held to the same goldens.
 **As built** (`pages/maps/hooks/useDirections.js`, `components/DirectionsPanel.jsx`, wording in `utils/directions.js`):
 - **The directions card** takes the place card's slot. It opens from **Directions** under Draw, or from a place card (that place becomes the destination).
 - **Stops** are lettered and draggable on the map. While the card is open, a map click or a searched place (corners included) fills the next empty stop, instead of opening the place card. Stops can be added, removed and reversed.
+- **Each stop is a search field** (`StopField.jsx`) using the map's own search near the view: addresses, places, categories, corners and coordinates.
+  - Typed text stays a draft until a suggestion is picked.
+  - Emptying a field empties its stop, so the next click fills it.
+  - A picked stop that is off screen is brought into view.
 - **Modes** are a segmented control, each with its expected time. The chosen mode is asked for first, so its line draws as soon as it can. The others follow one at a time: BRouter would queue five at once anyway. A refusal that is the stops' doing (outside the areas, too far) is shown for every mode without asking again.
 - **The summary** shows time, distance, climb and descent, and where the time came from ("From your recent hikes").
 - **The turn list:** collapsed under "Turn-by-turn · N steps" until opened. Clicking a turn marks it on the line and flies there.
@@ -298,3 +311,7 @@ Updated as each part lands.
 - [x] Phone preview and offline directions: routing per mode on the phone, MTB closed land from the packs, the card, and the web's Open on phone offer
 - [x] Expected times on saved tracks, web and phone: priced from the track's height profile for its sport (`pace.profile_seconds`, `RoutePace.profileSeconds`, golden `profiles`)
 - [x] Phone navigation: the session, cues, service, banner, re-routing, the way back and arrival (unit-tested; not yet driven on a phone)
+- [x] Residential street names on the map (`labels_roads_minor`, z14+)
+- [x] Address search, online and offline, with estimates between mapped houses
+- [x] Stop fields on both cards: typed stops with suggestions; on the phone also Your location and Choose on map (web driven headlessly; phone not yet on a device)
+- [x] Places in search survive a restart (per-area index from the master; `AREA_INDEXES`)
