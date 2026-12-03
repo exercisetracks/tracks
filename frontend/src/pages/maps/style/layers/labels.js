@@ -320,6 +320,37 @@ export function buildLabels() {
         "text-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.25, 1],
       },
     },
+    // Street names: residential, unclassified and living streets from z14,
+    // where the basemap first carries their names (its z13 tiles drop them),
+    // and named service roads (alleys, a park's access road) from z16, where
+    // there is room for them beside the streets they leave. Without this layer
+    // a town's grid of streets had no names at all: only the through roads
+    // above were labelled.
+    {
+      id: "labels_roads_minor",
+      source: "basemap",
+      "source-layer": "roads",
+      type: "symbol",
+      minzoom: 14,
+      filter: ["all",
+        ["==", ["get", "kind"], "minor_road"],
+        ["has", "name"],
+        ["any",
+          ["!=", ["get", "kind_detail"], "service"],
+          [">=", ["zoom"], 16]]],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 14, 9.5, 17, 11.5],
+        "symbol-placement": "line",
+      },
+      paint: {
+        "text-color": COLORS.labels.road,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 2,
+        "text-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.25, 1],
+      },
+    },
     // POI icons and labels from poi_search DB (rendered via usePoiFeatures GeoJSON source).
     // Uses USGS quad-sheet style: raw symbol icons with name/elevation labels below.
     {

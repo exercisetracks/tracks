@@ -92,6 +92,8 @@ class PlaceLabelsTest {
     fun `road names follow Roads`() {
         assertFalse(layerVisibility(setOf("roads")).getValue("labels_roads_major"))
         assertTrue(layerVisibility(setOf("labels")).getValue("labels_roads_major"))
+        assertFalse(layerVisibility(setOf("roads")).getValue("labels_roads_minor"))
+        assertTrue(layerVisibility(setOf("labels")).getValue("labels_roads_minor"))
     }
 
     private fun switchedOff(publicLands: Boolean, labels: Boolean): Set<String> = buildSet {

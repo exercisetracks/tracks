@@ -45,7 +45,7 @@ export const LAYER_GROUPS = [
       // Road names go with the roads, as trail names go with Trails: under
       // Place Labels they hid with the town names and floated over a map
       // with its roads switched off.
-      "labels_roads_major",
+      "labels_roads_major", "labels_roads_minor",
     ],
     default: true,
   },
