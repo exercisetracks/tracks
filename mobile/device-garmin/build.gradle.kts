@@ -5,7 +5,6 @@ import com.google.protobuf.gradle.id
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.protobuf)
 }
@@ -20,8 +19,13 @@ val fitGeneratedSources: FileCollection =
 // It is not enough for kotlinc. The Kotlin compile task reads the Java source
 // roots for symbol resolution without inheriting their task dependencies, so on
 // a clean checkout it ran before the generator and failed on every `FitCourse`
-// and `FitWeather` the Kotlin here uses. Said explicitly instead.
-tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach {
+// and `FitWeather` the Kotlin here uses. Said explicitly instead. AGP 9's
+// annotation extraction for release builds reads the same roots the same way,
+// and Gradle refuses to run it without the dependency stated.
+tasks.matching {
+    (it.name.startsWith("compile") && it.name.endsWith("Kotlin")) ||
+        (it.name.startsWith("extract") && it.name.endsWith("Annotations"))
+}.configureEach {
     dependsOn(":fit-codegen:genFit")
 }
 
@@ -36,7 +40,7 @@ android {
     // This constrains only R and BuildConfig. Tracks' own classes in this
     // module still live in com.tracks.device.garmin.
     namespace = "nodomain.freeyourgadget.gadgetbridge"
-    compileSdk = 35
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig { minSdk = 26 }
     compileOptions {
         // 17, not 11 like the rest of the project: the generated FIT message
@@ -46,7 +50,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 
     testOptions {
         unitTests {
@@ -65,6 +68,10 @@ android {
         // Same package names, different directory.
         // The protobuf plugin already picks up src/main/proto by default.
         java.srcDirs("src/main/java", "src/compat/java")
+        // AGP 9 compiles Kotlin itself and reads .kt files only from the
+        // Kotlin directories, which no longer follow java.srcDirs: the shims
+        // written in Kotlin (TextSanitizer.kt) went unseen without this.
+        kotlin.srcDirs("src/main/java", "src/compat/java")
         java.srcDir(fitGeneratedSources)
         // The SLF4J ServiceLoader registration. Named explicitly because the
         // default for an Android library is src/main/resources only when it
@@ -103,6 +110,7 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.robolectric)
 }
@@ -115,4 +123,13 @@ tasks.withType<Test>().configureEach {
     inputs.file(rootProject.file("vendor/gadgetbridge.lock"))
     inputs.dir("src/main/java/nodomain")
     inputs.dir("src/main/proto")
+}
+
+// AGP 9 compiles Kotlin itself (the kotlin-android plugin is gone), and the
+// JVM target moved from android.kotlinOptions to the Kotlin extension. It
+// matches compileOptions above, or Gradle rejects the pair as inconsistent.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }

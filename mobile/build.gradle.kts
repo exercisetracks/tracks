@@ -7,16 +7,16 @@
 //
 // This is not stylistic. The Kotlin Multiplatform plugin already drags the
 // Kotlin Gradle plugin onto the classpath, so a module asking for
-// `kotlin.android` with its own version fails with "already on the classpath
+// another Kotlin plugin with its own version fails with "already on the classpath
 // with an unknown version" — resolvable only by hoisting the declarations here.
 plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.serialization) apply false
-    alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.kotlin.parcelize) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.sqldelight) apply false
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.android.kmp.library) apply false
     alias(libs.plugins.protobuf) apply false
 }

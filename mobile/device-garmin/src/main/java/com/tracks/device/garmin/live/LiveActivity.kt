@@ -85,7 +85,7 @@ object LiveActivity {
      * heard (onStatus) and the start not: the watch says nothing when one
      * begins, it just starts reporting.
      */
-    fun onPositions(points: List<Point>) = synchronized(this) {
+    fun onPositions(points: List<Point>): Unit = synchronized(this) {
         if (points.isEmpty()) return
         val prev = _track.value
         val fresh = prev.status == Status.OFF || prev.status == Status.STOPPED
@@ -106,7 +106,7 @@ object LiveActivity {
      * so far. It replaces what came before it and keeps any live reports newer
      * than its last point.
      */
-    fun onTrackSoFar(points: List<Point>) = synchronized(this) {
+    fun onTrackSoFar(points: List<Point>): Unit = synchronized(this) {
         if (points.isEmpty()) return
         val prev = _track.value
         val lastTime = points.last().epochSeconds

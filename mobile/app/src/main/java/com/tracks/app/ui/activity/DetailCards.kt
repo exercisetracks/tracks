@@ -33,20 +33,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.patrykandpatrick.vico.compose.common.Fill
+import androidx.compose.ui.graphics.RectangleShape
+import com.tracks.app.ui.components.BandedLineFill
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
-import com.patrykandpatrick.vico.compose.cartesian.axis.rememberStart
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
 import com.patrykandpatrick.vico.compose.common.ProvideVicoTheme
-import com.patrykandpatrick.vico.compose.common.fill
-import com.patrykandpatrick.vico.compose.common.shader.verticalGradient
-import com.patrykandpatrick.vico.core.cartesian.data.CartesianLayerRangeProvider
-import com.patrykandpatrick.vico.core.cartesian.data.CartesianValueFormatter
-import com.patrykandpatrick.vico.core.common.shape.Shape
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.tracks.app.ui.dashboard.axisGutter
-import com.patrykandpatrick.vico.core.common.shader.ShaderProvider
 import com.tracks.app.ui.components.chartPopupColors
 import com.tracks.app.ui.components.claimInspectDrags
 import com.tracks.app.ui.components.drawInspection
@@ -54,10 +52,10 @@ import com.tracks.app.ui.components.holdToInspect
 import com.tracks.app.ui.components.rememberChartMarker
 import com.tracks.app.ui.components.wholeOrOneDecimal
 import com.patrykandpatrick.vico.compose.m3.common.rememberM3VicoTheme
-import com.patrykandpatrick.vico.core.cartesian.axis.VerticalAxis
-import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
-import com.patrykandpatrick.vico.core.cartesian.data.lineSeries
-import com.patrykandpatrick.vico.core.cartesian.layer.LineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.lineSeries
+import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
 import com.tracks.app.ui.components.fittedScrollState
 import com.tracks.app.ui.components.fittedZoomState
 import com.tracks.app.ui.dashboard.specColor
@@ -160,9 +158,9 @@ private fun StreamChart(
         rememberZoneLine(yMin, yMax, zones)
     } else {
         LineCartesianLayer.rememberLine(
-            fill = LineCartesianLayer.LineFill.single(fill(color)),
+            fill = LineCartesianLayer.LineFill.single(Fill(color)),
             areaFill = if (filled) {
-                LineCartesianLayer.AreaFill.single(fill(color.copy(alpha = 0.20f)))
+                LineCartesianLayer.AreaFill.single(Fill(color.copy(alpha = 0.20f)))
             } else {
                 null
             },
@@ -225,9 +223,9 @@ private fun StreamChart(
                         // and "140" and leaves the reader to interpolate.
                         startAxis = VerticalAxis.rememberStart(
                             guideline = rememberAxisGuidelineComponent(
-                                fill = fill(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                                fill = Fill(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                                 thickness = 1.dp,
-                                shape = Shape.Rectangle,
+                                shape = RectangleShape,
                             ),
                             valueFormatter = StreamAxisFormatter,
                             // By step, not count: see `fixedTicks` on the
@@ -283,13 +281,11 @@ internal fun rememberZoneLine(yMin: Double, yMax: Double, zones: List<ZoneRange>
     }
     if (colors.size < 2) {
         return LineCartesianLayer.rememberLine(
-            fill = LineCartesianLayer.LineFill.single(fill(colors.firstOrNull() ?: MaterialTheme.colorScheme.error)),
+            fill = LineCartesianLayer.LineFill.single(Fill(colors.firstOrNull() ?: MaterialTheme.colorScheme.error)),
         )
     }
     return LineCartesianLayer.rememberLine(
-        fill = LineCartesianLayer.LineFill.single(
-            fill(ShaderProvider.verticalGradient(colors.toTypedArray(), stops.toFloatArray())),
-        ),
+        fill = remember(colors, stops) { BandedLineFill(colors.toList(), stops.toList()) },
     )
 }
 

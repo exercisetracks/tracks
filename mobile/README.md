@@ -62,9 +62,11 @@ cd mobile
 ```
 
 Needs `local.properties` with `sdk.dir=$HOME/Android/Sdk` (git-ignored; Android
-Studio writes it, or write it by hand). Targets **compileSdk 35 / minSdk 26** —
-Gadgetbridge supports 23, but the BLE and foreground-service APIs this app leans
-on are far less painful from 26 up.
+Studio writes it, or write it by hand). Compiles against **API 37.2**, targets
+**35**, and runs from **26** — Gadgetbridge supports 23, but the BLE and
+foreground-service APIs this app leans on are far less painful from 26 up. The
+37.2 platform is what Compose and Navigation now require to compile against;
+the first build downloads it into the SDK if the licence there is accepted.
 
 The debug APK is ~34 MB, almost all of it SQLCipher's native libraries for four
 ABIs. Release builds should split by ABI; nobody needs all four.

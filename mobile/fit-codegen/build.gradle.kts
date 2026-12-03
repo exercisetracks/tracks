@@ -52,7 +52,7 @@ val manualMessagesDir: File =
     project(":device-garmin").projectDir
         .resolve("src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/garmin/fit")
 
-val genFit by tasks.registering(JavaExec::class) {
+val genFit = tasks.register<JavaExec>("genFit") {
     group = "build"
     description = "Generate FIT message classes from Garmin's profile JSON"
 

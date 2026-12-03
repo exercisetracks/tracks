@@ -265,7 +265,10 @@ class LocalLibrary(
      * reader of every day ([LocalMetrics.dailyMetrics]) to tell whether what
      * it read last is still current without reading it again.
      */
-    fun dayStamp(): Pair<Long, Long> = q.dayStamp().executeAsOne().let { it.days to it.last_row }
+    fun dayStamp(): Pair<Long, Long> =
+        // last_row is coalesced in the query; SQLDelight 2.4 still types a
+        // CAST as nullable.
+        q.dayStamp().executeAsOne().let { it.days to (it.last_row ?: 0L) }
 
     /**
      * The day [startedAt] fell on in the account's [zone], as `YYYY-MM-DD` —

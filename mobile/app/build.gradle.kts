@@ -7,13 +7,15 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
 android {
     namespace = "com.tracks.app"
-    compileSdk = 35
+    // 37.2, not 37: Compose 1.13 and Navigation 2.10 declare 37.1 as their
+    // floor, and AGP fetches the platform itself. Compiling against it changes
+    // nothing at runtime — that is targetSdk's job, below.
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         // The app's identity on every store and every phone, so it can never
@@ -35,7 +37,7 @@ android {
         // The app is in English only, so the translations its libraries carry
         // (androidx and Material in some eighty languages) would only ever put
         // an English screen around a translated dialog button. About 0.5 MB.
-        resourceConfigurations += "en"
+        androidResources.localeFilters += "en"
     }
 
     /**
@@ -120,10 +122,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
-    kotlinOptions {
-        jvmTarget = "11"
-    }
-
     testOptions {
         unitTests {
             // The stub android.jar throws on every call, including
@@ -187,6 +185,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.core)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -252,6 +251,7 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     // BackupFixtureTest reads spec/fixtures/backup.json; core has it, but as `implementation`.
     testImplementation(libs.kotlinx.serialization.json)
@@ -265,4 +265,13 @@ dependencies {
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     debugImplementation(libs.compose.ui.test.manifest)
+}
+
+// AGP 9 compiles Kotlin itself (the kotlin-android plugin is gone), and the
+// JVM target moved from android.kotlinOptions to the Kotlin extension. It
+// matches compileOptions above, or Gradle rejects the pair as inconsistent.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+    }
 }

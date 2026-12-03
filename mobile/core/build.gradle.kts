@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.sqldelight)
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.android.kmp.library)
 }
 
 kotlin {
@@ -23,7 +23,19 @@ kotlin {
     // toolchain compiles WITH JDK 21, but Android's Java compilation targets 11,
     // and Gradle rejects the pair as inconsistent. Compiling with a new JDK for
     // an older bytecode target is the normal arrangement here.
-    androidTarget {
+    //
+    // The Android target is configured inside `kotlin { }`, not in a top-level
+    // `android { }`: AGP 9 builds a multiplatform module's Android side with
+    // its own plugin (com.android.kotlin.multiplatform.library), whose only
+    // extension is this one.
+    android {
+        namespace = "com.tracks.core"
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
+        // Android 8.0. Gadgetbridge supports 23, but the BLE and
+        // foreground-service APIs this app relies on are far less painful from
+        // 26 up, and 23-25 is a vanishing share of devices that can pair a
+        // modern watch anyway.
+        minSdk = 26
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
         }
@@ -56,7 +68,7 @@ kotlin {
     applyDefaultHierarchyTemplate()
 
     sourceSets {
-        val jvmSharedMain by creating {
+        val jvmSharedMain = create("jvmSharedMain") {
             dependsOn(commonMain.get())
         }
         jvmMain.get().dependsOn(jvmSharedMain)
@@ -120,22 +132,6 @@ sqldelight {
             // included). SQLCipher and sqlite-jdbc both ship JSON1.
             module(libs.sqldelight.json.module.get().toString())
         }
-    }
-}
-
-android {
-    namespace = "com.tracks.core"
-    compileSdk = 35
-    defaultConfig {
-        // Android 8.0. Gadgetbridge supports 23, but the BLE and
-        // foreground-service APIs this app relies on are far less painful from
-        // 26 up, and 23-25 is a vanishing share of devices that can pair a
-        // modern watch anyway.
-        minSdk = 26
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
     }
 }
 

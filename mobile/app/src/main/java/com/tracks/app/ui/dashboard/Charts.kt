@@ -35,12 +35,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.patrykandpatrick.vico.compose.common.Fill
+import androidx.compose.ui.graphics.RectangleShape
+import com.tracks.app.ui.components.BandedLineFill
+import androidx.compose.ui.graphics.Brush
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
-import com.patrykandpatrick.vico.compose.cartesian.axis.rememberBottom
-import com.patrykandpatrick.vico.compose.cartesian.axis.fixed
-import com.patrykandpatrick.vico.compose.cartesian.axis.rememberEnd
-import com.patrykandpatrick.vico.compose.cartesian.axis.rememberStart
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberColumnCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
@@ -49,26 +49,23 @@ import com.tracks.app.ui.components.claimInspectDrags
 import com.tracks.app.ui.components.rememberChartMarker
 import com.patrykandpatrick.vico.compose.common.ProvideVicoTheme
 import com.patrykandpatrick.vico.compose.common.component.rememberLineComponent
-import com.patrykandpatrick.vico.compose.common.fill
-import com.patrykandpatrick.vico.compose.common.shader.verticalGradient
 import com.patrykandpatrick.vico.compose.m3.common.rememberM3VicoTheme
-import com.patrykandpatrick.vico.core.cartesian.axis.Axis
-import com.patrykandpatrick.vico.core.cartesian.axis.HorizontalAxis
-import com.patrykandpatrick.vico.core.cartesian.axis.VerticalAxis
-import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
-import com.patrykandpatrick.vico.core.cartesian.data.CartesianLayerRangeProvider
-import com.patrykandpatrick.vico.core.cartesian.data.CartesianValueFormatter
-import com.patrykandpatrick.vico.core.cartesian.data.lineSeries
-import com.patrykandpatrick.vico.core.cartesian.data.columnSeries
-import com.patrykandpatrick.vico.core.cartesian.decoration.Decoration
-import com.patrykandpatrick.vico.core.cartesian.decoration.HorizontalBox
-import com.patrykandpatrick.vico.core.cartesian.decoration.HorizontalLine
-import com.patrykandpatrick.vico.core.cartesian.layer.ColumnCartesianLayer
-import com.patrykandpatrick.vico.core.cartesian.layer.LineCartesianLayer
-import com.patrykandpatrick.vico.core.common.component.LineComponent
-import com.patrykandpatrick.vico.core.common.component.ShapeComponent
-import com.patrykandpatrick.vico.core.common.data.ExtraStore
-import com.patrykandpatrick.vico.core.common.shader.ShaderProvider
+import com.patrykandpatrick.vico.compose.cartesian.axis.Axis
+import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
+import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
+import com.patrykandpatrick.vico.compose.cartesian.data.lineSeries
+import com.patrykandpatrick.vico.compose.cartesian.data.columnSeries
+import com.patrykandpatrick.vico.compose.cartesian.decoration.Decoration
+import com.patrykandpatrick.vico.compose.cartesian.decoration.HorizontalBox
+import com.patrykandpatrick.vico.compose.cartesian.decoration.HorizontalLine
+import com.patrykandpatrick.vico.compose.cartesian.layer.ColumnCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
+import com.patrykandpatrick.vico.compose.common.component.LineComponent
+import com.patrykandpatrick.vico.compose.common.component.ShapeComponent
+import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import com.tracks.app.ui.components.DateAxisFormatter
 import com.tracks.app.ui.components.Explain
 import com.tracks.app.ui.components.InfoTip
@@ -79,7 +76,6 @@ import com.tracks.app.ui.components.fittedScrollState
 import com.tracks.app.ui.components.fittedZoomState
 import com.tracks.core.api.TrainingLoadPoint
 import com.tracks.core.api.WeeklyVolumePoint
-import com.patrykandpatrick.vico.core.common.shape.CorneredShape
 import com.tracks.core.spec.tsbBandFor
 import com.tracks.core.spec.tsbBands
 import java.time.LocalDate
@@ -416,7 +412,7 @@ private fun rememberFormZones(low: Double, high: Double): List<Decoration> =
             if (from >= to) return@mapNotNull null
             HorizontalBox(
                 y = { from..to },
-                box = ShapeComponent(fill = fill(specColor(band.bg))),
+                box = ShapeComponent(fill = Fill(specColor(band.bg))),
             )
         }
     }
@@ -470,22 +466,15 @@ private fun rememberZoneColoredLine(
     }
 
     return LineCartesianLayer.rememberLine(
-        fill = LineCartesianLayer.LineFill.single(
-            fill(
-                ShaderProvider.verticalGradient(
-                    colors.toTypedArray(),
-                    stops.toFloatArray(),
-                ),
-            ),
-        ),
+        fill = remember(colors, stops) { BandedLineFill(colors.toList(), stops.toList()) },
         // The same stroke every other line on both tabs uses — see [lineSpec].
         // This one cannot go through it because its fill is a gradient rather
         // than a colour, which is the whole point of it.
         stroke = LineCartesianLayer.LineStroke.Continuous(
-            thicknessDp = LINE_THICKNESS_DP,
-            cap = android.graphics.Paint.Cap.ROUND,
+            thickness = LINE_THICKNESS,
+            cap = StrokeCap.Round,
         ),
-        pointConnector = GentleConnector,
+        interpolator = GentleInterpolator,
     )
 }
 
@@ -497,7 +486,7 @@ private fun rememberZeroLine(): List<Decoration> {
         listOf(
             HorizontalLine(
                 y = { 0.0 },
-                line = LineComponent(fill = fill(color), thicknessDp = 1f),
+                line = LineComponent(fill = Fill(color), thickness = 1.dp),
             ),
         )
     }
@@ -631,27 +620,27 @@ private fun lineSpec(
     dotted: Boolean = false,
 ): LineCartesianLayer.Line =
     LineCartesianLayer.rememberLine(
-        fill = LineCartesianLayer.LineFill.single(fill(color)),
+        fill = LineCartesianLayer.LineFill.single(Fill(color)),
         stroke = when {
             dashed -> LineCartesianLayer.LineStroke.Dashed(
-                thicknessDp = LINE_THICKNESS_DP, cap = android.graphics.Paint.Cap.ROUND,
-                dashLengthDp = 6f, gapLengthDp = 4f,
+                thickness = LINE_THICKNESS, cap = StrokeCap.Round,
+                dashLength = 6.dp, gapLength = 4.dp,
             )
             dotted -> LineCartesianLayer.LineStroke.Dashed(
-                thicknessDp = LINE_THICKNESS_DP, cap = android.graphics.Paint.Cap.ROUND,
-                dashLengthDp = 1f, gapLengthDp = 4f,
+                thickness = LINE_THICKNESS, cap = StrokeCap.Round,
+                dashLength = 1.dp, gapLength = 4.dp,
             )
             else -> LineCartesianLayer.LineStroke.Continuous(
-                thicknessDp = LINE_THICKNESS_DP,
-                cap = android.graphics.Paint.Cap.ROUND,
+                thickness = LINE_THICKNESS,
+                cap = StrokeCap.Round,
             )
         },
-        pointConnector = if (smooth) GentleConnector else LineCartesianLayer.PointConnector.Sharp,
+        interpolator = if (smooth) GentleInterpolator else LineCartesianLayer.Interpolator.Sharp,
         areaFill = if (filled) {
             LineCartesianLayer.AreaFill.single(
-                fill(
-                    ShaderProvider.verticalGradient(
-                        arrayOf(
+                Fill(
+                    Brush.verticalGradient(
+                        listOf(
                             color.copy(alpha = AREA_TOP_ALPHA),
                             color.copy(alpha = AREA_BOTTOM_ALPHA),
                         ),
@@ -691,9 +680,9 @@ private fun tracksVicoTheme() = rememberM3VicoTheme(
  */
 @Composable
 private fun solidGuideline() = rememberAxisGuidelineComponent(
-    fill = fill(MaterialTheme.colorScheme.outline.copy(alpha = GUIDELINE_ALPHA)),
+    fill = Fill(MaterialTheme.colorScheme.outline.copy(alpha = GUIDELINE_ALPHA)),
     thickness = 1.dp,
-    shape = com.patrykandpatrick.vico.core.common.shape.Shape.Rectangle,
+    shape = RectangleShape,
 )
 
 /**
@@ -750,7 +739,7 @@ private fun fixedTicks(step: Double) = remember(step) { VerticalAxis.ItemPlacer.
 /** The one gutter width, so charts stacked into a figure line up. */
 @Composable
 internal fun axisGutter() =
-    com.patrykandpatrick.vico.core.cartesian.axis.BaseAxis.Size.fixed(AXIS_GUTTER)
+    com.patrykandpatrick.vico.compose.cartesian.axis.BaseAxis.Size.Fixed(AXIS_GUTTER)
 
 /**
  * Straight runs with rounded joins, for the trend lines — the same curve the
@@ -765,17 +754,22 @@ internal fun axisGutter() =
  * lower, so the way into an empty week stops at zero, and the form line does
  * not cross a band edge that the data itself never crossed.
  */
-private object GentleConnector : LineCartesianLayer.PointConnector {
-    override fun connect(
-        context: com.patrykandpatrick.vico.core.cartesian.CartesianDrawingContext,
-        path: android.graphics.Path,
-        x1: Float,
-        y1: Float,
-        x2: Float,
-        y2: Float,
+private object GentleInterpolator : LineCartesianLayer.Interpolator {
+    override fun interpolate(
+        context: com.patrykandpatrick.vico.compose.cartesian.CartesianDrawingContext,
+        path: androidx.compose.ui.graphics.Path,
+        points: List<androidx.compose.ui.geometry.Offset>,
+        visibleIndexRange: IntRange,
     ) {
-        val d = (x2 - x1) * GENTLE_SMOOTHING
-        path.cubicTo(x1 + d, y1, x2 - d, y2, x2, y2)
+        if (visibleIndexRange.isEmpty()) return
+        val first = points[visibleIndexRange.first]
+        path.moveTo(first.x, first.y)
+        for (i in visibleIndexRange.first + 1..visibleIndexRange.last) {
+            val a = points[i - 1]
+            val b = points[i]
+            val d = (b.x - a.x) * GENTLE_SMOOTHING
+            path.cubicTo(a.x + d, a.y, b.x - d, b.y, b.x, b.y)
+        }
     }
 }
 
@@ -784,7 +778,7 @@ private const val GENTLE_SMOOTHING = 0.2f
 
 
 // Copied from the Health page's charts rather than chosen here. See [lineSpec].
-private const val LINE_THICKNESS_DP = 2f
+private val LINE_THICKNESS = 2.dp
 private const val AREA_TOP_ALPHA = 0.28f
 private const val AREA_BOTTOM_ALPHA = 0.02f
 private const val GUIDELINE_ALPHA = 0.25f
@@ -890,13 +884,13 @@ fun WeeklyVolumeChart(
                         rangeProvider = dataRange(leftAxis),
                         columnProvider = ColumnCartesianLayer.ColumnProvider.series(
                             rememberLineComponent(
-                                fill = fill(barColor),
+                                fill = Fill(barColor),
                                 // Scaled to the window rather than fixed. A
                                 // 7-day window is one column and a lifetime is
                                 // hundreds; a single width made the first look
                                 // like a stray tick and the last a solid block.
                                 thickness = columnThickness(columns.size),
-                                shape = CorneredShape.rounded(topLeftPercent = 30, topRightPercent = 30),
+                                shape = RoundedCornerShape(topStartPercent = 30, topEndPercent = 30),
                             ),
                         ),
                         verticalAxisPosition = Axis.Position.Vertical.Start,
