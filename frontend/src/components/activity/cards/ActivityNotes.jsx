@@ -77,7 +77,7 @@ export function ActivityNotes({ activity }) {
           type="button"
           onClick={edit}
           title={notes}
-          className="max-w-[14rem] truncate text-sm text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+          className="max-w-56 truncate text-sm text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
         >
           {snippet}
         </button>

@@ -138,7 +138,7 @@ export function AdminSetPasswordDialog({ user, onClose }) {
               <p className="text-amber-800 dark:text-amber-300">
                 Their new recovery key — hand it to them with the password. It will not be shown again.
               </p>
-              <div className="mt-2 font-mono text-xs break-words bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5 text-slate-900 dark:text-white select-all">
+              <div className="mt-2 font-mono text-xs wrap-break-word bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5 text-slate-900 dark:text-white select-all">
                 {done.recovery_key}
               </div>
             </div>

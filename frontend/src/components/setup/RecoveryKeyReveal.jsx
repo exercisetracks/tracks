@@ -41,7 +41,7 @@ export default function RecoveryKeyReveal({ recoveryKey, onContinue }) {
         way in — not even the server admin can reset it for you. They won't be shown again.
       </p>
 
-      <div className="font-mono text-sm leading-relaxed break-words bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2.5 text-slate-900 dark:text-white select-all">
+      <div className="font-mono text-sm leading-relaxed wrap-break-word bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2.5 text-slate-900 dark:text-white select-all">
         {recoveryKey}
       </div>
       <p className="text-xs text-slate-400 dark:text-slate-500 -mt-2">Write these down in order, somewhere safe.</p>

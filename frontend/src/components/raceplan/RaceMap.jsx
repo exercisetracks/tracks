@@ -102,7 +102,7 @@ export default function RaceMap({ coursePath, pinLat, pinLon, onPin, disabled, t
     if (!marker) { markerRef.current?.remove(); markerRef.current = null; return; }
     if (!markerRef.current) {
       const el = document.createElement("div");
-      el.className = "w-3.5 h-3.5 rounded-full bg-white border-[3px] border-violet-500 shadow";
+      el.className = "w-3.5 h-3.5 rounded-full bg-white border-[3px] border-violet-500 shadow-sm";
       markerRef.current = new maplibregl.Marker({ element: el }).setLngLat([marker[1], marker[0]]).addTo(mapRef.current);
     } else {
       markerRef.current.setLngLat([marker[1], marker[0]]);

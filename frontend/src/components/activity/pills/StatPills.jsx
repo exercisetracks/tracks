@@ -46,7 +46,7 @@ export function StatPillsStrip({ children, sportType = "other", className = "" }
   const gradient = SPORT_GRADIENTS[sportType] || SPORT_GRADIENTS.other;
 
   return (
-    <div className={`bg-gradient-to-r ${gradient} rounded-xl p-3.5 shadow-sm ${className}`}>
+    <div className={`bg-linear-to-r ${gradient} rounded-xl p-3.5 shadow-xs ${className}`}>
       <div className="flex flex-wrap justify-around gap-4">
         {children}
       </div>
@@ -61,7 +61,7 @@ export function StatPillsGrid({ children, cols, sportType = "other", className =
     : "flex flex-wrap gap-4";
 
   return (
-    <div className={`bg-gradient-to-r ${gradient} rounded-xl p-3.5 shadow-sm ${className}`}>
+    <div className={`bg-linear-to-r ${gradient} rounded-xl p-3.5 shadow-xs ${className}`}>
       <div className={`${gridClass}`}>
         {children}
       </div>

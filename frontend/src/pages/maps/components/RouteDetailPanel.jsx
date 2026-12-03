@@ -42,7 +42,7 @@ export default function RouteDetailPanel({ routeId, sectionId, imperial, onClose
     // the bottom-left/right corners stay interactive; only the centered card itself
     // captures clicks and carries the background.
     <div className="absolute bottom-0 inset-x-0 z-30 flex justify-center pointer-events-none" style={rightInset != null ? { right: rightInset } : undefined}>
-      <div className="pointer-events-auto w-full max-w-[50rem] mx-2 px-3.5 py-2
+      <div className="pointer-events-auto w-full max-w-200 mx-2 px-3.5 py-2
                       bg-white/80 dark:bg-slate-900/80 backdrop-blur-md
                       border border-b-0 border-slate-200/80 dark:border-slate-700/80 rounded-t-xl
                       shadow-[0_-4px_20px_rgba(0,0,0,0.10)]">

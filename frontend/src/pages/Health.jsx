@@ -228,7 +228,7 @@ export default function Health() {
       // height on one resolves against the viewport — the button came out
       // 900px tall and took both cards with it. Only the label turns, reading
       // bottom to top as a book spine and a chart's y-axis title do.
-      className="btn btn-tonal !h-auto self-stretch !px-2.5 !py-4 flex-col"
+      className="btn btn-tonal h-auto! self-stretch px-2.5! py-4! flex-col"
     >
       <PlusIcon />
       <span className="[writing-mode:vertical-rl] rotate-180">Log today</span>

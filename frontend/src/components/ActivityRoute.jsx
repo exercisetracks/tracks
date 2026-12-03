@@ -201,7 +201,7 @@ const ActivityRoute = forwardRef(function ActivityRoute(
   }, [ready, track]);
 
   return (
-    // `isolate`: the controls and legend need z-[1000] to sit over MapLibre's
+    // `isolate`: the controls and legend need z-1000 to sit over MapLibre's
     // canvas, and without a stacking context of their own that number is
     // compared page-wide — the legend drew over every dialog (z-50) opened
     // on the activity, the notes one included.
@@ -214,8 +214,8 @@ const ActivityRoute = forwardRef(function ActivityRoute(
       />
 
       {/* Controls */}
-      <div className="absolute top-3 right-3 z-[1000]">
-        <div className="bg-slate-900/85 backdrop-blur rounded-xl shadow-lg text-white text-xs overflow-hidden" style={{ minWidth: collapsed ? "auto" : 180 }}>
+      <div className="absolute top-3 right-3 z-1000">
+        <div className="bg-slate-900/85 backdrop-blur-sm rounded-xl shadow-lg text-white text-xs overflow-hidden" style={{ minWidth: collapsed ? "auto" : 180 }}>
           <div className="px-2.5 py-1.5 font-semibold text-slate-200 flex items-center justify-between gap-3"
                style={{ borderBottom: collapsed ? "none" : "1px solid rgba(51,65,85,0.5)" }}>
             {!collapsed && <span>GPS Route</span>}
@@ -254,8 +254,8 @@ const ActivityRoute = forwardRef(function ActivityRoute(
           mode === "flow"     ? ["Choppy", "Flowing"] :
           ["Low", "High"];
         return (
-          <div className="absolute bottom-6 left-3 z-[1000] pointer-events-none">
-            <div className="bg-slate-900/80 backdrop-blur rounded-lg px-2.5 py-1.5 text-xs text-white" style={{ minWidth: 130 }}>
+          <div className="absolute bottom-6 left-3 z-1000 pointer-events-none">
+            <div className="bg-slate-900/80 backdrop-blur-sm rounded-lg px-2.5 py-1.5 text-xs text-white" style={{ minWidth: 130 }}>
               <div className="h-2 rounded-full mb-1" style={{ background: gradient }} />
               <div className="flex justify-between gap-3">
                 {labels.map(l => <span key={l}>{l}</span>)}

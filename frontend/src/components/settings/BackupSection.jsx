@@ -120,7 +120,7 @@ function PassphraseDialog({ restoring, onCancel, onConfirm }) {
           Again
           <input className="field" type="password" autoComplete="new-password"
             value={again} onChange={(e) => setAgain(e.target.value)} />
-          {again && again !== pass && <span className="field-hint !text-red-600 dark:!text-red-400">The two do not match.</span>}
+          {again && again !== pass && <span className="field-hint text-red-600! dark:text-red-400!">The two do not match.</span>}
         </label>
       )}
     </ConfirmDialog>

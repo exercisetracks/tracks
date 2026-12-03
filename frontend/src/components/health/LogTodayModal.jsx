@@ -239,7 +239,7 @@ export default function LogTodayModal({ days, meals, log, imperial, onChanged, o
                 <span className="flex-1 min-w-0 truncate text-slate-800 dark:text-slate-100">{e.name}</span>
                 <span className="text-slate-500 dark:text-slate-400 tabular-nums">{e.calories}</span>
                 <button type="button" onClick={() => run(() => api.deleteMealLog(e.id))} aria-label={`Remove ${e.name}`}
-                  className="icon-btn w-6 h-6 hover:!text-red-500">
+                  className="icon-btn w-6 h-6 hover:text-red-500!">
                   ×
                 </button>
               </li>

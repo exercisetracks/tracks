@@ -137,7 +137,7 @@ export function ActivityHeader({ activity, sportType = "other" }) {
           onChange={e => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={handleKeyDown}
-          className="text-2xl font-bold text-slate-900 dark:text-white bg-transparent border-b-2 border-blue-500 outline-none text-center w-full max-w-xl"
+          className="text-2xl font-bold text-slate-900 dark:text-white bg-transparent border-b-2 border-blue-500 outline-hidden text-center w-full max-w-xl"
         />
       ) : (
         <h1

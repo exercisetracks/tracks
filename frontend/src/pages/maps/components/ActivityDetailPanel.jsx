@@ -53,7 +53,7 @@ export default function ActivityDetailPanel({ activityId, imperial, onClose, onC
   const date = act?.started_at ? new Date(act.started_at).toLocaleDateString() : null;
 
   return (
-    <div className="absolute bottom-0 left-2 right-2 sm:left-[11rem] sm:right-[5rem] z-30 pointer-events-none" style={rightInset != null ? { right: rightInset } : undefined}>
+    <div className="absolute bottom-0 left-2 right-2 sm:left-44 sm:right-20 z-30 pointer-events-none" style={rightInset != null ? { right: rightInset } : undefined}>
       <div className="pointer-events-auto w-full px-3.5 py-2
                       bg-white/70 dark:bg-slate-900/70 backdrop-blur-md
                       border border-b-0 border-slate-200/70 dark:border-slate-700/70 rounded-t-xl
@@ -66,7 +66,7 @@ export default function ActivityDetailPanel({ activityId, imperial, onClose, onC
               <input autoFocus value={nameDraft} onChange={(e) => setNameDraft(e.target.value)}
                 onBlur={saveName}
                 onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setEditingName(false); }}
-                className="font-semibold text-slate-800 dark:text-slate-100 bg-transparent border-b border-accent-400 outline-none min-w-0" />
+                className="font-semibold text-slate-800 dark:text-slate-100 bg-transparent border-b border-accent-400 outline-hidden min-w-0" />
             ) : (
               <button onClick={() => { setNameDraft(act?.name || ""); setEditingName(true); }}
                 className="font-semibold text-slate-800 dark:text-slate-100 truncate hover:text-accent-600" title="Rename activity">

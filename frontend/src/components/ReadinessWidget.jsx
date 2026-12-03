@@ -154,7 +154,7 @@ export default function ReadinessWidget({ history = [] }) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="card group h-full w-full p-2 flex flex-col items-center justify-center gap-1.5 transition-transform duration-150 hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-teal-500"
+        className="card group h-full w-full p-2 flex flex-col items-center justify-center gap-1.5 transition-transform duration-150 hover:scale-[1.03] focus:outline-hidden focus:ring-2 focus:ring-teal-500"
         title="Click to view readiness history"
       >
         <RadialGauge value={value} min={READY_MIN} max={READY_MAX} zones={ZONES} title="READINESS" />

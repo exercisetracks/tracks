@@ -127,7 +127,7 @@ export default function TourTooltip() {
       {/* Highlight ring around the anchor (never eats clicks). */}
       {rect && (
         <div
-          className="fixed z-[55] rounded-lg ring-2 ring-accent-500 ring-offset-2 ring-offset-transparent pointer-events-none transition-all duration-150"
+          className="fixed z-55 rounded-lg ring-2 ring-accent-500 ring-offset-2 ring-offset-transparent pointer-events-none transition-all duration-150"
           style={{
             top: rect.top - 4,
             left: rect.left - 4,
@@ -142,7 +142,7 @@ export default function TourTooltip() {
         ref={cardRef}
         role="dialog"
         aria-live="polite"
-        className="fixed z-[60] w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3.5"
+        className="fixed z-60 w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3.5"
         style={{
           top: pos?.top ?? -9999,
           left: pos?.left ?? -9999,

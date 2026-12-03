@@ -488,7 +488,7 @@ export default function MapView() {
       <div ref={containerRef} className="w-full h-full" />
       {/* Grid/graticule HUD — painted over the map by useGridOverlay. Sits above
           the map canvas but below the controls, and never eats pointer events. */}
-      <canvas ref={gridCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none z-[5]" />
+      <canvas ref={gridCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none z-5" />
 
       <div {...grab("point")}>
       <PointInfoPanel
@@ -519,7 +519,7 @@ export default function MapView() {
       {/* How many of a searched category are marked — and when the view holds
           more than are drawn, that zooming in shows the rest. */}
       {search.marked && (
-        <div className="absolute top-[0.9rem] left-[39rem] z-10 px-2.5 py-1 rounded-full bg-white/95 dark:bg-slate-900/95 shadow border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
+        <div className="absolute top-[0.9rem] left-156 z-10 px-2.5 py-1 rounded-full bg-white/95 dark:bg-slate-900/95 shadow-sm border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
           {search.marked.count === 0 ? `No ${search.marked.category} in view`
             : search.capped ? `${search.marked.count}+ ${search.marked.category} — zoom in for the rest`
               : `${search.marked.count} ${search.marked.category} in view`}
@@ -609,7 +609,7 @@ export default function MapView() {
                 <path strokeLinecap="round" strokeLinejoin="round" d={d} />
               </svg>
               <span className={`overflow-hidden whitespace-nowrap transition-all duration-200 max-w-0 opacity-0 ${
-                allowExpand ? "group-hover:max-w-[6rem] group-hover:ml-1.5 group-hover:opacity-100" : ""}`}>
+                allowExpand ? "group-hover:max-w-24 group-hover:ml-1.5 group-hover:opacity-100" : ""}`}>
                 {label}
               </span>
             </button>
@@ -717,8 +717,8 @@ export default function MapView() {
       {showToast && (
         // Under the search row, not in it: the search box is wide enough now
         // to run underneath a pill centred at the top.
-        <div className="absolute top-[3.75rem] left-1/2 -translate-x-1/2 z-20 max-w-sm w-max">
-          <div className={`bg-white/95 dark:bg-slate-900/95 backdrop-blur shadow-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 ${
+        <div className="absolute top-15 left-1/2 -translate-x-1/2 z-20 max-w-sm w-max">
+          <div className={`bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm shadow-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 ${
             globalErrored.length ? "rounded-xl" : "rounded-full"}`}>
             {(globalActive.length > 0 || regionDownloading.length > 0 || regionMerging.length > 0) && (() => {
               const pct = globalActive.length

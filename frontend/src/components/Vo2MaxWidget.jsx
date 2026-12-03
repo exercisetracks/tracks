@@ -151,7 +151,7 @@ export default function Vo2MaxWidget({ history = [] }) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="card group h-full w-full p-2 flex flex-col items-center justify-center gap-1.5 transition-transform duration-150 hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-cyan-500"
+        className="card group h-full w-full p-2 flex flex-col items-center justify-center gap-1.5 transition-transform duration-150 hover:scale-[1.03] focus:outline-hidden focus:ring-2 focus:ring-cyan-500"
         title="Click to view VO₂ Max history"
       >
         <RadialGauge value={value} min={VO2_DISPLAY_MIN} max={VO2_DISPLAY_MAX} zones={ZONES} title="VO₂ MAX" />

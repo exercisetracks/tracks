@@ -34,7 +34,7 @@ export default function Login() {
           <p className="mt-2 text-slate-500 dark:text-slate-400 text-sm">Sign in to your training log</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="card p-5 shadow-sm space-y-4">
+        <form onSubmit={handleSubmit} className="card p-5 shadow-xs space-y-4">
           {error && (
             <p className="alert-error">
               {error}

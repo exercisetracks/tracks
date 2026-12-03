@@ -25,7 +25,7 @@ function RecoveryKeyNotice({ account, onDone }) {
         their password. It won't be shown again, and without it their data cannot be kept
         if their password is ever reset.
       </p>
-      <div className="mt-2 font-mono text-xs leading-relaxed break-words bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5 text-slate-900 dark:text-white select-all">
+      <div className="mt-2 font-mono text-xs leading-relaxed wrap-break-word bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5 text-slate-900 dark:text-white select-all">
         {account.key}
       </div>
       <div className="mt-2 flex gap-2">

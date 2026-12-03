@@ -14,7 +14,7 @@ export default function ConfirmDialog({
   danger = false, busy = false, confirmDisabled = false, onConfirm, onCancel, children,
 }) {
   return (
-    <Modal title={title} onClose={busy ? undefined : onCancel} width="max-w-sm" z="z-[70]">
+    <Modal title={title} onClose={busy ? undefined : onCancel} width="max-w-sm" z="z-70">
       {message && <p className="text-sm text-slate-600 dark:text-slate-400">{message}</p>}
       {children}
       <div className="flex justify-end gap-2 pt-1">

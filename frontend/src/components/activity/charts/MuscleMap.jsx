@@ -215,7 +215,7 @@ export function MuscleMapPicker({ selected, onSelect }) {
           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1 text-center shrink-0">Back</p>
         </div>
         {selected && (
-          <span className="badge absolute bottom-1 left-1/2 -translate-x-1/2 text-white bg-accent-600 shadow">
+          <span className="badge absolute bottom-1 left-1/2 -translate-x-1/2 text-white bg-accent-600 shadow-sm">
             {muscleLabel(selected)}
           </span>
         )}

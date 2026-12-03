@@ -25,7 +25,7 @@ function CustomTooltip({ active, payload, label, imperial }) {
   if (!active || !payload?.length) return null;
   const distUnit = imperial ? "mi" : "km";
   return (
-    <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs shadow">
+    <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs shadow-sm">
       <p className="font-semibold text-slate-700 dark:text-slate-200 mb-1">
         Week of {fmtTooltipDate(label)}
       </p>

@@ -29,7 +29,7 @@ function Name({ name, onRename }) {
     <input
       value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} title="Rename"
       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(name); e.currentTarget.blur(); } }}
-      className="font-semibold text-slate-800 dark:text-slate-100 bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-accent-500 outline-none min-w-0 flex-1"
+      className="font-semibold text-slate-800 dark:text-slate-100 bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-accent-500 outline-hidden min-w-0 flex-1"
     />
   );
 }
@@ -96,8 +96,8 @@ export default function ItemDetail({
   const caption = kind === "track" ? trackDeviceLabel(item) : placeDeviceLabel(item);
 
   return (
-    <div className="absolute bottom-0 left-2 right-2 sm:left-[11rem] sm:right-[5rem] z-30 pointer-events-none" style={rightInset != null ? { right: rightInset } : undefined}>
-      <div className="pointer-events-auto w-full max-w-[52rem] mx-auto px-3.5 py-2
+    <div className="absolute bottom-0 left-2 right-2 sm:left-44 sm:right-20 z-30 pointer-events-none" style={rightInset != null ? { right: rightInset } : undefined}>
+      <div className="pointer-events-auto w-full max-w-208 mx-auto px-3.5 py-2
                       bg-white/85 dark:bg-slate-900/85 backdrop-blur-md
                       border border-b-0 border-slate-200/70 dark:border-slate-700/70 rounded-t-xl
                       shadow-[0_-4px_20px_rgba(0,0,0,0.10)]">

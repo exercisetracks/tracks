@@ -45,7 +45,7 @@ function Legend({ mode, theme }) {
   return (
     // Bottom-left, as the toolbar holds bottom-right; bottom-12 clears the map
     // credits' "i" button in the corner below.
-    <div className="absolute bottom-12 left-2 z-[1000] pointer-events-none" style={{ minWidth: 130 }}>
+    <div className="absolute bottom-12 left-2 z-1000 pointer-events-none" style={{ minWidth: 130 }}>
       <div className={`${GLASS} rounded-lg px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300`}>
         <div className="h-2 rounded-full mb-1" style={{ background: `linear-gradient(to right, ${stops.join(", ")})` }} />
         <div className="flex justify-between gap-3">{labels.map(l => <span key={l}>{l}</span>)}</div>
@@ -60,7 +60,7 @@ function Controls({ mode, onModeChange }) {
   const [open, setOpen] = useState(true);
 
   return (
-    <div className="absolute top-3 right-3 z-[1000]" style={{ maxWidth: 220 }}>
+    <div className="absolute top-3 right-3 z-1000" style={{ maxWidth: 220 }}>
       <div className={`${GLASS} rounded-xl text-xs overflow-hidden`}>
         <button
           onClick={() => setOpen(o => !o)}
@@ -283,14 +283,14 @@ export default function ActivityHeatmap({ height = 650, sport = "", after = null
 
       {/* Loading overlay */}
       {loading && (
-        <div className="absolute inset-0 flex items-center justify-center bg-white/50 dark:bg-slate-900/50 z-[999] rounded-xl">
+        <div className="absolute inset-0 flex items-center justify-center bg-white/50 dark:bg-slate-900/50 z-999 rounded-xl">
           <span className="text-sm text-slate-600 dark:text-slate-300 animate-pulse">Loading…</span>
         </div>
       )}
 
       {/* Empty-data message */}
       {!loading && !displayTracks.length && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[998]">
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-998">
           <span className={`${GLASS} text-sm text-slate-500 dark:text-slate-400 px-2.5 py-1 rounded-full`}>
             No GPS data for this filter
           </span>

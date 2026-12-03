@@ -174,7 +174,7 @@ export default function Setup() {
           <p className="mt-0.5 text-slate-500 dark:text-slate-400 text-sm">Your personal fitness tracker</p>
         </div>
 
-        <div className="card p-5 shadow-sm">
+        <div className="card p-5 shadow-xs">
           {recoveryKey ? (
             <>
               <div className="mb-4">

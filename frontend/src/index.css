@@ -1,6 +1,36 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/* The theme and the kit's plugins stay in tailwind.config.js: its tokens are
+   generated from spec/design.yaml in JS, shared with the phone, and the .btn
+   family and kit.js are JS plugins. Tailwind 4 still loads a JS config
+   through @config. */
+@config "../tailwind.config.js";
+
+/* Dark mode follows the .dark class the app sets from the user's choice, not
+   the system setting (Tailwind 4's default would be the media query). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tailwind 3's defaults, which every page was drawn against. Tailwind 4
+   changed them: borders take currentColor (every `border` with no colour
+   would turn dark), buttons lose the pointer cursor, and placeholders take
+   the text colour at half strength. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-gray-400);
+  }
+}
 
 /* Inter, self-hosted: the same face the phone bundles (spec/design.yaml).
    Served from this origin, so no third-party font request and the CSP's

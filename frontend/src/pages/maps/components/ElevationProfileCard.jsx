@@ -110,7 +110,7 @@ export default function ElevationProfileCard({ profile, imperial, grade = false,
         </svg>
         {hover && (
           <div style={hover.f > 0.7 ? { right: `${(1 - hover.f) * 100}%` } : { left: `${hover.f * 100}%` }}
-               className="absolute top-0 mx-1.5 px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-800/90 shadow text-[10px] tabular-nums text-slate-700 dark:text-slate-200 pointer-events-none whitespace-nowrap">
+               className="absolute top-0 mx-1.5 px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-800/90 shadow-sm text-[10px] tabular-nums text-slate-700 dark:text-slate-200 pointer-events-none whitespace-nowrap">
             {distLabel(hover.km)} · {ftM(hover.ele)}
           </div>
         )}

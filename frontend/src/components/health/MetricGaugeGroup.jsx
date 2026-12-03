@@ -106,7 +106,7 @@ function GaugeTile({ metric, onOpen }) {
       onClick={clickable ? onOpen : undefined}
       disabled={!clickable}
       aria-label={`${metric.longLabel ?? metric.label}: open history`}
-      className="group flex flex-col items-center justify-center rounded-xl py-2 transition-transform duration-150 enabled:hover:scale-[1.04] enabled:hover:bg-slate-50 dark:enabled:hover:bg-slate-800/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-default"
+      className="group flex flex-col items-center justify-center rounded-xl py-2 transition-transform duration-150 enabled:hover:scale-[1.04] enabled:hover:bg-slate-50 dark:enabled:hover:bg-slate-800/50 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-default"
     >
       <RadialGauge
         value={latest}

@@ -62,7 +62,7 @@ export default function DatePicker({
         type="button" id={id} ref={anchorRef}
         onClick={() => { setView(selected || today); setOpen((o) => !o); }}
         className={`field w-auto inline-flex items-center justify-between gap-2 text-left
-          ${selected ? "" : "!text-slate-400 dark:!text-slate-500"} ${className}`}
+          ${selected ? "" : "text-slate-400! dark:text-slate-500!"} ${className}`}
       >
         <span className="truncate">{label}</span>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"

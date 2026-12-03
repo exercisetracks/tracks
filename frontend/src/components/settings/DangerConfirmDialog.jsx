@@ -61,7 +61,7 @@ export default function DangerConfirmDialog({ title, phrase, actionLabel, childr
             autoFocus
             disabled={busy}
           />
-          {error && <p className="field-hint !text-red-600 dark:!text-red-400">{error}</p>}
+          {error && <p className="field-hint text-red-600! dark:text-red-400!">{error}</p>}
         </div>
       )}
     </ConfirmDialog>

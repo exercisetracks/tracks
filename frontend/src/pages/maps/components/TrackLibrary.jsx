@@ -58,7 +58,7 @@ function EditableName({ name, onRename, className = "" }) {
       value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(name); e.currentTarget.blur(); } }}
-      className={`bg-transparent border-b border-dashed border-slate-300 dark:border-slate-600 focus:border-accent-500 outline-none min-w-0 w-full ${className}`}
+      className={`bg-transparent border-b border-dashed border-slate-300 dark:border-slate-600 focus:border-accent-500 outline-hidden min-w-0 w-full ${className}`}
     />
   );
 }

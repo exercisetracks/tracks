@@ -9,8 +9,8 @@ export default function MovementSlot({ name, muscles = [], side = null, size = "
   return (
     <div
       className={`relative flex flex-col items-center justify-center rounded-2xl overflow-hidden
-        bg-gradient-to-br from-accent-50 to-slate-100 dark:from-slate-800 dark:to-slate-900
-        border border-slate-200 dark:border-slate-700 ${isHero ? "aspect-[4/3] w-full" : "w-16 h-16"}`}
+        bg-linear-to-br from-accent-50 to-slate-100 dark:from-slate-800 dark:to-slate-900
+        border border-slate-200 dark:border-slate-700 ${isHero ? "aspect-4/3 w-full" : "w-16 h-16"}`}
       aria-label={name}
     >
       {isHero && (

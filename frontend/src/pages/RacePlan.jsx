@@ -440,7 +440,7 @@ export default function RacePlan() {
       <div className="flex items-center gap-4 flex-wrap">
         {generating && (
           <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400" role="status">
-            <span className="spinner !w-3.5 !h-3.5" />Updating the plan…
+            <span className="spinner w-3.5! h-3.5!" />Updating the plan…
           </span>
         )}
         <SyncStatus watchUploadedAt={plan?.watch_uploaded_at} hasLaps={hasLaps} />

@@ -22,7 +22,7 @@ export function ItemMark({ kind, color, icon, atlas, size = 26 }) {
   if (kind === "track") {
     return (
       <span className="shrink-0 grid place-items-center" style={{ width: size, height: size }}>
-        <span className="rounded-full ring-2 ring-white/80 dark:ring-slate-900/80 shadow"
+        <span className="rounded-full ring-2 ring-white/80 dark:ring-slate-900/80 shadow-sm"
               style={{ width: size * 0.55, height: size * 0.55, backgroundColor: color }} />
       </span>
     );
@@ -50,7 +50,7 @@ export function CollectionPicker({ value, folders, onChange, onCreate, className
     if (f?.id != null) onChange(f.id);
   };
   return (
-    <label className={`block min-w-[8rem] ${className}`}>
+    <label className={`block min-w-32 ${className}`}>
       <span className="field-label">Collection</span>
       {naming == null ? (
         <select
