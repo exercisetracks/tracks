@@ -159,7 +159,7 @@ def drain() -> bool:
                 if job is None:
                     break
                 run(job)
-            backfill_corners()
+            backfill_area_indexes()
         finally:
             conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
     return True
@@ -344,11 +344,12 @@ def build(job: dict) -> None:
                     status("merging", 0, "Adding map detail…")
                     map_store.publish(map_store.MASTER_BASEMAP, src,
                                       progress=lambda f: status("merging", f * 90, f"Adding map detail… {f:.0%}"))
-                if src.exists():
-                    status("merging", 95, "Indexing places…")
-                    _index_pois(src)
+                status("merging", 95, "Indexing places…")
+                _index_area("places", rid, bbox, cancel)
                 status("merging", 97, "Indexing street corners…")
-                _index_corners(rid, bbox, cancel)
+                _index_area("corners", rid, bbox, cancel)
+                status("merging", 98, "Indexing addresses…")
+                _index_area("addresses", rid, bbox, cancel)
                 finish(phase)
 
             phase = "publish"
@@ -448,14 +449,6 @@ def _build_contours(rid, bbox, work: Path, cancel, progress) -> None:
                            progress_cb=progress, cancel=cancel)
     if out.exists():
         map_store.publish(map_store.MASTER_CONTOURS, out)
-
-
-def _index_pois(source: Path) -> None:
-    try:
-        from app.services.poi_indexer import MIN_TILE_ZOOM, index_pmtiles
-        index_pmtiles(str(source), label="area POIs", skip_below_zoom=MIN_TILE_ZOOM)
-    except Exception:
-        logger.exception("POI index for %s failed (non-fatal)", source)
 
 
 def preflight_disk(bbox: list[float]) -> None:
@@ -602,6 +595,8 @@ def teardown(job: dict) -> None:
             drop_pois(area, remaining)
             from app.services.street_junctions import drop_junctions
             drop_junctions(area, remaining)
+            from app.services.street_addresses import drop_addresses
+            drop_addresses(area, remaining)
             shutil.rmtree(map_store.work_dir(rid), ignore_errors=True)
         region_registry.mark_deleted(rid)
         map_store.write_reload_trigger()
@@ -709,7 +704,7 @@ def drop_pois(area, remaining) -> int:
     still covers them.
 
     Only the places an area's build indexed — from its OSM data ('osm_poi')
-    and its basemap ('pois'); GNIS and Natural Earth are global imports, kept
+    and its basemap ('pois', 'places'); GNIS and Natural Earth are global imports, kept
     everywhere. Left behind,
     a removed area's places went on appearing as map icons and search results
     over ground with no map under them.
@@ -724,7 +719,7 @@ def drop_pois(area, remaining) -> int:
     db = SessionLocal()
     try:
         rows = db.execute(text(
-            "SELECT id, lng, lat FROM poi_search WHERE source IN ('osm_poi', 'pois') "
+            "SELECT id, lng, lat FROM poi_search WHERE source IN ('osm_poi', 'pois', 'places') "
             "AND point(lng, lat) <@ box(point(:w, :s), point(:e, :n))"),
             {"w": w, "s": s, "e": e, "n": n}).fetchall()
         doomed = [r.id for r in rows
@@ -755,66 +750,102 @@ def sweep_orphan_pois() -> None:
         logger.exception("Sweeping orphaned places failed")
 
 
-# Bumped when what an area's corner index holds changes; areas whose marker
-# says otherwise are built again by backfill_corners.
-CORNERS_VERSION = 1
-_corners_failed: set[int] = set()
-
-
-def _corners_marker(rid: int) -> Path:
-    return map_store.area_dir(rid) / "corners.version"
-
-
-def _index_corners(rid: int, bbox, cancel=None) -> bool:
-    """Street corners for the area (street_junctions.build_for_area), best effort.
-
-    Corner search is a convenience on top of the map, so its failing never
-    fails the area: the marker is left unwritten and backfill_corners tries
-    again on a later pass.
-    """
+def _build_corners(bbox, cancel):
     from app.services.street_junctions import build_for_area
+    return build_for_area(bbox, cancel=cancel)
+
+
+def _build_addresses(bbox, cancel):
+    from app.services.street_addresses import build_for_area
+    return build_for_area(bbox, cancel=cancel)
+
+
+def _build_places(bbox, cancel):
+    from app.services.poi_indexer import index_area
+    return index_area(bbox, cancel=cancel)
+
+
+# What each installed area keeps indexed in the database beside its map, so
+# search can find it: name → (version, builder). An area's directory holds a
+# `<name>.version` marker for each index it has; bumping a version here
+# rebuilds that index for every area, one area a pass (backfill_area_indexes).
+# A builder returns the count stored, or None when its input could not be had.
+# In the order the backfill takes them: places first, because they need
+# nothing but the master on disk, while the other two may have to fetch an
+# extract again.
+AREA_INDEXES = {
+    # The basemap's places (cafes, parks, fuel…), from the master's detail
+    # (poi_indexer.index_area). Version 1 is the first kept per area: before
+    # it, a restart emptied them (see index_area).
+    "places": (1, _build_places),
+    # Street corners, from the extracts' named roads (street_junctions).
+    "corners": (1, _build_corners),
+    # House numbers, from the extracts' addresses files (street_addresses).
+    "addresses": (1, _build_addresses),
+}
+# (index, area) pairs that failed in this process, left for the next one
+# rather than retried each poll.
+_index_failed: set[tuple[str, int]] = set()
+
+
+def _index_marker(name: str, rid: int) -> Path:
+    return map_store.area_dir(rid) / f"{name}.version"
+
+
+def _index_current(name: str, rid: int) -> bool:
+    marker = _index_marker(name, rid)
+    return marker.exists() and marker.read_text().strip() == str(AREA_INDEXES[name][0])
+
+
+def _index_area(name: str, rid: int, bbox, cancel=None) -> bool:
+    """Build one of the area's search indexes, best effort.
+
+    Search is a convenience on top of the map, so an index failing never
+    fails the area: the marker is left unwritten and backfill_area_indexes
+    tries again on a later pass.
+    """
+    version, build = AREA_INDEXES[name]
     try:
-        count = build_for_area(bbox, cancel=cancel)
+        count = build(bbox, cancel)
     except download_cancel.DownloadCancelled:
         raise
     except Exception:
-        logger.exception("Area %s: indexing street corners failed", rid)
+        logger.exception("Area %s: indexing its %s failed", rid, name)
         return False
     if count is None:
         return False
-    marker = _corners_marker(rid)
+    marker = _index_marker(name, rid)
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(str(CORNERS_VERSION))
-    logger.info("Area %s: %d street corners", rid, count)
+    marker.write_text(str(version))
+    logger.info("Area %s: %d %s indexed", rid, count, name)
     return True
 
 
-def _backfill_one(rid: int, bbox: list[float]) -> None:
-    if not _index_corners(rid, bbox):
+def _backfill_one(name: str, rid: int, bbox: list[float]) -> None:
+    if not _index_area(name, rid, bbox):
         raise SystemExit(1)
 
 
-def backfill_corners() -> None:
-    """One installed area a pass gets the corner index it was built without.
+def backfill_area_indexes() -> None:
+    """One missing or outdated area index a pass, after the queue is empty.
 
-    Areas installed before corners were kept per area have none, or only the
-    few the old trail-file build found. One area a pass, after the queue is
-    empty, so a new download never waits behind a backfill of every area; an
-    area that fails is left for the next process rather than retried each poll.
+    Areas installed before an index existed (or before its version changed)
+    lack it. One a pass, so a new download never waits behind a backfill of
+    every area.
     """
-    for r in region_registry.list_active():
-        rid = r["id"]
-        if r["status"] != "installed" or rid in _corners_failed:
-            continue
-        marker = _corners_marker(rid)
-        if marker.exists() and marker.read_text().strip() == str(CORNERS_VERSION):
-            continue
-        bbox = list(region_registry.region_geom(r).bounds)
-        logger.info("Area %s: indexing its street corners", rid)
-        ok = (_in_child(_backfill_one, rid, bbox) == 0) if PARALLEL else _index_corners(rid, bbox)
-        if not ok:
-            _corners_failed.add(rid)
-        return
+    areas = [r for r in region_registry.list_active() if r["status"] == "installed"]
+    for name in AREA_INDEXES:
+        for r in areas:
+            rid = r["id"]
+            if (name, rid) in _index_failed or _index_current(name, rid):
+                continue
+            bbox = list(region_registry.region_geom(r).bounds)
+            logger.info("Area %s: indexing its %s", rid, name)
+            ok = (_in_child(_backfill_one, name, rid, bbox) == 0) if PARALLEL \
+                else _index_area(name, rid, bbox)
+            if not ok:
+                _index_failed.add((name, rid))
+            return
 
 
 def recover_missing_masters() -> None:

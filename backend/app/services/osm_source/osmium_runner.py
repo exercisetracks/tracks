@@ -202,6 +202,7 @@ def _fetch_and_slim(extract_id: str, url: str, slim: Path, cancel=None, progress
         raise
     if ok and tmp.exists():
         _slim_roads(raw, roads_path(slim), cancel=cancel)
+        _slim_addresses(raw, addresses_path(slim), cancel=cancel)
     raw.unlink(missing_ok=True)
     if not ok or not tmp.exists():
         tmp.unlink(missing_ok=True)
@@ -246,27 +247,72 @@ def _slim_roads(raw: Path, roads: Path, cancel=None) -> None:
         logger.warning("Filtering named roads into %s failed; no corners from it", roads.name)
 
 
-def ensure_roads(bbox: tuple[float, float, float, float], cancel=None, progress=None) -> list[Path]:
-    """The named-roads files of every extract covering ``bbox``.
+def addresses_path(slim: Path) -> Path:
+    """The addresses file kept beside an extract's slim trail file."""
+    return slim.with_name(slim.name.replace(".filtered.osm.pbf", ".addresses.osm.pbf"))
 
-    An extract cached before these files existed is fetched again (the raw
-    file is gone), which brings its trail file up to date as well. Empty when
-    any could not be had: corners from part of an area would look complete.
+
+# Everything carrying a house number: a house's node, or its building's
+# outline. tags-filter keeps the nodes a way uses, so an outline's position
+# can be worked out from the file alone. Interpolation lines are not kept:
+# their two ends are ordinary numbered nodes, and the search estimates a
+# number between two neighbours whether or not a line joins them
+# (routes/poi/addresses.py).
+ADDRESS_FILTER_EXPR = ["nw/addr:housenumber"]
+
+
+def _slim_addresses(raw: Path, out: Path, cancel=None) -> None:
+    """Keep the addresses from the raw extract, as the roads are kept: the
+    trail file never had them, and "123 Maple Street" needs them. Best
+    effort: an area without it still builds, with no address search."""
+    from app.services.download_cancel import DownloadCancelled
+    tmp = out.with_suffix(".tmp.pbf")
+    try:
+        ok = _run_osmium(["tags-filter", "-O", "-o", str(tmp), str(raw), *ADDRESS_FILTER_EXPR],
+                         cancel=cancel)
+    except DownloadCancelled:
+        tmp.unlink(missing_ok=True)
+        raise
+    if ok and tmp.exists():
+        tmp.replace(out)
+        logger.info("Cached addresses %s (%.0f MB)", out.name, out.stat().st_size / 1e6)
+    else:
+        tmp.unlink(missing_ok=True)
+        logger.warning("Filtering addresses into %s failed; no address search from it", out.name)
+
+
+def _ensure_beside(bbox, path_of, cancel=None, progress=None) -> list[Path]:
+    """The file `path_of(slim)` of every extract covering ``bbox``.
+
+    An extract cached before that file existed is fetched again (the raw
+    file is gone), which brings its trail file and the other files beside it
+    up to date as well. Empty when any could not be had: an index built from
+    part of an area would look complete.
     """
     from app.services.osm_source.geofabrik import find_cover
     if not osmium_available():
         return []
-    roads = []
+    files = []
     for extract_id, url in find_cover(bbox) or []:
         safe = re.sub(r"[^A-Za-z0-9_.-]", "_", extract_id)
         slim = _osm_dir() / f"{safe}.filtered.osm.pbf"
         with _lock_for(safe):
-            if not roads_path(slim).exists():
+            if not path_of(slim).exists():
                 _fetch_and_slim(extract_id, url, slim, cancel=cancel, progress=progress)
-        if not roads_path(slim).exists():
+        if not path_of(slim).exists():
             return []
-        roads.append(roads_path(slim))
-    return roads
+        files.append(path_of(slim))
+    return files
+
+
+def ensure_roads(bbox: tuple[float, float, float, float], cancel=None, progress=None) -> list[Path]:
+    """The named-roads files of every extract covering ``bbox``."""
+    return _ensure_beside(bbox, roads_path, cancel=cancel, progress=progress)
+
+
+def ensure_addresses(bbox: tuple[float, float, float, float], cancel=None, progress=None) -> list[Path]:
+    """The addresses files of every extract covering ``bbox``."""
+    return _ensure_beside(bbox, addresses_path, cancel=cancel, progress=progress)
 
 
 def _download_resumable(url: str, dest: Path, label: str, cancel=None, progress=None) -> None:

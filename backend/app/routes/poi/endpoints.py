@@ -31,8 +31,9 @@ from app.database import SessionLocal
 
 from .categories import match_category, vocabulary
 from .labels import ICON_ZOOM_LEAD, _SUPPRESS_CATEGORY, _kind_label
+from .addresses import find_address
 from .query_shapes import (
-    parse_coordinates, split_intersection, split_near, strip_self_reference,
+    parse_coordinates, split_address, split_intersection, split_near, strip_self_reference,
 )
 from .search_query import _JUNK_KINDS, _build_tsquery, _expand_plain, _search_tokens
 from .streets import find_intersections
@@ -112,10 +113,11 @@ def search_poi(
 ):
     """Search for a place, a kind of place, a coordinate or a street corner.
 
-    Four shapes of question reach this one box, and answering all of them as
+    Five shapes of question reach this one box, and answering all of them as
     "find a place whose name looks like this" is what makes a search feel dumb:
 
       39.75,-150.22     a position → a pin, no lookup at all
+      123 Maple St      an address → the house, or an estimate on that street
       Maple and Cedar   a street corner → where those two actually cross
       coffee            a category → cafes, nearest first
       coffee near Fairview  a category somewhere else → cafes near that place
@@ -136,14 +138,27 @@ def search_poi(
         if position:
             return _collection([_pin_feature(*position)])
 
-        # 2. A street corner, if two named streets really do meet there.
+        # 2. An address, if that street has houses in a downloaded area.
+        address = split_address(raw)
+        if address:
+            number, street, locality = address
+            where = anchor
+            if locality:
+                town = locality.split(",")[0].strip()
+                moved = _resolve_anchor(db, town) if town and not town.isdigit() else None
+                where = moved or anchor
+            found = find_address(db, number, street, locality, where, limit)
+            if found:
+                return _collection(found)
+
+        # 3. A street corner, if two named streets really do meet there.
         corner = split_intersection(raw)
         if corner:
             found = _intersection_search(db, corner[0], corner[1], anchor, limit)
             if found:
                 return _collection(found)
 
-        # 3. "<something> near <somewhere>" — resolve the somewhere, then let
+        # 4. "<something> near <somewhere>" — resolve the somewhere, then let
         #    the rest of the query run against that place instead of the map.
         subject = strip_self_reference(raw)
         near = split_near(raw)
@@ -158,7 +173,7 @@ def search_poi(
             # answering it around the map beats answering it with nothing.
             subject = head
 
-        # 4. A category: what the thing *is*, rather than what it is called.
+        # 5. A category: what the thing *is*, rather than what it is called.
         kinds = match_category(subject)
         if kinds and in_view and box is not None and not near:
             # "campgrounds" with the map open is a request to see them all on
@@ -167,12 +182,21 @@ def search_poi(
             out["category"] = subject
             return out
         if kinds:
-            out = _collection(_category_search(db, kinds, anchor, limit))
-            out["category"] = subject
-            return out
+            found = _category_search(db, kinds, anchor, limit)
+            # None of that kind indexed at all (no area downloaded here yet):
+            # "cafe" may still be in a name, so the name search gets its turn
+            # rather than an empty list.
+            if found:
+                out = _collection(found)
+                out["category"] = subject
+                return out
 
-        # 5. A name.
-        return _collection(_name_search(db, subject or raw, anchor, limit))
+        # 6. A name. An address whose house could not be placed still names
+        #    a street, which is a better answer than nothing.
+        found = _name_search(db, subject or raw, anchor, limit)
+        if not found and address:
+            found = _name_search(db, address[1], anchor, limit)
+        return _collection(found)
 
     except Exception as exc:
         # The cause goes to the log, not the client: it can be a database
@@ -622,7 +646,10 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
     the category table matches either, and most rows would otherwise carry
     their kind twice. `categories` and `filler` are that table, so the phone
     reads "cafes" offline exactly as `/search` does online. `corners` are the
-    street corners in the box, so "High St and Monroe Ave" is found offline.
+    street corners in the box, so "High St and Monroe Ave" is found offline,
+    and `addresses` its house numbers, so "123 Maple Street" is. `pending`
+    says an area under the box is still being indexed, so what is here is
+    not yet everything.
     """
     try:
         parts = [float(x) for x in bbox.split(",")]
@@ -677,7 +704,18 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
                 "WHERE lng BETWEEN :w AND :e AND lat BETWEEN :s AND :n"),
                 {"s": s, "n": n, "w": w, "e": e})
         ]
-        return {"points": points, "corners": corners, **vocabulary()}
+        # House numbers, for "123 Maple Street" with no signal. Short keys:
+        # a town has tens of thousands, and the phone keeps them as sent.
+        addresses = [
+            {"id": r.id, "n": r.number, "s": r.street, "c": r.city,
+             "lat": round(r.lat, 6), "lng": round(r.lng, 6)}
+            for r in db.execute(text(
+                "SELECT id, number, street, city, lat, lng FROM street_addresses "
+                "WHERE lng BETWEEN :w AND :e AND lat BETWEEN :s AND :n"),
+                {"s": s, "n": n, "w": w, "e": e})
+        ]
+        return {"points": points, "corners": corners, "addresses": addresses,
+                "pending": _indexes_pending((w, s, e, n)), **vocabulary()}
     except Exception as exc:
         # The cause goes to the log, not the client: it can be a database
         # error carrying the SQL and schema behind this endpoint.
@@ -685,6 +723,29 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
         raise HTTPException(500, "Export failed")
     finally:
         db.close()
+
+
+def _indexes_pending(bbox) -> bool:
+    """Whether an area under the box has not finished indexing for search yet.
+
+    A phone that downloaded the export now would keep it as complete; told
+    it is pending, the phone keeps what it got and asks again on a later run.
+    """
+    from shapely.geometry import box
+
+    from app.services import map_builds, region_registry
+    ground = box(*bbox)
+    for r in region_registry.list_active():
+        if r["status"] != "installed":
+            continue
+        try:
+            if not region_registry.region_geom(r).intersects(ground):
+                continue
+        except Exception:
+            continue
+        if not all(map_builds._index_current(name, r["id"]) for name in map_builds.AREA_INDEXES):
+            return True
+    return False
 
 
 @router.post("/reindex")
@@ -704,7 +765,7 @@ def reindex_streets(pbf: str | None = Query(None, description="Path to an OSM .p
 
     With no path, every downloaded area's corners are built again, each from
     its extracts' named roads and only inside its own box (the map queue's
-    backfill_corners, one area a pass) — the same index an area gets when it
+    backfill_area_indexes, one area a pass) — the same index an area gets when it
     is downloaded. A path rebuilds from that one file, whole, for checking an
     extract by hand. See app.services.street_junctions for the reasoning.
     """
@@ -722,7 +783,7 @@ def reindex_streets(pbf: str | None = Query(None, description="Path to an OSM .p
         for rid in areas:
             (map_store.area_dir(rid) / "corners.version").unlink(missing_ok=True)
         # Asked for by hand, so areas that failed before are tried again.
-        map_builds._corners_failed.clear()
+        map_builds._index_failed.difference_update({("corners", rid) for rid in areas})
         map_builds.kick()
         return {"status": "indexing", "areas": len(areas)}
     # Confined to the map-data volume: this path is turned into a file read, and

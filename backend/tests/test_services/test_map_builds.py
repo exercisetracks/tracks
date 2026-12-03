@@ -90,10 +90,13 @@ def phases(monkeypatch, reg):
     monkeypatch.setattr(map_store, "rebuild_overlay", lambda **k: ran.append("rebuild_overlay"))
     monkeypatch.setattr(map_store, "drop_area", lambda name, area, rem: ran.append(("drop", name)))
     monkeypatch.setattr(map_builds, "_build_contours", lambda *a: ran.append("contours"))
-    monkeypatch.setattr(map_builds, "_index_pois", lambda src: None)
+    from app.services import poi_indexer
+    monkeypatch.setattr(poi_indexer, "index_area", lambda bbox, cancel=None: 0)
     from app.services import street_junctions
     monkeypatch.setattr(street_junctions, "build_for_area", lambda bbox, cancel=None: 3)
-    monkeypatch.setattr(map_builds, "_corners_failed", set())
+    from app.services import street_addresses
+    monkeypatch.setattr(street_addresses, "build_for_area", lambda bbox, cancel=None: 4)
+    monkeypatch.setattr(map_builds, "_index_failed", set())
     return ran
 
 
@@ -319,7 +322,7 @@ class TestCorners:
     def test_a_built_area_has_its_corners_marked_done(self, reg, phases):
         job = reg.add(1, "queued", (-121, 44, -120, 45))
         map_builds.build(job)
-        assert (map_store.area_dir(1) / "corners.version").read_text() == str(map_builds.CORNERS_VERSION)
+        assert (map_store.area_dir(1) / "corners.version").read_text() == str(map_builds.AREA_INDEXES["corners"][0])
 
     def test_corners_that_cannot_be_had_do_not_fail_the_area(self, reg, phases, monkeypatch):
         """Corner search sits on top of the map; losing it to a network blip
@@ -341,13 +344,54 @@ class TestCorners:
         built = []
         monkeypatch.setattr(street_junctions, "build_for_area",
                             lambda bbox, cancel=None: built.append(tuple(bbox)) or 3)
+        monkeypatch.setattr(map_builds, "AREA_INDEXES", {"corners": map_builds.AREA_INDEXES["corners"]})
         reg.add(1, "installed", (-121, 44, -120, 45))
         reg.add(2, "installed", (-119, 44, -118, 45))
-        map_builds.backfill_corners()
+        map_builds.backfill_area_indexes()
         assert built == [(-121, 44, -120, 45)]
-        map_builds.backfill_corners()
-        map_builds.backfill_corners()
+        map_builds.backfill_area_indexes()
         assert built == [(-121, 44, -120, 45), (-119, 44, -118, 45)]
+
+    def test_a_built_area_has_its_places_indexed_and_marked_done(self, reg, phases, monkeypatch):
+        """The area's cafes, parks and fuel are indexed from the master after
+        its detail is published: the area keeps no tiles of its own to read
+        them from later."""
+        from app.services import poi_indexer
+        boxes = []
+        monkeypatch.setattr(poi_indexer, "index_area",
+                            lambda bbox, cancel=None: boxes.append(tuple(bbox)) or 5)
+        job = reg.add(1, "queued", (-121, 44, -120, 45))
+        map_builds.build(job)
+        assert boxes == [(-121, 44, -120, 45)]
+        assert (map_store.area_dir(1) / "places.version").read_text() == str(map_builds.AREA_INDEXES["places"][0])
+
+    def test_an_area_installed_without_its_places_gets_them_from_the_backfill(self, reg, phases, monkeypatch):
+        """Every area installed while a restart emptied the places has none
+        and no marker; the backfill indexes them without a re-download."""
+        from app.services import poi_indexer
+        boxes = []
+        monkeypatch.setattr(poi_indexer, "index_area",
+                            lambda bbox, cancel=None: boxes.append(tuple(bbox)) or 5)
+        reg.add(1, "installed", (-121, 44, -120, 45))
+        map_store.area_dir(1).mkdir(parents=True, exist_ok=True)
+        (map_store.area_dir(1) / "corners.version").write_text(str(map_builds.AREA_INDEXES["corners"][0]))
+        map_builds.backfill_area_indexes()
+        assert boxes == [(-121, 44, -120, 45)]
+        map_builds.backfill_area_indexes()
+        assert boxes == [(-121, 44, -120, 45)], "done once"
+
+    def test_every_areas_places_come_before_any_extract_is_fetched(self, reg, phases, monkeypatch):
+        """Places need only the master; corners and addresses may download a
+        whole extract again. Search should get its cafes back first."""
+        from app.services import poi_indexer, street_junctions
+        order = []
+        monkeypatch.setattr(poi_indexer, "index_area", lambda bbox, cancel=None: order.append(("places", bbox[0])) or 1)
+        monkeypatch.setattr(street_junctions, "build_for_area", lambda bbox, cancel=None: order.append(("corners", bbox[0])) or 1)
+        reg.add(1, "installed", (-121, 44, -120, 45))
+        reg.add(2, "installed", (-119, 44, -118, 45))
+        for _ in range(4):
+            map_builds.backfill_area_indexes()
+        assert order == [("places", -121), ("places", -119), ("corners", -121), ("corners", -119)]
 
     def test_an_area_whose_corners_failed_is_not_retried_every_poll(self, reg, phases, monkeypatch):
         """The queue polls every few seconds; a missing extract re-fetched on
@@ -356,7 +400,7 @@ class TestCorners:
         tries = []
         monkeypatch.setattr(street_junctions, "build_for_area", lambda bbox, cancel=None: tries.append(1))
         reg.add(1, "installed", (-121, 44, -120, 45))
-        map_builds.backfill_corners()
-        map_builds.backfill_corners()
+        map_builds.backfill_area_indexes()
+        map_builds.backfill_area_indexes()
         assert len(tries) == 1
 

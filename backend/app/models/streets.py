@@ -17,7 +17,7 @@ single way, and keeping them would multiply this table by a hundred for no
 question anybody asks.
 """
 
-from sqlalchemy import BigInteger, Column, Float, Index, String
+from sqlalchemy import BigInteger, Column, Float, Index, Integer, String
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from app.database import Base
@@ -46,4 +46,38 @@ class StreetJunction(Base):
         # The lookup is "which junction has both of these words", which is an
         # array containment test — GIN is the index for it.
         Index("idx_street_junctions_tokens", "tokens", postgresql_using="gin"),
+    )
+
+
+class StreetAddress(Base):
+    """A house number on a street, for "123 Maple Street".
+
+    One row per mapped address in a downloaded area — a house's node or its
+    building's outline — read from the addresses file kept beside each
+    extract (app.services.street_addresses). Numbers nobody mapped are
+    estimated at search time between their neighbours on the same street,
+    so they are never stored.
+    """
+    __tablename__ = "street_addresses"
+
+    # The OSM element, as id × 2 + (0 for a node, 1 for a way): nodes and ways
+    # number independently, and a rebuild must update a row, not add a second.
+    id = Column(BigInteger, primary_key=True, autoincrement=False)
+    # As tagged: "123", "123A", "12-14".
+    number = Column(String, nullable=False)
+    # Its leading whole number (123 for "123A"), what an estimate between
+    # neighbours is worked from; null when the tag starts with no digits.
+    number_value = Column(Integer, nullable=True)
+    # addr:street, or addr:place where a rural address names no street.
+    street = Column(String, nullable=False)
+    # The street reduced as street corners are (routes/poi/streets.street_tokens),
+    # so "Maple St" and "Maple Street" find the same houses.
+    tokens = Column(ARRAY(String), nullable=False)
+    city = Column(String, nullable=True)
+    postcode = Column(String, nullable=True)
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+
+    __table_args__ = (
+        Index("idx_street_addresses_tokens", "tokens", postgresql_using="gin"),
     )

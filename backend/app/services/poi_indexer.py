@@ -5,7 +5,9 @@
 Sources (in priority order):
   1. GNIS (USGS Geographic Names) — authoritative US natural features; never wiped by reindex
   2. Natural Earth populated places — global cities with accurate centroids
-  3. Regional master.pmtiles — local OSM POIs (trailheads, cafes, etc.) from downloaded areas
+  3. The basemap detail inside each downloaded area — local OSM POIs
+     (trailheads, cafes, parks, golf courses…), indexed per area by
+     `index_area` when the area is built (map_builds), never on startup
 
 The planet_z7.pmtiles global overview is intentionally NOT indexed because its POI
 coordinates are tile-centroid approximations, not authoritative point locations.
@@ -21,9 +23,9 @@ import urllib.request
 from pathlib import Path
 from typing import Generator
 
-from mapbox_vector_tile import decode
-from pmtiles.reader import Reader, MmapSource, traverse
-from sqlalchemy import text
+from mapbox_vector_tile.Mapbox import vector_tile_pb2
+from pmtiles.reader import Reader, MmapSource
+from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.database import SessionLocal
@@ -34,13 +36,6 @@ logger = logging.getLogger(__name__)
 TILE_EXTENT = 4096
 LAYERS = frozenset({"pois", "places"})
 BATCH_SIZE = 2000
-# Only index regional-exclusive high-zoom tiles. The global basemap overview now
-# spans z0-12, so its z8-12 tiles carry coarse/place-label POIs at label
-# positions (inaccurate) AND would force a full ~17 GB scan on every reindex.
-# Regional extracts are the only source of z13+ tiles, and any POI present at
-# z12 is also present at z13+, so z13 loses no accurate POIs. Global place search
-# is served separately by Natural Earth centroids.
-MIN_TILE_ZOOM = 13
 
 # Kinds from the basemap `places` source-layer that should NOT be extracted from
 # vector tiles. Their coordinates are tile-label positions (not geographic centroids),
@@ -65,35 +60,49 @@ def _tile_to_lnglat(z: int, x: int, y: int, px: float, py: float) -> tuple[float
     return (round(lng, 6), round(lat, 6))
 
 
+def _value(v):
+    """A vector tile value, whichever of its typed fields is set."""
+    for _field, value in v.ListFields():
+        return value
+    return None
+
+
 def _extract_features(z: int, x: int, y: int, tile_data: bytes) -> Generator[dict, None, None]:
-    # y_coord_down=True keeps the raw MVT y-axis (origin at the tile's north/top
-    # edge, increasing southward), which is what _tile_to_lnglat expects. The
-    # decoder's default (y_coord_down=False) flips y to GeoJSON "y-up", which
-    # would vertically mirror every point within its tile and push POIs ~north.
-    _decode_opts = {"y_coord_down": True}
-    try:
-        decoded = decode(tile_data, default_options=_decode_opts)
-    except Exception:
+    """The named points in a tile's `pois` and `places` layers.
+
+    Parsed straight from the protobuf, reading only those two layers. The
+    general decoder (mapbox_vector_tile.decode) turns every layer's geometry
+    into Python objects, roads and buildings included, which made a state's
+    worth of z15 tiles take hours; this reads the same points about a
+    hundred times faster. A point's first MoveTo is its position, in the
+    tile's own y-down pixels, which is what _tile_to_lnglat expects.
+    """
+    if tile_data[:2] == b"\x1f\x8b":
         try:
-            decoded = decode(gzip.decompress(tile_data), default_options=_decode_opts)
+            tile_data = gzip.decompress(tile_data)
         except Exception:
             return
+    tile = vector_tile_pb2.tile()
+    try:
+        tile.ParseFromString(tile_data)
+    except Exception:
+        return
 
-    for layer_name in LAYERS:
-        if layer_name not in decoded:
+    for layer in tile.layers:
+        layer_name = layer.name
+        if layer_name not in LAYERS:
             continue
-        for feat in decoded[layer_name].get("features", []):
-            props = feat.get("properties", {})
+        keys = list(layer.keys)
+        values = [_value(v) for v in layer.values]
+        for feat in layer.features:
+            # POINT, with at least one MoveTo and its x, y.
+            if feat.type != 1 or len(feat.geometry) < 3:
+                continue
+            tags = feat.tags
+            props = {keys[tags[i]]: values[tags[i + 1]] for i in range(0, len(tags) - 1, 2)}
             name = props.get("name") or props.get("name:en")
             if not name:
                 continue
-            geom = feat.get("geometry")
-            if not geom or geom.get("type") != "Point":
-                continue
-            coords = geom.get("coordinates")
-            if not coords or len(coords) < 2:
-                continue
-
             kind = props.get("kind")
 
             # Skip place-label kinds — their tile-pixel coordinates are rendering
@@ -101,76 +110,102 @@ def _extract_features(z: int, x: int, y: int, tile_data: bytes) -> Generator[dic
             if layer_name == "places" and kind in _SKIP_PLACE_KINDS:
                 continue
 
-            px, py = float(coords[0]), float(coords[1])
+            gx, gy = feat.geometry[1], feat.geometry[2]
+            px = float((gx >> 1) ^ -(gx & 1))
+            py = float((gy >> 1) ^ -(gy & 1))
             lng, lat = _tile_to_lnglat(z, x, y, px, py)
+            min_zoom = props.get("min_zoom", 15)
 
             yield {
-                "osm_id": feat.get("id"),
+                "osm_id": feat.id if feat.HasField("id") else None,
                 "name": name,
                 "kind": kind,
                 "kind_detail": props.get("kind_detail"),
                 "lat": lat,
                 "lng": lng,
                 "source": layer_name,
-                "min_zoom": props.get("min_zoom", 15),
+                "min_zoom": int(min_zoom) if isinstance(min_zoom, (int, float)) else 15,
             }
 
 
-# ── PMTiles indexing (regional only) ─────────────────────────────────────────
+# ── One downloaded area ───────────────────────────────────────────────────────
 
-def index_pmtiles(pmtiles_path: str, label: str = "",
-                  skip_below_zoom: int = MIN_TILE_ZOOM) -> int:
-    """Index named POIs from a PMTiles archive (z8+ only). Returns feature count."""
-    path = Path(pmtiles_path)
+# The basemap's own sources for an area's places: rows from these are replaced
+# by `index_area` and removed with the area (map_builds.drop_pois).
+AREA_SOURCES = ("pois", "places")
+
+
+def _tile_xy(z: int, lng: float, lat: float) -> tuple[int, int]:
+    n = 2 ** z
+    lat = max(min(lat, 85.0511), -85.0511)
+    x = int((lng + 180.0) / 360.0 * n)
+    y = int((1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n)
+    return min(max(x, 0), n - 1), min(max(y, 0), n - 1)
+
+
+def index_area(bbox, cancel=None) -> int | None:
+    """The basemap's named places inside one area's box, from the master.
+
+    Why the master and not the area's own download: since the server keeps
+    each map once (map_store), an area keeps no tiles of its own after its
+    build, so the master's detail is the only copy there is. The startup
+    reindex used to read per-area source archives that no longer exist,
+    after deleting every row they had given — so each restart quietly
+    emptied search of cafes, parks and fuel, and "cafe" answered with
+    nothing.
+
+    Reads only the archive's deepest zoom inside the box: every place the
+    basemap carries is in its deepest tiles, and the shallower ones repeat
+    some of them at label positions. Replaces the box's basemap rows in one
+    transaction, so a search never sees the area half indexed. Returns the
+    count, or None when there is no master to read.
+    """
+    from app.services import map_store
+    path = map_store.master_path(map_store.MASTER_BASEMAP)
     if not path.exists():
-        logger.warning("PMTiles not found: %s", pmtiles_path)
-        return 0
-
-    logger.info("Indexing %s (%s) …", label or path.name, _fmt_size(path.stat().st_size))
-
+        return None
+    w, s, e, n = bbox
+    rows: list[dict] = []
+    seen: set[int] = set()
     with open(path, "rb") as f:
         source = MmapSource(f)
         reader = Reader(source)
-        try:
-            header = reader.header()
-        except Exception as exc:
-            # An extraction that was cancelled or died mid-write leaves a file of
-            # plausible size whose header was never finished, and pmtiles raises
-            # MagicNumberNotFound on the first read. Skipping it is right: there
-            # is nothing to index and the region it belongs to is not installed.
-            # Raising was not — this runs inside the startup reindex thread, so
-            # one abandoned download took down the indexing of every region after
-            # it AND the global city index, and the only symptom was search
-            # quietly missing places.
-            logger.warning("Skipping unreadable PMTiles %s: %s",
-                           label or path.name, exc)
-            return 0
-
-        batch: list[dict] = []
-        seen_osm_ids: set[int] = set()
-        total = 0
-
-        for (z, x, y), tile_data in traverse(
-            source, header, header["root_offset"], header["root_length"]
-        ):
-            if z < skip_below_zoom:
-                continue
-            for feature in _extract_features(z, x, y, tile_data):
-                osm_id = feature["osm_id"]
-                if osm_id is not None:
-                    if osm_id in seen_osm_ids:
+        z = reader.header()["max_zoom"]
+        x0, y0 = _tile_xy(z, w, n)
+        x1, y1 = _tile_xy(z, e, s)
+        for x in range(x0, x1 + 1):
+            if cancel is not None:
+                cancel.raise_if_cancelled()
+            for y in range(y0, y1 + 1):
+                data = reader.get(z, x, y)
+                if not data:
+                    continue
+                for feature in _extract_features(z, x, y, data):
+                    if not (w <= feature["lng"] <= e and s <= feature["lat"] <= n):
                         continue
-                    seen_osm_ids.add(osm_id)
-                batch.append(feature)
-                if len(batch) >= BATCH_SIZE:
-                    total += _flush_batch(batch)
-                    batch = []
+                    osm_id = feature["osm_id"]
+                    if osm_id is not None:
+                        if osm_id in seen:
+                            continue
+                        seen.add(osm_id)
+                    rows.append(feature)
 
-        if batch:
-            total += _flush_batch(batch)
-
-    logger.info("Indexed %d features from %s", total, label or path.name)
-    return total
+    db = SessionLocal()
+    try:
+        db.execute(text(
+            "DELETE FROM poi_search WHERE source IN :sources "
+            "AND point(lng, lat) <@ box(point(:w, :s), point(:e, :n))"
+        ).bindparams(bindparam("sources", expanding=True)),
+            {"sources": list(AREA_SOURCES), "w": w, "s": s, "e": e, "n": n})
+        for start in range(0, len(rows), BATCH_SIZE):
+            db.execute(pg_insert(PoiSearch).values(rows[start:start + BATCH_SIZE]))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+    return len(rows)
 
 
 # ── Batch insert ──────────────────────────────────────────────────────────────
@@ -305,63 +340,25 @@ def index_natural_earth(data_dir: Path) -> int:
 # ── Full reindex ──────────────────────────────────────────────────────────────
 
 def full_reindex() -> None:
-    """Rebuild the POI index from all non-GNIS sources.
+    """Refresh the global city index (Natural Earth).
 
-    GNIS rows (source='gnis') are intentionally preserved — they represent a
-    large, slow, manually-or-auto-triggered import that must not be wiped on
-    every startup.
+    Only Natural Earth is rebuilt here, on every start. GNIS and the Overpass
+    POIs (osm_poi) are slow imports with their own triggers, and the basemap
+    places of each downloaded area are indexed with the area
+    (map_builds, `index_area`). This used to delete those too and re-read
+    them from per-area archives that the masters-only layout no longer
+    keeps, which emptied them on every restart.
     """
     from app.config import settings
 
     db = SessionLocal()
     try:
-        # Preserve GNIS and OSM-POI rows: both are expensive imports (GNIS bulk,
-        # osm_poi via Overpass per region) rebuilt only on their own triggers, not
-        # on every startup reindex.
-        db.execute(text("DELETE FROM poi_search WHERE source NOT IN ('gnis', 'osm_poi')"))
+        db.execute(text("DELETE FROM poi_search WHERE source = 'natural_earth'"))
         db.commit()
-        logger.info("Cleared basemap/natural-earth poi_search rows")
     except Exception:
         db.rollback()
     finally:
         db.close()
 
-    data_dir = Path(settings.map_data_dir)
-
-    # Regional POIs come from the small per-region source archives (z13+, accurate
-    # OSM coords) — NOT the 17 GB master. master's z13+ tiles are exactly the union
-    # of these sources, so indexing them is equivalent but avoids a full-planet scan
-    # (index_pmtiles on master reads all ~22M tiles before the z<13 filter).
-    regions_dir = data_dir / "regions"
-    if regions_dir.is_dir():
-        for region_dir in sorted(regions_dir.iterdir()):
-            src = region_dir / "source.pmtiles"
-            if not src.exists():
-                continue
-            # Per region, so a corrupt or half-written archive costs its own
-            # POIs and nothing else. index_pmtiles already handles the common
-            # case (an unfinished header); this catches the rest.
-            try:
-                index_pmtiles(str(src), label=f"region {region_dir.name}",
-                              skip_below_zoom=MIN_TILE_ZOOM)
-            except Exception:
-                logger.exception("Region %s failed to index; continuing",
-                                 region_dir.name)
-
-    # Global city index with authoritative centroids
-    index_natural_earth(data_dir)
-
-    # Note: contours are NOT regenerated here. They depend on the DEM, not the
-    # POI index, and are handled by the startup thread / rebuild_master_dem().
-
-    logger.info("Full POI reindex complete")
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _fmt_size(bytes_: int) -> str:
-    for unit in ("B", "KB", "MB", "GB"):
-        if bytes_ < 1024:
-            return f"{bytes_:.0f} {unit}"
-        bytes_ /= 1024
-    return f"{bytes_:.1f} GB"
+    index_natural_earth(Path(settings.map_data_dir))
+    logger.info("Natural Earth cities reindexed")

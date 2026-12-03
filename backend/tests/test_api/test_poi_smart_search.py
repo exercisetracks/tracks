@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """What the search box understands beyond "find a place with this name".
 
-A search that only matches names is a gazetteer lookup. These cover the four
-other shapes of question people actually type — a coordinate, a category, a
-category somewhere else, and a street corner — and, just as importantly, the
+A search that only matches names is a gazetteer lookup. These cover the five
+other shapes of question people actually type — a coordinate, an address, a
+category, a category somewhere else, and a street corner — and, just as importantly, the
 cases where each must *not* fire: "Coffee Creek" is a place, "bed and
 breakfast" is not a junction, and answering either the clever way would be
 confidently wrong.
@@ -12,7 +12,7 @@ confidently wrong.
 import pytest
 
 from app.models.poi_search import PoiSearch
-from app.models.streets import StreetJunction
+from app.models.streets import StreetAddress, StreetJunction
 
 
 @pytest.fixture
@@ -40,6 +40,20 @@ def _junction(db, node_id, names, lat, lng):
     from app.routes.poi.streets import street_tokens
     tokens = sorted({t for n in names for t in street_tokens(n)})
     row = StreetJunction(id=node_id, lat=lat, lng=lng, names=names, tokens=tokens)
+    db.add(row)
+    db.flush()
+    return row
+
+
+_next_address = iter(range(1, 10_000))
+
+
+def _address(db, number, street, lat, lng, city=None, postcode=None):
+    from app.routes.poi.streets import street_tokens
+    from app.services.street_addresses import number_value
+    row = StreetAddress(id=next(_next_address) * 2, number=number, number_value=number_value(number),
+                        street=street, tokens=street_tokens(street), city=city, postcode=postcode,
+                        lat=lat, lng=lng)
     db.add(row)
     db.flush()
     return row
@@ -90,6 +104,16 @@ class TestCategoryQueries:
         resp = client.get(f"/maps/poi/search?q=coffee&{_BBOX}", headers=headers)
 
         assert sorted(_texts(resp)) == ["Ozo", "Trident"]
+
+    def test_a_category_with_none_indexed_falls_back_to_names(self, client, headers, db):
+        """With no cafes indexed at all, "cafe" answered with an empty list;
+        a place with Cafe in its name is still worth showing."""
+        _poi(db, "Cafe Meadow", kind="meadow", lat=40.02, lng=-150.27)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=cafe&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["Cafe Meadow"]
 
     def test_categories_are_ordered_by_distance(self, client, headers, db):
         """"Coffee" means the nearest one. Importance is the wrong axis here —
@@ -175,6 +199,75 @@ class TestNearAPlace:
 
         assert resp.status_code == 200
         assert _texts(resp) == ["Harbor Cafe"]
+
+
+class TestAddresses:
+    def test_a_mapped_house_is_found_by_its_number_and_street(self, client, headers, db):
+        _address(db, "123", "Maple Street", 40.02, -150.27, city="Fairview")
+        _address(db, "125", "Maple Street", 40.0201, -150.2702, city="Fairview")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=123 Maple St&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["text"] for f in features] == ["123 Maple Street, Fairview"]
+        assert features[0]["properties"]["kind"] == "address"
+        assert features[0]["properties"]["approximate"] is False
+        assert features[0]["center"] == [-150.27, 40.02]
+
+    def test_a_number_nobody_mapped_is_estimated_between_its_neighbours(self, client, headers, db):
+        """Most houses are not mapped one by one. 110 lies halfway between 100
+        and 120 on the same side of the road; 115, across it, is ignored."""
+        _address(db, "100", "Maple Street", 40.000, -150.27)
+        _address(db, "120", "Maple Street", 40.002, -150.27)
+        _address(db, "115", "Maple Street", 40.0015, -150.2705)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=110 Maple Street&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert len(features) == 1
+        assert features[0]["properties"]["approximate"] is True
+        assert features[0]["text"].startswith("≈ 110 Maple Street")
+        lng, lat = features[0]["center"]
+        assert round(lat, 4) == 40.001 and lng == -150.27
+
+    def test_the_town_after_a_comma_picks_the_street(self, client, headers, db):
+        """Main Street is in every town; "…, Ashby" means Ashby's, even when
+        another town's is nearer the map."""
+        _address(db, "12", "Main Street", 40.02, -150.27, city="Fairview")
+        _address(db, "12", "Main Street", 41.0, -151.0, city="Ashby")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=12 Main St, Ashby&{_BBOX}", headers=headers)
+
+        assert _texts(resp)[0] == "12 Main Street, Ashby"
+
+    def test_a_town_without_a_comma_is_still_a_town(self, client, headers, db):
+        _address(db, "12", "Main Street", 41.0, -151.0, city="Ashby")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=12 Main Street Ashby&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["12 Main Street, Ashby"]
+
+    def test_a_flat_number_does_not_hide_the_building(self, client, headers, db):
+        _address(db, "40", "Cedar Avenue", 40.02, -150.27)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=40 Cedar Ave Apt 3B&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["40 Cedar Avenue"]
+
+    def test_a_name_that_starts_with_a_number_is_still_a_name(self, client, headers, db):
+        """"7 Eleven" proposes house 7 on Eleven street, finds none, and the
+        ordinary name search answers."""
+        _poi(db, "7 Eleven", kind="convenience", lat=40.02, lng=-150.27)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=7 Eleven&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["7 Eleven"]
 
 
 class TestIntersections:

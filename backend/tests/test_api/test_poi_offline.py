@@ -117,6 +117,35 @@ class TestOfflinePoi:
         assert body["corners"] == [{"id": 5, "lat": 39.65, "lng": -150.5,
                                     "names": ["High Street", "Monroe Avenue"]}]
 
+    def test_the_house_numbers_in_the_box_come_with_the_points(self, client, headers, db):
+        """Offline, "123 Maple Street" can only be found from a copy on the phone."""
+        from app.models.streets import StreetAddress
+        db.add(StreetAddress(id=8, number="123", street="Maple Street", tokens=["maple"],
+                             city="Fairview", lat=39.65, lng=-150.5))
+        db.add(StreetAddress(id=10, number="9", street="Far Road", tokens=["far"], lat=10.0, lng=-160.0))
+        db.commit()
+        body = client.get("/maps/poi/offline?bbox=-150.6,39.6,-150.4,39.7", headers=headers).json()
+
+        assert body["addresses"] == [{"id": 8, "n": "123", "s": "Maple Street", "c": "Fairview",
+                                      "lat": 39.65, "lng": -150.5}]
+
+    def test_an_area_still_indexing_is_reported_as_pending(self, client, headers, tmp_path, monkeypatch):
+        """A phone that kept a half-indexed export as complete would never
+        ask for the rest: it is told to ask again."""
+        from shapely.geometry import box
+
+        from app.services import map_builds, map_store, region_registry
+        monkeypatch.setattr(region_registry, "list_active", lambda: [{"id": 1, "status": "installed"}])
+        monkeypatch.setattr(region_registry, "region_geom", lambda r: box(-151, 39, -150, 40))
+        monkeypatch.setattr(map_store, "area_dir", lambda rid: tmp_path)
+        url = "/maps/poi/offline?bbox=-150.6,39.6,-150.4,39.7"
+
+        assert client.get(url, headers=headers).json()["pending"] is True
+        for name, (version, _build) in map_builds.AREA_INDEXES.items():
+            (tmp_path / f"{name}.version").write_text(str(version))
+        assert client.get(url, headers=headers).json()["pending"] is False
+        assert client.get("/maps/poi/offline?bbox=10,10,11,11", headers=headers).json()["pending"] is False
+
     def test_rejects_an_area_too_large_to_export(self, client, headers):
         resp = client.get("/maps/poi/offline?bbox=-155,35,-145,45", headers=headers)
         assert resp.status_code == 400

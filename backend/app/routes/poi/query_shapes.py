@@ -185,3 +185,39 @@ def _strip_corner_lead_in(q: str) -> str:
         if lowered.startswith(lead + " "):
             return stripped[len(lead):].strip()
     return stripped
+
+
+# ── "123 Maple Street, Springfield" (an address) ─────────────────────────────
+
+_HOUSE_NUMBER = re.compile(r"^\s*(\d{1,7}[a-z]?(?:-\d{1,7}[a-z]?)?)\s+(.+)$", re.IGNORECASE)
+# A flat or suite inside the building: the map finds the building, so the
+# unit is dropped rather than read as part of the street's name.
+_UNIT = re.compile(r"\s*(?:\b(?:apt|apartment|unit|suite|ste|flat)\.?\s*|#\s*)[0-9a-z-]+\b\.?",
+                   re.IGNORECASE)
+_POSTCODE = re.compile(r"\b(\d{5})(?:-\d{4})?\b")
+
+
+def split_address(q: str) -> tuple[str, str, str | None] | None:
+    """"123 Maple St, Springfield" → ("123", "Maple St", "Springfield").
+
+    The third part is whatever follows the first comma (a town, a postcode,
+    "Springfield, OR 97477"), or None. Like split_intersection this only
+    proposes: "7 Eleven" splits as number 7 on Eleven street, finds no such
+    house, and falls through to the name search.
+    """
+    m = _HOUSE_NUMBER.match(q)
+    if not m:
+        return None
+    number, rest = m.group(1), m.group(2)
+    street, _, locality = rest.partition(",")
+    street = _UNIT.sub("", street).strip(" .")
+    locality = locality.strip(" ,") or None
+    if not street or not re.search(r"[a-z0-9]", street, re.IGNORECASE):
+        return None
+    return number, street, locality
+
+
+def postcode_of(locality: str | None) -> str | None:
+    """The five-digit postcode in "Springfield, OR 97477", if it has one."""
+    m = _POSTCODE.search(locality or "")
+    return m.group(1) if m else None
