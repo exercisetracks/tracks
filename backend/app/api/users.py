@@ -203,7 +203,7 @@ def get_settings(user: User = Depends(require_auth), db: Session = Depends(get_d
     return us
 
 
-_CLEARABLE_SETTINGS = frozenset({"ai_provider", "ai_model", "ai_endpoint"})
+_CLEARABLE_SETTINGS = frozenset({"ai_provider", "ai_model", "ai_endpoint", "phone_route"})
 
 
 @router.patch("/me/settings", response_model=UserSettingsOut)

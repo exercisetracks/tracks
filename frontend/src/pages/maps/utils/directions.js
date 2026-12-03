@@ -121,6 +121,24 @@ export function arrivalText(seconds, now = new Date(), locale = undefined) {
   return sameDay ? `Arrive ${clock}` : `Arrive ${at.toLocaleDateString(locale, { weekday: "short" })} ${clock}`;
 }
 
+/**
+ * The `phone_route` setting "Open on phone" writes: the stops and options,
+ * which the phone routes itself (schemas.user_settings.PhoneRoute). A stop's
+ * name rides along so the phone can say where it is going; `at` makes a second
+ * send of the same stops a new offer.
+ */
+export function phoneRouteOf(stops, mode, allow4x4, now = Date.now()) {
+  return {
+    stops: stops.map((s) => {
+      const name = (s.name || "").trim().slice(0, 200);
+      return name ? { lng: s.lng, lat: s.lat, name } : { lng: s.lng, lat: s.lat };
+    }),
+    mode,
+    allow_4x4: mode === "overland" && !!allow4x4,
+    at: now,
+  };
+}
+
 /** A leg's length: metres up to a kilometre, then km (or feet, then miles). */
 export function fmtLeg(metres, imperial = false) {
   if (metres == null) return "";

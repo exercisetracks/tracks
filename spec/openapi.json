@@ -12116,7 +12116,7 @@
           "maps"
         ],
         "summary": "Reset Basemap",
-        "description": "Delete every basemap tile on this server, and fetch it again if map\ndownloads are on.\n\nFor a basemap that has gone wrong — a truncated archive, a region whose\ntiles no longer match its record — where deleting areas one by one does not\nreach the files that are broken. Admin-only, because the tiles are the\ninstance's, shared by every account on it.\n\nRefused while anything is downloading: the pipelines write these files as\nthey go, and deleting underneath one would leave it writing into a file\nthat no longer exists. Each region keeps its record and is rebuilt from\nits own bounding box, so the areas come back as they were; with downloads\noff they are marked for re-download instead, which is what startup\nrecovery does for a region whose files are missing.",
+        "description": "Delete every basemap tile on this server, and fetch it again if map\ndownloads are on.\n\nFor a basemap that has gone wrong — a truncated archive, a region whose\ntiles no longer match its record — where deleting areas one by one does not\nreach the files that are broken. Admin-only, because the tiles are the\ninstance's, shared by every account on it.\n\nRefused while anything is downloading: the pipelines write these files as\nthey go, and deleting underneath one would leave it writing into a file\nthat no longer exists. The long-trail overview is the exception: it is\nstopped instead (it writes nothing until its last step, and it runs for\nan hour or more on a fresh install, which made the reset unusable). Each region keeps its record and is rebuilt from\nits own bounding box, so the areas come back as they were; with downloads\noff they are marked for re-download instead, which is what startup\nrecovery does for a region whose files are missing.",
         "operationId": "reset_basemap_maps_basemap_reset_post",
         "responses": {
           "200": {
@@ -12402,7 +12402,7 @@
           "maps"
         ],
         "summary": "Offline Poi",
-        "description": "Every POI in `bbox`, compact, for the phone's own offline search index.\n\nUnlike `/search` this carries no ranking and no viewport bias — there is no\nlive database behind an offline query to widen a search against later, so\nthe export has to be everything a phone might plausibly want to find, not\njust what today's map viewport would draw. `id` is `poi_search`'s own\nprimary key, carried so the phone can de-duplicate a point that two\noverlapping region downloads both happen to cover.",
+        "description": "Every POI in `bbox`, compact, for the phone's own offline search index.\n\nUnlike `/search` this carries no ranking and no viewport bias — there is no\nlive database behind an offline query to widen a search against later, so\nthe export has to be everything a phone might plausibly want to find, not\njust what today's map viewport would draw. `id` is `poi_search`'s own\nprimary key, carried so the phone can de-duplicate a point that two\noverlapping region downloads both happen to cover.\n\n`detail` is `kind_detail`, only where it says more than `kind` (GNIS's\n\"Summit\" under \"peak\" does not; OSM's \"pizza\" under \"restaurant\" does):\nthe category table matches either, and most rows would otherwise carry\ntheir kind twice. `categories` and `filler` are that table, so the phone\nreads \"cafes\" offline exactly as `/search` does online. `corners` are the\nstreet corners in the box, so \"High St and Monroe Ave\" is found offline.",
         "operationId": "offline_poi_maps_poi_offline_get",
         "security": [
           {
@@ -12475,7 +12475,7 @@
           "maps"
         ],
         "summary": "Reindex Streets",
-        "description": "Rebuild the street-corner index from an OSM extract, in the background.\n\nTakes a path because coverage depends entirely on which file it reads: the\nregion cache under /map-data/osm is filtered down to trail-relevant roads\nand has no residential or primary streets in it, so corners built from it\nare real but rural. Point this at an unfiltered Geofabrik extract to get a\ncity's grid. See app.services.street_junctions for the full reasoning.",
+        "description": "Rebuild the street-corner index, in the background.\n\nWith no path, every downloaded area's corners are built again, each from\nits extracts' named roads and only inside its own box (the map queue's\nbackfill_corners, one area a pass) — the same index an area gets when it\nis downloaded. A path rebuilds from that one file, whole, for checking an\nextract by hand. See app.services.street_junctions for the reasoning.",
         "operationId": "reindex_streets_maps_poi_streets_reindex_post",
         "security": [
           {
@@ -12559,6 +12559,78 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/maps/route/directions": {
+      "post": {
+        "tags": [
+          "maps"
+        ],
+        "summary": "Route Directions",
+        "description": "Turn-by-turn directions between stops, for one mode.\n\n`{stops: [[lng, lat], …], mode: car|cycling|mtb|hiking|overland,\noptions: {allow_4x4}}` → `{geometry, summary, steps}`; see\napp.services.navigation and docs/navigation-plan.md. A refusal is a\n`{code, message}` detail, so a client can tell \"too far\" and \"outside\nyour areas\" from a failure. Times for the modes a person powers are\npriced from the signed-in user's own activities.",
+        "operationId": "route_directions_maps_route_directions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/maps/route/pace": {
+      "get": {
+        "tags": [
+          "maps"
+        ],
+        "summary": "Route Pace",
+        "description": "The signed-in user's pace model per mode, for the phone to price its\noffline routes as the server does (app.services.navigation.pace). None\nfor a mode means BRouter's own times.",
+        "operationId": "route_pace_maps_route_pace_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -19223,6 +19295,83 @@
         ],
         "title": "PasswordChangeRequest"
       },
+      "PhoneRoute": {
+        "properties": {
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneRouteStop"
+            },
+            "type": "array",
+            "maxItems": 25,
+            "minItems": 2,
+            "title": "Stops"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "car",
+              "cycling",
+              "mtb",
+              "hiking",
+              "overland"
+            ],
+            "title": "Mode"
+          },
+          "allow_4x4": {
+            "type": "boolean",
+            "title": "Allow 4X4",
+            "default": false
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stops",
+          "mode",
+          "at"
+        ],
+        "title": "PhoneRoute",
+        "description": "A web-planned route for the phone to offer (models.user_settings).\n\nThe stops and options, not the route: the phone asks for the route itself,\nonline or from its own areas, so the line it guides along is one its own\nre-routing can continue."
+      },
+      "PhoneRouteStop": {
+        "properties": {
+          "lng": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lng"
+          },
+          "lat": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lng",
+          "lat"
+        ],
+        "title": "PhoneRouteStop"
+      },
       "PlanDayOut": {
         "properties": {
           "date": {
@@ -22979,6 +23128,18 @@
             ],
             "title": "Floors Goal Manual"
           },
+          "phone_route": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Route"
+          },
           "tour_seen": {
             "additionalProperties": true,
             "type": "object",
@@ -23607,6 +23768,16 @@
               }
             ],
             "title": "Floors Goal Manual"
+          },
+          "phone_route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhoneRoute"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tour_seen": {
             "anyOf": [

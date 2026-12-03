@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  arrivalText,
+  arrivalText, phoneRouteOf,
   fmtLeg, fmtTravel, fmtTravelShort, ordinal, refusalText, roadLabel, stepText, timeSource,
 } from "../pages/maps/utils/directions";
 
@@ -121,5 +121,24 @@ describe("arrival", () => {
 
   it("says nothing without a time", () => {
     expect(arrivalText(null, morning)).toBe("");
+  });
+});
+
+describe("open on phone", () => {
+  const stops = [{ lng: 10, lat: 45, name: "  Trailhead " }, { lng: 10.1, lat: 45.05, name: "" }];
+
+  it("sends the stops with their names, and a nameless stop without one", () => {
+    // The server's update drops nulls, so a null name would not round-trip.
+    expect(phoneRouteOf(stops, "hiking", false, 5)).toEqual({
+      stops: [{ lng: 10, lat: 45, name: "Trailhead" }, { lng: 10.1, lat: 45.05 }],
+      mode: "hiking", allow_4x4: false, at: 5,
+    });
+  });
+
+  it("allows 4x4 tracks only for overland", () => {
+    // The switch keeps its state across modes; a car route sent after
+    // overland must not carry it.
+    expect(phoneRouteOf(stops, "car", true, 5).allow_4x4).toBe(false);
+    expect(phoneRouteOf(stops, "overland", true, 5).allow_4x4).toBe(true);
   });
 });

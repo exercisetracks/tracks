@@ -216,7 +216,9 @@ Both producers are held to the same goldens.
 - **The summary** shows time, distance, climb and descent, and where the time came from ("From your recent hikes").
 - **The turn list:** clicking a turn marks it on the line and flies there.
 - **Save as track** hands the line to the track editor.
-- Not yet: the arrival time, the height profile, and **Open on phone** (which puts the route in the synced state for the phone to offer).
+- **The arrival time** if it starts now, with the weekday once it crosses midnight.
+- **The height profile**, coloured by grade; its pointer marks the spot on the line.
+- **Open on phone** writes the stops and options to the synced setting `phone_route` (`{stops: [{lng, lat, name}], mode, allow_4x4, at}`). The phone offers it once and clears it, so the stops are not kept. It sends stops rather than the line, so the phone routes it itself and its re-routing can continue the same route.
 
 ## The watch (later)
 
@@ -270,6 +272,6 @@ Updated as each part lands.
 - [x] Directions: street names from the areas' tiles (goldens: invented lines along recorded routes)
 - [x] Directions: travel times from the user's own activities (`GET /maps/route/pace` for the phone)
 - [x] Directions: MTB no-go areas (wilderness; national parks whole)
-- [x] Web directions: card, stops, mode times, turn list, Save as track (arrival time, height profile, Open on phone still to come)
+- [x] Web directions: card, stops, mode times, turn list, Save as track, arrival time, height profile, Open on phone (the phone's offer comes with its preview)
 - [ ] Phone preview and offline directions
 - [ ] Phone navigation

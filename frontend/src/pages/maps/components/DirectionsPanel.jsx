@@ -4,7 +4,7 @@
 // the chosen route's summary and its turns. It sits in the top-left slot the
 // point-info card uses; the two never show together. "Save as track" hands
 // the line to the track editor, which is how a planned route reaches the
-// watch and the phone.
+// watch. "Open on phone" sends the stops for the phone to offer and navigate.
 import { useMemo } from "react";
 import Tabs from "../../../components/ui/Tabs";
 import Switch from "../../../components/ui/Switch";
@@ -145,7 +145,19 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
               </div>
             </div>
             <ElevationProfileCard profile={profile} imperial={imperial} grade height={110} onScrub={dir.scrub} />
-            <button className="btn btn-tonal btn-sm w-full" onClick={() => onSaveTrack(doc)}>Save as track</button>
+            <div className="flex gap-1.5">
+              <button className="btn btn-tonal btn-sm flex-1" onClick={() => onSaveTrack(doc)}>Save as track</button>
+              <button className="btn btn-neutral btn-sm flex-1" onClick={dir.sendToPhone}
+                      disabled={dir.sent === "sending" || dir.sent === "sent"}>
+                {dir.sent === "sent" ? "Sent to phone" : "Open on phone"}
+              </button>
+            </div>
+            {dir.sent === "sent" && (
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Tracks on your phone offers this route when it next syncs.
+              </div>
+            )}
+            {dir.sent === "failed" && <div className="alert-error">Could not send the route. Try again.</div>}
 
             <ol className="divide-y divide-slate-100 dark:divide-slate-800 -mx-2.5">
               {doc.steps.map((step, k) => (

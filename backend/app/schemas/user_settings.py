@@ -95,6 +95,7 @@ class UserSettingsOut(BaseModel):
     intensity_goal_manual: int | None = None
     floors_goal_mode: str | None = None
     floors_goal_manual: int | None = None
+    phone_route: dict | None = None
 
     # In-app guided tutorial state. tour_seen maps {tourId: true} for tours the
     # user has finished/dismissed; tour_enabled is the master "show tips" switch.
@@ -183,6 +184,29 @@ class UserSettingsOut(BaseModel):
 _VALID_TIMEZONES = zoneinfo.available_timezones()
 
 
+class PhoneRouteStop(BaseModel):
+    lng: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
+    name: str | None = Field(None, max_length=200)
+
+
+class PhoneRoute(BaseModel):
+    """A web-planned route for the phone to offer (models.user_settings).
+
+    The stops and options, not the route: the phone asks for the route itself,
+    online or from its own areas, so the line it guides along is one its own
+    re-routing can continue.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    stops: list[PhoneRouteStop] = Field(min_length=2, max_length=25)   # directions.MAX_STOPS
+    mode: Literal["car", "cycling", "mtb", "hiking", "overland"]
+    allow_4x4: bool = False
+    # When it was sent, ms since the epoch: what tells the phone a second send
+    # of the same stops is a new offer.
+    at: int = Field(ge=0)
+
+
 class UserSettingsUpdate(BaseModel):
     units: Literal["metric", "imperial"] | None = None
     timezone: str | None = None
@@ -222,6 +246,8 @@ class UserSettingsUpdate(BaseModel):
     intensity_goal_manual: int | None = Field(None, ge=10, le=2000)
     floors_goal_mode: Literal["auto", "manual"] | None = None
     floors_goal_manual: int | None = Field(None, ge=1, le=500)
+    # Null clears it (_CLEARABLE_SETTINGS); the phone clears it the same way.
+    phone_route: PhoneRoute | None = None
     tour_seen: dict | None = None
     tour_enabled: bool | None = None
     weather_enabled: bool | None = None

@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import maplibregl from "../../../lib/maplibre";
 import { api } from "../../../api/client";
-import { MODES } from "../utils/directions";
+import { MODES, phoneRouteOf } from "../utils/directions";
 import { pointAlong } from "../utils/mapItems";
 
 const SRC = "directions-route";
@@ -37,6 +37,7 @@ export function useDirections(map, ready) {
   const [results, setResults] = useState({});         // mode → {doc} | {error} | {loading}
   const [stepAt, setStepAt] = useState(null);         // index into the chosen route's steps
   const [scrubAt, setScrubAt] = useState(null);       // [lng, lat] under the height profile's pointer
+  const [sent, setSent] = useState(null);             // Open on phone: "sending" | "sent" | "failed" | null
   const markers = useRef([]);
   const reqKey = useRef("");
 
@@ -107,6 +108,7 @@ export function useDirections(map, ready) {
   useEffect(() => {
     reqKey.current = key;
     setStepAt(null);
+    setSent(null);
     if (!key) { setResults({}); return; }
     const body = (m) => ({
       stops: stops.map((s) => [s.lng, s.lat]), mode: m,
@@ -186,6 +188,19 @@ export function useDirections(map, ready) {
     if (map && c) map.flyTo({ center: [c[0], c[1]], zoom: Math.max(map.getZoom(), 16) });
   }, [map, doc]);
 
+  /** Open on phone: the stops go to the phone as a synced setting, which it offers. */
+  const sendToPhone = useCallback(async () => {
+    if (!ready2) return;
+    setSent("sending");
+    try {
+      await api.updateSettings({ phone_route: phoneRouteOf(stops, mode, allow4x4) });
+      setSent("sent");
+    } catch {
+      setSent("failed");
+    }
+  }, [ready2, stops, mode, allow4x4]);
+  useEffect(() => { setSent(null); }, [mode]);
+
   /** The height profile's pointer, `km` along the route, or null when it leaves. */
   const scrub = useCallback((km) => {
     setScrubAt(km == null || !doc ? null : pointAlong(doc.geometry.coordinates, km));
@@ -194,6 +209,6 @@ export function useDirections(map, ready) {
   return {
     active, open, close, stops, fillNext, setStop, addStop, removeStop, reverse,
     mode, setMode, allow4x4, setAllow4x4, results, doc, error: chosen?.error || null,
-    loading: !!chosen?.loading, ready: ready2, stepAt, showStep, scrub,
+    loading: !!chosen?.loading, ready: ready2, stepAt, showStep, scrub, sent, sendToPhone,
   };
 }

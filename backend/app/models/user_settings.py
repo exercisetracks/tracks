@@ -129,6 +129,16 @@ class UserSettings(Base, Synced):
     floors_goal_mode      = Column(String, nullable=True)
     floors_goal_manual    = Column(Integer, nullable=True)
 
+    # A route planned on the web and sent with "Open on phone":
+    # {stops: [{lng, lat, name}], mode, allow_4x4, at}. It syncs like any
+    # setting, the phone offers it once, and clears it when the offer is taken
+    # or dismissed, so it is not kept. One map rather than fields, for the
+    # reason weather_location gives. The stops are exact, since a rounded
+    # destination is a different place; they are the same kind of data as a
+    # saved place (waypoints.lat/lng), chosen by the user, never a recorded
+    # position.
+    phone_route           = Column(PJson, nullable=True)
+
     # In-app guided tutorial (the per-page "tips" tour). tour_seen is an object
     # map of {tourId: true} for tours the user has finished or dismissed, so each
     # section's tips fire only on first visit. tour_enabled is the master switch
