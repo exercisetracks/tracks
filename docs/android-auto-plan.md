@@ -18,8 +18,12 @@ tests. Nothing here has run in a car yet; see Verification and "As built".
 - [x] Map controls: north up or heading up, zoom, pan, recentre
 - [x] Navigation screens: the turn card, the arrival estimate, re-routing, arrival, End
 - [x] The trip reported to the car (`NavigationManager`), for an instrument cluster and the host
-- [ ] A night map: a dark style, built on the server like the day one
-- [ ] Before a Play listing: what Google's review asks of a navigation app (below)
+- [x] What the host says: the stable and visible areas, a new surface, day and night
+- [x] A night map, derived on the phone from the day style (`NightStyle`)
+- [x] Google's quality guidelines for navigation apps, as far as code can meet them (below)
+- [x] Performance and security audit (below)
+- [ ] A hand-built night style on the server, to replace the derived one
+- [ ] The Play listing itself: the maintainer's decision, not started
 
 ## What the maintainer asked for
 
@@ -35,6 +39,12 @@ tests. Nothing here has run in a car yet; see Verification and "As built".
 - **No other features.** There is no search, no library, no places list, no
   settings. A trip is started on the phone, from the directions card, and the
   car shows it.
+- **Google-compliant and polished** (December 2026): meet the quality
+  guidelines a Play listing is reviewed against, and do what the host asks,
+  such as moving the car out from under a media card in a split screen.
+  The one addition this brings is a destination spoken to the car's
+  assistant, which Google requires of every navigation app; it adds no
+  button or screen of its own.
 
 ## How it fits together
 
@@ -45,10 +55,15 @@ template and the map surface.
 
 ```
 Navigator.state ──► CarMapScreen (NavigationTemplate: turn card, estimate, buttons)
-        │       └─► CarNavigation (NavigationManager: trip, started/ended)
+        │       └─► CarNavigation (NavigationManager: trip, started/ended, test drive)
         │
 Navigator.state ──► CarMapRenderer (MapLibre on the car's Surface: route, puck, camera)
-LocationManager ──┘
+LocationManager ──┘        ▲
+                           │ stable/visible area, surface, day/night, gestures
+                        the host
+
+"navigate to …" ──► TracksCarSession ──► GeoRequest ──► CarDestinations ──► Navigator.start
+NavigationService ──► the phone's notification, with a CarAppExtender for the car
 ```
 
 - **One navigator.** The car draws `Navigator.state`, as the Map tab, the
@@ -81,9 +96,10 @@ LocationManager ──┘
 - **End** during a trip.
 
 **The view:**
-- **North up:** flat (no tilt). The puck is centred in the visible area.
+- **North up:** flat (no tilt). The puck is centred in the stable area.
 - **Heading up:** tilted 55°. The map turns with the direction of travel, and
-  the puck sits low in the visible area so more of the road ahead shows.
+  the puck sits low in the stable area so more of the road ahead shows.
+- **The choice is kept** between drives.
 - **Zoom** while following depends on speed:
   - closer at walking and town speeds;
   - wider on a highway.
@@ -103,12 +119,159 @@ LocationManager ──┘
   turn. The host's "stop navigation" ends the trip.
 
 **What is left out, deliberately:**
-- **Destination entry.** Search, saved places and recents are features the
-  maintainer does not want on the car screen.
+- **Destination entry on the screen.** Search, saved places and recents are
+  features the maintainer does not want on the car screen. A destination can
+  be spoken to the car's assistant (see "Destinations from the assistant").
 - **Lane guidance.** The routing data has no lanes.
 - **Speed limits.** The tiles carry no speed limits Tracks trusts.
 - **Car hardware.** Gearslip answers every car-hardware request with
   "unsupported", so nothing may depend on it.
+
+## What the host says
+
+The host decides how the car's screen is laid out and tells the app; the app
+must follow. These are the messages and what the map does with each.
+
+- **The stable area** is the part of the screen nothing will cover: not the
+  turn card, not the arrival strip, not a media card beside the map in a
+  split screen. The puck is centred in it, animated, so when the host says
+  "the left third is now the music player", the map slides and the car
+  stays in view. Not following, the point that was in the middle stays in
+  the middle of what can be seen.
+- **The visible area** is larger, and changes whenever the map buttons fade
+  out and back. Centring on it would make the map lurch each time, so it only
+  places the map's credit (OpenStreetMap's licence asks for it), in its
+  bottom corner.
+- **A new surface** comes when the car's layout changes or the app returns
+  to the front. The same map moves onto it: the virtual display is resized
+  and pointed at the new surface, and a new `Presentation` takes the same
+  views. Style, tiles and camera survive, with no blank screen. A change of
+  density builds the map again, since every line would be sized wrongly. A
+  map left without a surface is parked, and released after two minutes.
+- **Day and night** arrive as a configuration change
+  (`Session.onCarConfigurationChanged`, `CarContext.isDarkMode`); the map
+  swaps to the night style (see "A night map").
+- **Gestures:** drag, fling, pinch, the host's double tap, and the rotary
+  controller in pan mode. Entering pan mode stops following at once.
+- **Gearslip** reports the same rectangle as both areas for a
+  `NavigationTemplate`; Android Auto reports them apart. Both are handled.
+
+## A night map
+
+The server builds one style, the day one. `core/.../nav/NightStyle` derives a
+night style from it on the phone, so it needs no server change and works
+offline from the cached copy. Inverting every colour does not work: roads,
+white by day, would turn darker than the land. Each paint colour is mapped
+by what it draws instead:
+
+- **Areas** (land, water, woods, halos) are inverted into the dark end.
+- **Lines and points** (roads, rail, contours) keep their order, darkened,
+  so a road stays lighter than the ground and a casing keeps its place.
+- **Text** is inverted, light but not white.
+- **Hillshade** keeps its shadows; its highlight sinks into the ground.
+- **Imagery** is dimmed and desaturated.
+
+It is computed once per drive, off the main thread. A night style drawn by
+hand on the server would still be better; this makes the car usable after
+dark today.
+
+## Destinations from the assistant
+
+Google requires a navigation app to take "navigate to …" from the car's
+assistant (NF-6, VC-1). With no keyboard on a car screen, it is how a trip
+starts from the car.
+
+- **How it arrives:** the host finds Tracks by an intent filter on
+  `MainActivity` (`androidx.car.app.action.NAVIGATE`, scheme `geo`) and
+  delivers the link to the car session, at start (`onCreateScreen`) or later
+  (`onNewIntent`).
+- **What is read** (`GeoRequest`): a point (`geo:lat,lng`), a search
+  (`geo:0,0?q=…`), a point inside the query (`q=lat,lng(Label)`), the travel
+  mode (`d`, `b`, `w`, `l` to car, cycling, hiking, car) and the intent
+  (`navigation`, `directions`, or `add_a_stop`).
+- **What happens** (`CarDestinations`): a point is routed to from the car's
+  fix. A name is searched as the phone's map searches (the server, then the
+  downloaded gazetteer). A category with several places is offered as a
+  short list, nearest first (`CarPlaceChoice`, at most six); anything else
+  goes to the best match. "Add a stop" puts the place before the stops still
+  ahead, in the trip's own mode. The trip is started exactly as the phone
+  starts one (`Navigator.start`, then `NavigationService`).
+- **What the driver is told:** with no trip, one line where the turn card
+  goes ("Searching for …", "No places found for …", "Waiting for your
+  location"), cleared after eight seconds. During a trip, the voice says it.
+- **Security:** see the audit below.
+
+## Google's quality guidelines
+
+Google reviews a navigation app on Play against its car app quality
+guidelines. The ones that apply, and where each is met. Check the current
+list before submitting; it changes.
+
+| Guideline | What it asks | Where |
+|---|---|---|
+| NF-1 | Turn-by-turn directions | `CarMapScreen`, `CarGuidance` |
+| NF-2 | Only map content on the surface | `CarMapRenderer`: map, route, puck and the map's credit |
+| NF-3 | Turn-by-turn notifications | `NavigationService`: ongoing, `CATEGORY_NAVIGATION`, a `CarAppExtender` with the turn's arrow, popping up once per turn as it comes near (`TurnHeadsUp`) |
+| NF-4 | Next-turn information for the cluster | `CarNavigation` sends `updateTrip` on each visible change |
+| NF-5 | Stop when the host says stop | `onStopNavigation` ends the trip, voice included |
+| NF-6, VC-1 | Navigation intents from the assistant | `GeoRequest`, `CarDestinations` |
+| NF-7 | A simulated drive on request | `CarAutoDrive` |
+| (audio) | Audio focus for guidance, ducking other audio | `RunCues(guidanceFocus = true)`: transient, ducking, `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`, released after each cue |
+| MR-1 | A dark map at night | `NightStyle` |
+| VI-1 | Tell the driver to use the phone only when safe | The location prompt on the car |
+| DR-1, DR-2, DR-3 | Respond in 2 s, show content within 10 s | The style waits 8 s at most, then a plain ground; retried every 30 s |
+| EP-2 | Remember the user's state | The view (north or heading up) is kept |
+| SA-1 | No animation but the map's own | The puck's pulsing ring is off |
+
+**The test drive:** `adb shell dumpsys activity service
+com.exercisetracks.app/com.tracks.app.car.TracksCarAppService AUTO_DRIVE`
+(Android Auto's developer settings have the same switch). The next trip, or
+the current one, is driven along its line at the speeds its steps were priced
+at. The phone's GPS is ignored meanwhile (`Navigator.simulated`), and
+nothing it invents is recorded.
+
+## Audit, December 2026
+
+**Performance:**
+- *A new surface rebuilt the whole map* (style, tiles, GL context), a blank
+  car screen for seconds on every split-screen change. Now the map moves to
+  the new surface (see "What the host says").
+- *The notification was posted on every fix*, once a second for a whole
+  drive, each post a binder call and a host update. Now only when its words
+  change.
+- *The map drew as fast as the phone could*; a car screen is a 30 fps video
+  stream. Capped at 30 (`MapView.setMaximumFps`), as the puck already was.
+- *The arrow's bearing scanned the whole line* on every fix. Now a binary
+  search (`bearingSpan`).
+- *The location puck was activated again on every style load.* Now once.
+- *A server that did not answer* left the car's screen blank indefinitely.
+  Now 8 s, then a plain ground, retried.
+- *The centring used the visible area*, so the map lurched each time the
+  buttons faded. Now the stable area.
+
+**Security:**
+- *The exported service* lets in only known hosts, by package and signing
+  digest (see "Host validation"). Debug builds accept any host and are never
+  published.
+- *The `geo:` link is untrusted*: coordinates must be finite and on the
+  Earth, the query is cut to 200 characters, control characters dropped, and
+  over-long links refused. Only the car session acts on it; opened on the
+  phone it only opens the app, since `MainActivity` reads no intent data, so
+  no other app can start a trip.
+- *The test drive's fixes* reach only the navigator and the car's map: never
+  the phone's location services, a run, or anything stored.
+- *Nothing is logged with a position in it.* Failures are logged by kind.
+- *The car's `PendingIntent`* (opening the car app from the notification) is
+  immutable, and names its component.
+- *The virtual display* is private (`OWN_CONTENT_ONLY`): nothing else on the
+  phone can draw into or read it.
+- *The route* still lives only in memory, as on the phone.
+
+**Known, not changed:**
+- *A run's voice cues* use the navigation audio usage too, and so are mixed
+  as guidance on a car (DD-1 reserves that channel for navigation). Runs and
+  drives do not overlap in practice; worth changing if runs ever reach the
+  car.
 
 ## Host validation
 
@@ -144,18 +307,9 @@ could act as a "car" and read the route.
 
 ## Before a Play listing
 
-None of this is needed for Gearslip or AARE, and none of it is done.
-
-- **Google's review of navigation apps.**
-  - The car app quality guidelines expect a navigation app to handle
-    navigation intents from the car (`CarContext.ACTION_NAVIGATE` with a
-    `geo:` URI, as Assistant sends them).
-  - That means making a route on the phone to that point and starting it.
-  - The pieces exist (`PhoneDirections`, `Navigator.start`); only the intent
-    handling is missing.
-  - Check the current guidelines before submitting. They change.
-- **A night map** (see Status). The car's host asks for dark mode at night,
-  and a white map at night is a glare problem, not a style choice.
+The code side is above ("Google's quality guidelines"). What is left is the
+listing itself (the store entry, screenshots, the review), which is the
+maintainer's decision (`mobile/RELEASE.md`), and a hand-built night style.
 
 ## As built
 
@@ -168,7 +322,12 @@ The code is in `mobile/app/src/main/java/com/tracks/app/car/`:
 | `CarMapRenderer` | The map on the car's surface (a `VirtualDisplay` holding a `MapView`), the follow camera, gestures, and the car's own GPS listener. |
 | `CarMapScreen` | The one `NavigationTemplate`: buttons, the turn card, the arrival estimate. |
 | `CarGuidance` | `Navigator.State` in the library's terms, the distance rounding, and when to rebuild. |
-| `CarNavigation` | Tells the host navigation started or ended, and sends the trip. |
+| `CarNavigation` | Tells the host navigation started or ended, sends the trip, and hears the host's stop and test drive. |
+| `CarDestinations`, `GeoRequest` | A destination from the assistant: the link read, searched, routed to, started. |
+| `CarPlaceChoice` | The short list a spoken category offers. |
+| `CarAutoDrive` | The host's test drive. |
+| `core/.../nav/NightStyle` | The night map, from the day style. |
+| `nav/NavigationService` | The phone's notification, with the car's extender and `TurnHeadsUp`. |
 
 The turn arrows are the phone's, drawn by `ui/map/ManeuverGlyph` for both
 screens, so the phone and the car cannot draw a turn differently.
@@ -184,15 +343,31 @@ Open questions that only hardware can answer:
   display.
 - **The hosts' gestures.** Gearslip documents scroll, fling and scale; AARE
   is assumed to send the same.
+- **Moving the map to a new surface** (resize, then a new `Presentation`).
+  MapLibre's GL view recreates its context when reattached, which should keep
+  the style and tiles; if a split screen leaves the map black, the fallback
+  is to build it again (one line: always take the rebuild path).
+- **Starting guidance from the car** with the phone locked: Android limits
+  starting a foreground service from the background. The car's binding
+  should allow it; if it does not, the car says "Open Tracks on your phone".
+- **The heads-up turn notification** on each host, and how Gearslip and
+  AARE draw a `CarAppExtender`.
+- **The night style** on a real map, in a dark car.
 
 ## Verification
 
 - **Unit tests** (Robolectric with `androidx.car.app:app-testing`;
-  `app/src/test/.../car/`, and `TurnCuesThenTest` in the core):
+  `app/src/test/.../car/`, `TurnHeadsUpTest`, and `TurnCuesThenTest` and
+  `NightStyleTest` in the core):
   - the templates built for each state: idle, first fix pending, guiding,
-    re-routing, off the route, arrived;
-  - the maneuver mapping;
-  - the distances.
+    re-routing, off the route, arrived, location not allowed, a message;
+  - the maneuver mapping and the distances;
+  - the camera's padding for a split screen, heading up, and odd areas;
+  - every `geo:` form, and the links refused;
+  - a spoken destination from request to trip, and each failure's words;
+  - the test drive's position and speed, and the real GPS ignored meanwhile;
+  - the turn notification popping up once per turn;
+  - the night style's colours.
 - **Not yet on hardware.** To try it:
   1. Install a release build.
   2. Install Gearslip or AARE from their GitHub releases, or Android Auto
