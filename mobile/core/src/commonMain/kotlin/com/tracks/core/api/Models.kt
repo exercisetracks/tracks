@@ -542,7 +542,37 @@ data class OfflinePoiExport(
     val filler: List<String> = emptyList(),
     /** Street corners in the box; empty from a server older than them. */
     val corners: List<OfflineCorner> = emptyList(),
+    /** House numbers in the box; empty from a server older than them. */
+    val addresses: List<OfflineAddress> = emptyList(),
+    /**
+     * An area under the box is still being indexed on the server, so this is
+     * not yet everything: keep it, and ask again on a later run.
+     */
+    val pending: Boolean = false,
 )
+
+/**
+ * A house number on a street: `street_addresses`, keyed by its OSM element,
+ * which two areas' exports of the same house agree on. Short names on the
+ * wire and on disk, as the server sends them: a town holds tens of thousands.
+ */
+@Serializable
+data class OfflineAddress(
+    val id: Long,
+    @SerialName("n") val number: String,
+    @SerialName("s") val street: String,
+    @SerialName("c") val city: String? = null,
+    val lat: Double,
+    val lng: Double,
+)
+
+private val OFFLINE_ADDRESS_LIST = ListSerializer(OfflineAddress.serializer())
+
+fun encodeOfflineAddresses(addresses: List<OfflineAddress>): String =
+    TracksJson.encodeToString(OFFLINE_ADDRESS_LIST, addresses)
+
+fun decodeOfflineAddresses(body: String): List<OfflineAddress> =
+    TracksJson.decodeFromString(OFFLINE_ADDRESS_LIST, body)
 
 /**
  * Where two or more named streets meet: `street_junctions`, keyed by the OSM
