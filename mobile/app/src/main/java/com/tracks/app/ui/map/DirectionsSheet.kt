@@ -20,20 +20,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import com.tracks.core.api.PoiHit
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +81,10 @@ fun DirectionsSheet(
     vm: DirectionsViewModel,
     onStart: (() -> Unit)?,
     onFocusStep: (Int) -> Unit,
+    /** Where to search near: the map's centre. */
+    near: org.maplibre.android.geometry.LatLng?,
+    /** "Your location" picked for a stop. */
+    onHere: (Int) -> Unit,
 ) {
     ContentSheet(onDismiss = vm::close) {
         Column(
@@ -92,6 +107,13 @@ fun DirectionsSheet(
                 }
             }
 
+            val editing = state.editing
+            if (editing != null) {
+                StopEditor(editing, vm, near, onHere)
+                // The rest waits under the field: the keyboard and the
+                // suggestions want the room, and the route is about to change.
+                return@Column
+            }
             Stops(state, vm)
 
             Modes(state, vm::setMode)
@@ -146,12 +168,19 @@ private fun Stops(state: DirectionsViewModel.State, vm: DirectionsViewModel) {
         state.stops.forEachIndexed { i, stop ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StopLetter(i)
+                val waiting = state.locating == i
                 Text(
-                    stop?.name ?: "Tap the map",
+                    when {
+                        waiting -> "Finding your location…"
+                        stop != null -> stop.name
+                        else -> "Search, or tap the map"
+                    },
                     Modifier
                         .weight(1f)
-                        // A filled stop is emptied by a tap, for the map to fill again.
-                        .clickable(enabled = stop != null) { vm.clearStop(i) },
+                        // A tap opens the stop's field: type a place or an
+                        // address, take "Your location", or choose on the map.
+                        .clickable(onClickLabel = "Change stop ${letter(i)}") { vm.edit(i) }
+                        .padding(vertical = 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (stop == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -164,8 +193,112 @@ private fun Stops(state: DirectionsViewModel.State, vm: DirectionsViewModel) {
                 }
             }
         }
+        if (state.noFix) {
+            Text(
+                "No location fix yet. Search for the place, or tap the map.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         if (state.ready) {
             NeutralButton("Add stop", onClick = vm::addStop, icon = Icons.Filled.Add, small = true)
+        }
+    }
+}
+
+/**
+ * One stop's field, as a map app's: type a place, an address or a category
+ * and pick a suggestion, or take "Your location", or choose on the map.
+ * What is typed is never a stop by itself — a half-typed name is not a
+ * place — so the keyboard's search key takes the first suggestion, and
+ * closing the field leaves the stop as it was.
+ */
+@Composable
+private fun StopEditor(
+    editing: DirectionsViewModel.Editing,
+    vm: DirectionsViewModel,
+    near: org.maplibre.android.geometry.LatLng?,
+    onHere: (Int) -> Unit,
+) {
+    val i = editing.index
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(i) { runCatching { focus.requestFocus() } }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StopLetter(i)
+            OutlinedTextField(
+                value = editing.query,
+                onValueChange = { vm.type(it, near?.latitude, near?.longitude) },
+                placeholder = { Text("Search for a place or address") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    editing.hits.firstOrNull()?.let { vm.pick(i, stopOf(it)) }
+                }),
+                modifier = Modifier.weight(1f).focusRequester(focus),
+            )
+            IconButton(onClick = vm::stopEditing, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Close the search", modifier = Modifier.size(18.dp))
+            }
+        }
+        EditorRow("Your location", icon = Icons.Filled.LocationOn) { onHere(i) }
+        EditorRow("Choose on map", icon = Icons.Filled.Place) { vm.chooseOnMap(i) }
+        when {
+            editing.searching && editing.hits.isEmpty() -> Text(
+                "Searching…",
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            editing.query.isNotBlank() && editing.hits.isEmpty() -> Text(
+                "Nothing found. Without a connection, only the areas saved on this phone are searched.",
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        editing.hits.forEach { hit ->
+            EditorRow(hit.name, detail = hit.description.takeIf { it.isNotBlank() && it != hit.name }) {
+                vm.pick(i, stopOf(hit))
+            }
+        }
+    }
+}
+
+/** A search hit as a stop. */
+internal fun stopOf(hit: PoiHit) = DirectionsViewModel.Stop(hit.lng, hit.lat, hit.name)
+
+/** A list row in the stop's field: tapping anywhere on it picks it. */
+@Composable
+private fun EditorRow(
+    title: String,
+    detail: String? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Tokens.Radius.lg))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

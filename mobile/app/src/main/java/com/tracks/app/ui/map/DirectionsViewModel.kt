@@ -9,8 +9,10 @@ import com.tracks.app.map.PhoneDirections
 import com.tracks.core.nav.DirectionsWords
 import com.tracks.core.nav.Navigation
 import com.tracks.core.nav.PhoneRoute
+import com.tracks.core.api.PoiHit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -31,6 +33,14 @@ class DirectionsViewModel(internal val container: AppContainer) : ViewModel() {
 
     /** A stop: a place's name, "Your location", or the coordinates of a tap. */
     data class Stop(val lng: Double, val lat: Double, val name: String, val here: Boolean = false)
+
+    /** A stop's field: what is typed and what it finds. */
+    data class Editing(
+        val index: Int,
+        val query: String = "",
+        val hits: List<PoiHit> = emptyList(),
+        val searching: Boolean = false,
+    )
 
     sealed interface ModeResult {
         data object Loading : ModeResult
@@ -55,6 +65,12 @@ class DirectionsViewModel(internal val container: AppContainer) : ViewModel() {
         val cursor: List<Double>? = null,
         /** A route sent from the web, waiting for Show or Dismiss. */
         val offer: PhoneRoute? = null,
+        /** The stop whose field is open for typing, if any. */
+        val editing: Editing? = null,
+        /** The stop waiting for a location fix after "Your location". */
+        val locating: Int? = null,
+        /** "Your location" was asked for and no fix came. */
+        val noFix: Boolean = false,
     ) {
         val ready: Boolean get() = stops.size >= 2 && stops.all { it != null }
         val chosen: ModeResult? get() = results[mode]
@@ -91,15 +107,81 @@ class DirectionsViewModel(internal val container: AppContainer) : ViewModel() {
         _state.update { State(mode = it.mode, allow4x4 = it.allow4x4, offer = it.offer) }
     }
 
-    /** A tap on the map while the card is open: fills the first empty stop. */
+    /**
+     * A tap on the map while the card is open: fills the stop whose field is
+     * open, else the first empty one. The open field first, because "Choose
+     * on map" is what a tap there means, and a stop being retyped is not
+     * empty yet.
+     */
     fun tapped(stop: Stop): Boolean {
         val s = _state.value
-        val slot = s.stops.indexOfFirst { it == null }
+        val slot = tapSlot(s)
         if (!s.open || slot < 0) return false
-        _state.update { it.copy(stops = it.stops.toMutableList().also { l -> l[slot] = stop }) }
-        route()
+        pick(slot, stop)
         return true
     }
+
+    private var searching: Job? = null
+
+    /** Open stop [index]'s field. */
+    fun edit(index: Int) {
+        searching?.cancel()
+        _state.update { it.copy(editing = Editing(index), noFix = false) }
+    }
+
+    fun stopEditing() {
+        searching?.cancel()
+        _state.update { it.copy(editing = null) }
+    }
+
+    /**
+     * What the open field finds for [query] near [nearLat]/[nearLng]: the
+     * map's search, so a stop finds what the search sheet would — the
+     * server first, the areas saved on the phone when it cannot be reached
+     * (as [MapToolsViewModel.search] does).
+     */
+    fun type(query: String, nearLat: Double?, nearLng: Double?) {
+        val editing = _state.value.editing ?: return
+        searching?.cancel()
+        _state.update { it.copy(editing = editing.copy(query = query, searching = query.isNotBlank(), hits = if (query.isBlank()) emptyList() else editing.hits)) }
+        if (query.isBlank()) return
+        searching = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            val online = runCatching { container.client().searchPoiDetailed(query, nearLat, nearLng) }.getOrNull()
+            val found = online ?: runCatching { container.offlinePoiData().search(query, nearLat, nearLng) }.getOrNull()
+            _state.update { s ->
+                val e = s.editing?.takeIf { it.index == editing.index && it.query == query } ?: return@update s
+                s.copy(editing = e.copy(hits = found?.hits.orEmpty(), searching = false))
+            }
+        }
+    }
+
+    /** A stop chosen from its field, the map, or "Your location". */
+    fun pick(index: Int, stop: Stop) {
+        searching?.cancel()
+        _state.update { s ->
+            if (index !in s.stops.indices) return@update s
+            s.copy(
+                stops = s.stops.toMutableList().also { it[index] = stop },
+                editing = null,
+                locating = s.locating?.takeIf { it != index },
+                noFix = false,
+            )
+        }
+        route()
+    }
+
+    /** "Choose on map": the stop is emptied, for the next tap to fill. */
+    fun chooseOnMap(index: Int) {
+        clearStop(index)
+        stopEditing()
+    }
+
+    /** "Your location" with no fix yet: the screen fills it when one comes. */
+    fun locate(index: Int) = _state.update { it.copy(editing = null, locating = index, noFix = false) }
+
+    /** No fix came, or location was refused. */
+    fun locateFailed() = _state.update { it.copy(locating = null, noFix = true) }
 
     fun addStop() {
         if (_state.value.stops.size >= Navigation.MAX_STOPS) return
@@ -210,8 +292,14 @@ class DirectionsViewModel(internal val container: AppContainer) : ViewModel() {
 
     private companion object {
         val STOPS_REFUSALS = setOf("too_far", "outside_areas", "bad_stops")
+        // The search sheet's: a word typed at speed asks once.
+        const val SEARCH_DEBOUNCE_MS = 250L
     }
 }
+
+/** The stop a map tap fills: the open field's, else the first empty one, else none (-1). */
+internal fun tapSlot(s: DirectionsViewModel.State): Int =
+    s.editing?.index?.takeIf { it in s.stops.indices } ?: s.stops.indexOfFirst { it == null }
 
 /** A stop's letter: A, B, C… as the map marks them. */
 internal fun letter(index: Int): String = ('A' + index.coerceIn(0, 25)).toString()

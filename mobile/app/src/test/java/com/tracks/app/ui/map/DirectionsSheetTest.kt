@@ -54,4 +54,27 @@ class DirectionsSheetTest {
         assertEquals("west", compassWord(270.0))
         assertEquals("northwest", compassWord(-45.0))
     }
+
+    private val home = DirectionsViewModel.Stop(0.0, 0.0, "Home")
+    private val park = DirectionsViewModel.Stop(1.0, 1.0, "Park")
+
+    @Test
+    fun a_map_tap_fills_the_first_empty_stop() {
+        assertEquals(1, tapSlot(DirectionsViewModel.State(open = true, stops = listOf(home, null))))
+        assertEquals(-1, tapSlot(DirectionsViewModel.State(open = true, stops = listOf(home, park))))
+    }
+
+    @Test
+    fun a_map_tap_with_a_stop_field_open_moves_that_stop() {
+        // "Choose on map" and a tap while retyping a filled stop both mean
+        // that stop, not whichever happens to be empty.
+        val st = DirectionsViewModel.State(open = true, stops = listOf(home, park, null), editing = DirectionsViewModel.Editing(0))
+        assertEquals(0, tapSlot(st))
+    }
+
+    @Test
+    fun a_picked_suggestion_is_a_stop_at_its_point_with_its_name() {
+        val hit = com.tracks.core.api.PoiHit("≈ 110 Maple Street", "Address (estimated)", 40.001, -150.27)
+        assertEquals(DirectionsViewModel.Stop(-150.27, 40.001, "≈ 110 Maple Street"), stopOf(hit))
+    }
 }

@@ -733,8 +733,8 @@ fun SearchSheet(
                 )
 
                 query.isNotBlank() && results.isEmpty() -> Text(
-                    "Nothing found. The gazetteer is on the server, so this needs a " +
-                        "connection even inside a downloaded area.",
+                    // Offline, the areas saved on the phone answer (OfflinePoiData).
+                    "Nothing found. Without a connection, only the areas saved on this phone are searched.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

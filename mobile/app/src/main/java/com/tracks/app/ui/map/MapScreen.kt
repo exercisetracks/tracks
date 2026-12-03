@@ -248,6 +248,8 @@ fun MapScreen(
         if (granted.values.any { it }) follow = FollowMode.Follow
         if (startWhenAllowed && granted[android.Manifest.permission.ACCESS_FINE_LOCATION] == true) beginNavigation()
         startWhenAllowed = false
+        // "Your location" on a directions stop, refused: say so on the card.
+        if (granted.values.none { it } && dirVm.state.value.locating != null) dirVm.locateFailed()
     }
     var selection by remember { mutableStateOf<org.maplibre.android.geometry.LatLngBounds?>(null) }
     // Where the floating controls are, in screen pixels.
@@ -1115,6 +1117,18 @@ fun MapScreen(
             )
         }
 
+        // "Your location" waiting for a fix: the dot's first one fills the
+        // stop. A cold GPS can take a while outdoors and never come indoors,
+        // so after a time the card says so instead of waiting on.
+        LaunchedEffect(directions.locating) {
+            val i = directions.locating ?: return@LaunchedEffect
+            repeat(LOCATE_TRIES) {
+                hereOf(map)?.let { dirVm.pick(i, it); return@LaunchedEffect }
+                kotlinx.coroutines.delay(500)
+            }
+            dirVm.locateFailed()
+        }
+
         if (directions.open) {
             DirectionsSheet(
                 state = directions,
@@ -1128,6 +1142,20 @@ fun MapScreen(
                     } else {
                         startWhenAllowed = true
                         askLocation.launch(MyLocation.permissions)
+                    }
+                },
+                near = map?.cameraPosition?.target,
+                onHere = { i ->
+                    // The dot's fix when there is one. Otherwise location is
+                    // turned on — asked for, if it never was — and the stop is
+                    // filled by the effect below when the first fix comes:
+                    // picking "Your location" is asking for it.
+                    val here = hereOf(map)
+                    if (here != null) {
+                        dirVm.pick(i, here)
+                    } else {
+                        dirVm.locate(i)
+                        if (!MyLocation.permitted(context)) askLocation.launch(MyLocation.permissions)
                     }
                 },
                 onFocusStep = { k ->
@@ -1414,6 +1442,9 @@ private const val MAX_PITCH = 60.0
 /** The browser's zoom window (`useMapInit.js`), for the same reasons. */
 private const val MIN_ZOOM = 1.0
 private const val MAX_ZOOM = 17.0
+
+/** Half-second looks for a first fix after "Your location": 20 seconds. */
+private const val LOCATE_TRIES = 40
 
 /** Close enough to see the place, far enough to see what is around it. */
 private const val SEARCH_RESULT_ZOOM = 13.0
