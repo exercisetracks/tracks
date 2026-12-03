@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect } from "react";
 import { MERGED_SOURCE } from "../style";
+import { zoomAheadActive } from "./useZoomAhead";
 
 // Idle prefetch (docs/map-performance-plan.md, Phase 4A; the audit's §4.2
 // item 4). When the map settles, fetch the tiles the next move most likely
@@ -98,8 +99,12 @@ function scaleRect(rect, f) {
  * nothing for that source at all (the relief stops at 12, so from 13 up):
  * the view is drawn from stretched tiles, and the ones a pan or a zoom out
  * would need are few, large and already fetched on the way in.
+ *
+ * `zoomIn: false` leaves the zoom in out, for the zooms where zoom-ahead
+ * (useZoomAhead) fetches and parses all of it itself: fetched here too, the
+ * same tiles would cross the network twice at once.
  */
-export function tilesToPrefetch(rect, z, { minzoom = 0, maxzoom = 22 } = {}, limit = Infinity) {
+export function tilesToPrefetch(rect, z, { minzoom = 0, maxzoom = 22, zoomIn = true } = {}, limit = Infinity) {
   if (z > maxzoom) return [];
   const inZoom = (lz) => lz >= minzoom && lz <= maxzoom;
   const groups = [];
@@ -109,7 +114,7 @@ export function tilesToPrefetch(rect, z, { minzoom = 0, maxzoom = 22 } = {}, lim
     for (let x = t.x0; x <= t.x1; x++) for (let y = t.y0; y <= t.y1; y++) out.push({ z: lz, x, y });
     return out;
   };
-  if (inZoom(z + 1)) groups.push(range(scaleRect(rect, 0.5), z + 1));
+  if (zoomIn && inZoom(z + 1)) groups.push(range(scaleRect(rect, 0.5), z + 1));
   if (z - 1 >= 0 && inZoom(z - 1)) groups.push(range(scaleRect(rect, 2), z - 1));
   if (inZoom(z)) {
     const inner = tileRange(rect, z);
@@ -251,6 +256,7 @@ export function attachTilePrefetch(map, {
   sources = PREFETCH_SOURCES,
   concurrency = CONCURRENCY,
   limit = MAX_TILES_PER_SETTLE,
+  skipZoomIn = () => false,
 } = {}) {
   let current = null;
   // The first settle after load counts: the map has just drawn a view and the
@@ -277,6 +283,7 @@ export function attachTilePrefetch(map, {
     const b = map.getBounds();
     const rect = viewRect({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
     const zoom = map.getZoom();
+    const zoomIn = !skipZoomIn(zoom);
     const perSource = [];
     for (const id of sources) {
       const source = map.getSource(id);
@@ -284,7 +291,7 @@ export function attachTilePrefetch(map, {
       const tm = map.style?.tileManagers?.[id];
       const held = heldTiles(tm);
       const z = sourceTileZoom(zoom, source, tm);
-      const tiles = tilesToPrefetch(rect, z, { minzoom: source.minzoom, maxzoom: source.maxzoom })
+      const tiles = tilesToPrefetch(rect, z, { minzoom: source.minzoom, maxzoom: source.maxzoom, zoomIn })
         .filter((t) => !held.has(`${t.z}/${t.x}/${t.y}`));
       perSource.push({ source, tiles });
     }
@@ -369,10 +376,14 @@ export function attachTilePrefetch(map, {
   };
 }
 
-/** Warm the HTTP cache with the tiles the next move is likely to need. */
-export function useTilePrefetch(map, ready) {
+/**
+ * Warm the HTTP cache with the tiles the next move is likely to need.
+ * `zoomAhead`: whether useZoomAhead is mounted beside it, and so owns the
+ * zoom in wherever it runs.
+ */
+export function useTilePrefetch(map, ready, { zoomAhead = true } = {}) {
   useEffect(() => {
     if (!ready || !map) return undefined;
-    return attachTilePrefetch(map);
-  }, [map, ready]);
+    return attachTilePrefetch(map, zoomAhead ? { skipZoomIn: (zoom) => zoomAheadActive(zoom) } : {});
+  }, [map, ready, zoomAhead]);
 }

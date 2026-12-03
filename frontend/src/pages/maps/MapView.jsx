@@ -13,6 +13,9 @@ import { usePoiSearch } from "./hooks/usePoiSearch";
 import { useGridOverlay } from "./hooks/useGridOverlay";
 import { use3D } from "./hooks/use3D";
 import { useTilePrefetch } from "./hooks/useTilePrefetch";
+import { useZoomAhead } from "./hooks/useZoomAhead";
+import { useDynamicResolution } from "./hooks/useDynamicResolution";
+import { useEmptyOverlays } from "./hooks/useEmptyOverlays";
 import { usePointInfo } from "./hooks/usePointInfo";
 import { useRouteHover } from "./hooks/useRouteHover";
 import { useActivityTracks } from "./hooks/useActivityTracks";
@@ -150,6 +153,14 @@ export default function MapView() {
   // On each settle, warm the HTTP cache with the next zoom and the ring around
   // the view, so the next move draws from it (Phase 4A of the map plan).
   useTilePrefetch(map, ready);
+  // At z8-11, parse the next zoom in for the whole view while the map rests,
+  // so zooming in from an overview draws at once (Phase 7).
+  useZoomAhead(map, ready);
+  // Fewer pixels while a slow map moves, all of them at rest: a weak laptop
+  // on a 4K screen (Phase 7).
+  useDynamicResolution(map, ready);
+  // Empty GeoJSON overlays hidden from the renderer, so they cost no tile jobs.
+  useEmptyOverlays(map, ready);
   useGridOverlay(map, ready, toggles.grid && !is3D, gridCanvasRef);
   // Click-anywhere info panel — suppressed while building a route or drawing a region.
   // Clicking a long-trail segment also auto-opens its elevation/section detail panel.

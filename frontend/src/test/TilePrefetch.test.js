@@ -83,6 +83,19 @@ describe('which tiles to prefetch', () => {
     expect(tilesToPrefetch(RECT, 13, { minzoom: 8, maxzoom: 12 })).toEqual([]);
   });
 
+  // Where zoom-ahead runs it fetches the zoom in itself, through MapLibre;
+  // fetched here as well, every one of those tiles would cross the network
+  // twice at once.
+  it('leaves the zoom in to zoom-ahead where it runs', async () => {
+    expect(tilesToPrefetch(RECT, 10, { zoomIn: false }).some((t) => t.z === 11)).toBe(false);
+    const { map, fetchImpl } = setup({ zoom: 10.3 }, { skipZoomIn: (z) => z >= 8 && z < 12 });
+    map.fire('idle');
+    await flush();
+    const urls = fetchImpl.mock.calls.map((c) => c[0]);
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.some((u) => u.includes('/merged/11/'))).toBe(false);
+  });
+
   it('caps the list nearest the centre first', () => {
     const tiles = tilesToPrefetch(RECT, 10, {}, 3);
     expect(tiles).toHaveLength(3);
