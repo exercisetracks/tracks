@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - **Overland strongly prefers dirt, but never refuses a route because it is paved.** When the only way from A to B is a paved road, it takes it. Surface only changes the cost, never whether a road can be used.
 - **Street names are in the first release**, not a later stage.
 - **Corner search:** "Intersection of High St and Monroe Ave" finds that corner and opens it on the map.
-- **Turn-by-turn is the core of the work.** An Android Auto app may follow some day. Tracks will not be on Google Play soon, so there is no Android Auto work now, but guidance is built so that a car screen could drive it.
+- **Turn-by-turn is the core of the work.** An Android Auto app may follow some day. Tracks will not be on Google Play soon, so there is no Android Auto work now, but guidance is built so that a car screen could drive it. (December 2026: the car screen has since been built; see [android-auto-plan.md](android-auto-plan.md).)
 - **The web is for planning only.** Both the web and the phone show the expected travel time for every route.
 - **Spoken turns, re-routing and arrival are kept as first proposed.**
 - **Travel times come from the user's own activities where there are enough**, allowing for climb and terrain, with a generic estimate otherwise.
@@ -259,13 +259,13 @@ A saved route is already a course on the watch. FIT course points made from the 
    - expected times on saved tracks.
 5. **Phone navigation:** `NavigationSession`, the service, the banner, spoken turns, re-routing, the way back to the route, and arrival.
 6. **Watch course points.**
-7. **Later:** long trips past 500 km, and an Android Auto surface on `NavigationSession`.
+7. **Later:** long trips past 500 km, and an Android Auto surface on `NavigationSession` (built December 2026: [android-auto-plan.md](android-auto-plan.md)).
 
 ## Decided after the first review
 
 1. **Corners:** only in downloaded areas, online and offline.
 2. **Times:** from the user's own pace for the sport, by grade and terrain, with a generic fallback.
-3. **Android Auto:** not now. `NavigationSession` stays free of any UI so that a car screen can be added later.
+3. **Android Auto:** not now. `NavigationSession` stays free of any UI so that a car screen can be added later. (Since added: [android-auto-plan.md](android-auto-plan.md).)
 
 ## Verification
 

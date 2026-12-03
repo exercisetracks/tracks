@@ -34,7 +34,8 @@ mobile/
 │   ├── commonMain   FIT parsers, metrics, replica + local store. Must compile for iOS.
 │   ├── androidMain  SQLCipher driver, Keystore-backed token store
 │   └── jvmTest      the test suite CI runs — no emulator needed
-├── app/           Android — Compose UI, WorkManager
+├── app/           Android — Compose UI, WorkManager, and the car screen
+│                  (app/…/car/, see docs/android-auto-plan.md)
 ├── device-api/    Vendor-neutral device contract — one interface per vendor
 ├── device-garmin/ Vendored Gadgetbridge Garmin BLE support, plus the Tracks
 │                  side of it. See device-garmin/SHIMS.md before touching it.

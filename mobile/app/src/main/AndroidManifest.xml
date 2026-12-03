@@ -221,6 +221,13 @@
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
 
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!--
+      The car screen (car/TracksCarAppService): a navigation app's templates,
+      and the surface its map is drawn on. Both are normal permissions, granted
+      at install; a car host checks them before it shows the app.
+    -->
+    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
     <uses-feature
         android:name="android.hardware.bluetooth_le"
@@ -413,6 +420,29 @@
             android:name=".backup.BackupWriteService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!--
+          The car screen: the map, and the trip while one is guided. See
+          car/TracksCarAppService and docs/android-auto-plan.md. Exported
+          because a car host lives in another app; the service lets in only
+          the hosts it names, by package and signing certificate.
+          minCarApiLevel 2 is low on purpose: Gearslip offers 8, older Android
+          Auto installs less, and nothing here needs more than 2.
+        -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="2" />
+        <service
+            android:name=".car.TracksCarAppService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
+            </intent-filter>
+        </service>
 
         <activity
             android:name=".MainActivity"

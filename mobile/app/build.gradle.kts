@@ -189,6 +189,10 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    // The car screen (docs/android-auto-plan.md). `projected` is Android Auto's
+    // host side, which Gearslip and AARE speak too.
+    implementation(libs.car.app)
+    implementation(libs.car.app.projected)
     implementation(libs.androidx.navigation.compose)
 
     // Charts. Hand-drawn Canvas came first and was the wrong call: it produced
@@ -257,6 +261,7 @@ dependencies {
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.robolectric)
+    testImplementation(libs.car.app.testing)
     // Screenshot tests (ui/*ScreenshotTest): Compose rendered by Robolectric's
     // native graphics into PNGs under build/outputs/roborazzi.
     testImplementation(libs.junit4)

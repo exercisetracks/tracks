@@ -10,14 +10,14 @@ car screen would be a second view of it rather than a second navigator.
 
 ## Status
 
-Being built on the `experimental` branch, December 2026. Nothing here has
-run in a car yet; see Verification.
+Built on the `experimental` branch, December 2026, and covered by unit
+tests. Nothing here has run in a car yet; see Verification and "As built".
 
 - [x] Plan (this file)
-- [ ] The car app: service, session, host allowlist, the map on the car's screen
-- [ ] Map controls: north up or heading up, zoom, pan, recentre
-- [ ] Navigation screens: the turn card, the arrival estimate, re-routing, arrival, End
-- [ ] The trip reported to the car (`NavigationManager`), for an instrument cluster and the host
+- [x] The car app: service, session, host allowlist, the map on the car's screen
+- [x] Map controls: north up or heading up, zoom, pan, recentre
+- [x] Navigation screens: the turn card, the arrival estimate, re-routing, arrival, End
+- [x] The trip reported to the car (`NavigationManager`), for an instrument cluster and the host
 - [ ] A night map: a dark style, built on the server like the day one
 - [ ] Before a Play listing: what Google's review asks of a navigation app (below)
 
@@ -157,9 +157,38 @@ None of this is needed for Gearslip or AARE, and none of it is done.
 - **A night map** (see Status). The car's host asks for dark mode at night,
   and a white map at night is a glare problem, not a style choice.
 
+## As built
+
+The code is in `mobile/app/src/main/java/com/tracks/app/car/`:
+
+| File | What it does |
+|---|---|
+| `TracksCarAppService` | The exported entry point and its host allowlist. |
+| `TracksCarSession` | One car connection: wires the phone's `Navigator` and the cached map style to the rest. |
+| `CarMapRenderer` | The map on the car's surface (a `VirtualDisplay` holding a `MapView`), the follow camera, gestures, and the car's own GPS listener. |
+| `CarMapScreen` | The one `NavigationTemplate`: buttons, the turn card, the arrival estimate. |
+| `CarGuidance` | `Navigator.State` in the library's terms, the distance rounding, and when to rebuild. |
+| `CarNavigation` | Tells the host navigation started or ended, and sends the trip. |
+
+The turn arrows are the phone's, drawn by `ui/map/ManeuverGlyph` for both
+screens, so the phone and the car cannot draw a turn differently.
+
+Open questions that only hardware can answer:
+
+- **Location with the phone locked.** The renderer asks for GPS while the car
+  has a map, but the app holds no foreground location service until a trip
+  starts (`NavigationService`). Android Auto binds car apps so that they
+  count as in use; whether Gearslip and AARE do the same is unknown. If the
+  idle map's puck freezes with the phone locked, that is the cause.
+- **The map's density and frame rate** on a car screen through a virtual
+  display.
+- **The hosts' gestures.** Gearslip documents scroll, fling and scale; AARE
+  is assumed to send the same.
+
 ## Verification
 
-- **Unit tests** (Robolectric with `androidx.car.app:app-testing`):
+- **Unit tests** (Robolectric with `androidx.car.app:app-testing`;
+  `app/src/test/.../car/`, and `TurnCuesThenTest` in the core):
   - the templates built for each state: idle, first fix pending, guiding,
     re-routing, off the route, arrived;
   - the maneuver mapping;

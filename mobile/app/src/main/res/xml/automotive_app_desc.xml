@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Hawk Fugagli
+  SPDX-License-Identifier: AGPL-3.0-or-later
+
+  Declares Tracks a car app built on the Car App Library's templates, which is
+  what Android Auto reads before it lists the app. See car/TracksCarAppService.
+-->
+<automotiveApp>
+    <uses name="template" />
+</automotiveApp>
