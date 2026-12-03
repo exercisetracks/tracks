@@ -1402,36 +1402,37 @@ class TracksClient(
      * The endpoint reads this bias from a `bbox` parameter, not a point — it
      * was called with `lat`/`lon` for a long time, which the server simply
      * never has a parameter for and silently ignores, so every search ran
-     * completely unbiased regardless of where the map was looking. A box
-     * around the point is a working stand-in for the real viewport, which
-     * this call has no way to know: the caller has one point, a camera
-     * centre, not the four corners currently on screen.
+     * completely unbiased regardless of where the map was looking. [view],
+     * the four corners on screen, is the bias when the caller has them: the
+     * server ranks by nearness to the view's centre and reads its size as
+     * how far the user is looking, so a map zoomed out to a state finds the
+     * state's namesake, not the one a valley over. A caller with only a
+     * point (the car, with a GPS fix) gets a box around it instead.
      *
      * The response is Mapbox-geocoder-shaped GeoJSON, which carries far more
      * than a result list needs, so it is flattened here into [PoiHit] rather
      * than modelled in full. Parsed leniently: a hit missing its geometry is
      * dropped rather than failing the search.
      */
-    suspend fun searchPoi(query: String, lat: Double? = null, lon: Double? = null): List<PoiHit> =
-        searchPoiDetailed(query, lat, lon).hits
+    suspend fun searchPoi(query: String, lat: Double? = null, lon: Double? = null, view: BoundingBox? = null): List<PoiHit> =
+        searchPoiDetailed(query, lat, lon, view).hits
 
     /**
      * [searchPoi], plus whether the server read the query as a category
      * ("campgrounds") rather than a name — which is when the search sheet
      * offers to mark every one on the map.
      */
-    suspend fun searchPoiDetailed(query: String, lat: Double? = null, lon: Double? = null): PoiSearch {
+    suspend fun searchPoiDetailed(
+        query: String,
+        lat: Double? = null,
+        lon: Double? = null,
+        view: BoundingBox? = null,
+    ): PoiSearch {
         val body: JsonObject = request { token ->
             http.get(url(Endpoints.POI_SEARCH)) {
                 bearer(token)
                 parameter("q", query)
-                if (lat != null && lon != null) {
-                    parameter(
-                        "bbox",
-                        "${lon - SEARCH_BIAS_DEGREES},${lat - SEARCH_BIAS_DEGREES}," +
-                            "${lon + SEARCH_BIAS_DEGREES},${lat + SEARCH_BIAS_DEGREES}",
-                    )
-                }
+                searchBias(lat, lon, view)?.let { parameter("bbox", it) }
             }
         }
         return PoiSearch(body["category"]?.jsonPrimitive?.contentOrNull, poiHits(body))
@@ -1969,14 +1970,6 @@ class TracksClient(
         /** 64 KB: big enough that the syscall count is irrelevant next to the
          *  network, small enough to be invisible on a phone's heap. */
         const val DOWNLOAD_CHUNK = 64 * 1024
-
-        /**
-         * Half-width of the box built around a search's bias point — see
-         * [searchPoi]. About 55 km at the equator: close enough to favour a
-         * trailhead's own valley, wide enough that a search for something a
-         * short drive away is not pushed to the bottom of the list.
-         */
-        const val SEARCH_BIAS_DEGREES = 0.5
     }
 }
 
@@ -2015,3 +2008,25 @@ internal suspend fun HttpResponse.isSessionExpired(): Boolean =
  */
 internal fun hitDetail(name: String, placeName: String): String =
     placeName.removePrefix("$name, ")
+
+/**
+ * Half-width of the box built around a search's bias point when the caller
+ * has no view — see [TracksClient.searchPoi]. About 55 km at the equator:
+ * close enough to favour a trailhead's own valley, wide enough that a search
+ * for something a short drive away is not pushed to the bottom of the list.
+ */
+internal const val SEARCH_BIAS_DEGREES = 0.5
+
+/**
+ * The `bbox` a search is biased by: the view on screen when there is one,
+ * else a box of [SEARCH_BIAS_DEGREES] around the point, else none
+ * (unbiased).
+ */
+internal fun searchBias(lat: Double?, lon: Double?, view: BoundingBox?): String? = when {
+    view != null -> view.asParameter()
+    lat != null && lon != null -> {
+        val d = SEARCH_BIAS_DEGREES
+        "${lon - d},${lat - d},${lon + d},${lat + d}"
+    }
+    else -> null
+}

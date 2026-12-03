@@ -135,19 +135,24 @@ class DirectionsViewModel(internal val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * What the open field finds for [query] near [nearLat]/[nearLng]: the
-     * map's search, so a stop finds what the search sheet would — the
-     * server first, the areas saved on the phone when it cannot be reached
-     * (as [MapToolsViewModel.search] does).
+     * What the open field finds for [query] near [nearLat]/[nearLng], in
+     * [view]: the map's search, so a stop finds what the search sheet would
+     * — the server first, the areas saved on the phone when it cannot be
+     * reached (as [MapToolsViewModel.search] does).
      */
-    fun type(query: String, nearLat: Double?, nearLng: Double?) {
+    fun type(
+        query: String,
+        nearLat: Double?,
+        nearLng: Double?,
+        view: org.maplibre.android.geometry.LatLngBounds? = null,
+    ) {
         val editing = _state.value.editing ?: return
         searching?.cancel()
         _state.update { it.copy(editing = editing.copy(query = query, searching = query.isNotBlank(), hits = if (query.isBlank()) emptyList() else editing.hits)) }
         if (query.isBlank()) return
         searching = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
-            val online = runCatching { container.client().searchPoiDetailed(query, nearLat, nearLng) }.getOrNull()
+            val online = runCatching { container.client().searchPoiDetailed(query, nearLat, nearLng, view?.let(::boxOf)) }.getOrNull()
             val found = online ?: runCatching { container.offlinePoiData().search(query, nearLat, nearLng) }.getOrNull()
             _state.update { s ->
                 val e = s.editing?.takeIf { it.index == editing.index && it.query == query } ?: return@update s

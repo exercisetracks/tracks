@@ -1145,6 +1145,7 @@ fun MapScreen(
                     }
                 },
                 near = map?.cameraPosition?.target,
+                view = map?.projection?.visibleRegion?.latLngBounds,
                 onHere = { i ->
                     // The dot's fix when there is one. Otherwise location is
                     // turned on — asked for, if it never was — and the stop is

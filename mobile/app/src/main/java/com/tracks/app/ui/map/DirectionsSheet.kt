@@ -83,6 +83,8 @@ fun DirectionsSheet(
     onFocusStep: (Int) -> Unit,
     /** Where to search near: the map's centre. */
     near: org.maplibre.android.geometry.LatLng?,
+    /** The map's view, which the search is biased by. */
+    view: org.maplibre.android.geometry.LatLngBounds?,
     /** "Your location" picked for a stop. */
     onHere: (Int) -> Unit,
 ) {
@@ -109,7 +111,7 @@ fun DirectionsSheet(
 
             val editing = state.editing
             if (editing != null) {
-                StopEditor(editing, vm, near, onHere)
+                StopEditor(editing, vm, near, view, onHere)
                 // The rest waits under the field: the keyboard and the
                 // suggestions want the room, and the route is about to change.
                 return@Column
@@ -218,6 +220,7 @@ private fun StopEditor(
     editing: DirectionsViewModel.Editing,
     vm: DirectionsViewModel,
     near: org.maplibre.android.geometry.LatLng?,
+    view: org.maplibre.android.geometry.LatLngBounds?,
     onHere: (Int) -> Unit,
 ) {
     val i = editing.index
@@ -228,7 +231,7 @@ private fun StopEditor(
             StopLetter(i)
             OutlinedTextField(
                 value = editing.query,
-                onValueChange = { vm.type(it, near?.latitude, near?.longitude) },
+                onValueChange = { vm.type(it, near?.latitude, near?.longitude, view) },
                 placeholder = { Text("Search for a place or address") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.tracks.app.AppContainer
 import com.tracks.app.device.WatchManager
 import com.tracks.device.PulledFileKind
+import com.tracks.core.api.BoundingBox
 import com.tracks.core.api.PoiHit
 import com.tracks.core.api.CourseCreate
 import com.tracks.core.api.CourseDetail
@@ -879,7 +880,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
             delay(SEARCH_DEBOUNCE_MS)
             _state.update { it.copy(searching = true) }
             val online = runCatching {
-                container.client().searchPoiDetailed(query, near?.latitude, near?.longitude)
+                container.client().searchPoiDetailed(query, near?.latitude, near?.longitude, view?.let(::boxOf))
             }.getOrNull()
             val found = online ?: container.offlinePoiData().search(query, near?.latitude, near?.longitude)
             _state.update { it.copy(searching = false, searchResults = found.hits, searchCategory = found.category) }
@@ -2166,3 +2167,7 @@ data class MarkedSearch(
     /** The server's cap: reaching it means the view holds more than are drawn. */
     val capped: Boolean get() = hits.size >= 300
 }
+
+/** The map's view as the server's search box: west, south, east, north. */
+internal fun boxOf(view: org.maplibre.android.geometry.LatLngBounds): BoundingBox =
+    BoundingBox(view.longitudeWest, view.latitudeSouth, view.longitudeEast, view.latitudeNorth)
