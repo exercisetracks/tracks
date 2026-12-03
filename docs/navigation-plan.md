@@ -70,7 +70,7 @@ All five modes are BRouter profiles. The same profile file is used by the server
 | Mode | Profile | Character |
 |---|---|---|
 | Car | `tracks-car.brf`, from `car-fast` | The fastest legal road route. Dirt roads are timed at the speed they are driven, with a surcharge per metre keeping a car off them unless the paved way round is several times as long. (The release prices dirt at 2 km/h, which steered well but made a 38 km drive with 5 km of dirt take 3 h 11 min.) |
-| Cycling | `tracks-cycling.brf`, from `trekking` | Prefers paved roads, cycleways and bike lanes. Avoids busy roads with no room for a bike, using BRouter's `estimated_traffic_class`. |
+| Cycling | `tracks-cycling.brf`, from `trekking` | Prefers paved roads, cycleways and bike lanes. Avoids busy roads with no room for a bike, using BRouter's `estimated_traffic_class`. In town it keeps to the bike network even at a small time cost: a residential street with no bike lane or route costs 1.5 against a cycleway's 1.0, and a path signed for bikes with no surface tag counts as a cycleway (2026-12-03: 47% → 62% of city distance on the bike network, for 1.2% more time). |
 | MTB | `tracks-mtb.brf`, from the release's `mtb.brf` | Prefers singletrack, then doubletrack, then quiet roads to link them. Bikes only where they are allowed (below). |
 | Hiking | `tracks-hiking.brf`, from `hiking-mountain` | All trails, whatever the `sac_scale`. Difficulty costs more but is never forbidden. |
 | Overland | `tracks-overland.brf`, from `car-vario` | Strongly prefers dirt (below). |
@@ -224,6 +224,9 @@ Both producers are held to the same goldens.
 - **The pace model** is fetched from `GET /maps/route/pace`, kept in `nav/pace.json` and refreshed at most every 6 hours. A phone that never fetched it prices hikes with Tobler and keeps BRouter's times for bikes.
 - **The card** opens from **Directions** on a point's sheet, from the phone's location when it has one; otherwise the first tap fills the start. Taps and search picks fill empty stops while it is open. The modes, the 4x4 switch, the summary with arrival, the height profile (scrubbed along the line) and the turn list are the web's.
 - **Open on phone** is offered once at the top of the Map tab ("Route from the web to …"); Show or dismiss clears the setting.
+- **How fast it arrives** (2026-12-03): the phone long-polls `/sync/wait` and pulls the moment the setting changes (`LiveSync`), while the app is open, or in the background while the watch link runs, on Wi-Fi with the battery saver off. Otherwise it arrives when the app is next opened. Each new route is announced once in the notification shade ("Route from the web", whose tap shows it on the map) and on the status pill (`PhoneRouteNotices`). The notification goes away when the route is shown or dismissed.
+- **The turn list is collapsed** under "Turn-by-turn · N steps", here and on the web, so the summary, the profile and Start come first.
+- **Allow 4×4 tracks is on by default**, here and on the web: overlanding is driving the tracks a car route avoids.
 
 ## The web
 
@@ -232,7 +235,7 @@ Both producers are held to the same goldens.
 - **Stops** are lettered and draggable on the map. While the card is open, a map click or a searched place (corners included) fills the next empty stop, instead of opening the place card. Stops can be added, removed and reversed.
 - **Modes** are a segmented control, each with its expected time. The chosen mode is asked for first, so its line draws as soon as it can. The others follow one at a time: BRouter would queue five at once anyway. A refusal that is the stops' doing (outside the areas, too far) is shown for every mode without asking again.
 - **The summary** shows time, distance, climb and descent, and where the time came from ("From your recent hikes").
-- **The turn list:** clicking a turn marks it on the line and flies there.
+- **The turn list:** collapsed under "Turn-by-turn · N steps" until opened. Clicking a turn marks it on the line and flies there.
 - **Save as track** hands the line to the track editor.
 - **The arrival time** if it starts now, with the weekday once it crosses midnight.
 - **The height profile**, coloured by grade; its pointer marks the spot on the line.

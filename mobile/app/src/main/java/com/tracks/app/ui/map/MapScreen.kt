@@ -123,6 +123,18 @@ fun MapScreen(
     val regions by regionsVm.state.collectAsStateWithLifecycle()
     val tools by toolsVm.state.collectAsStateWithLifecycle()
     val directions by dirVm.state.collectAsStateWithLifecycle()
+    // The route notification's tap: show the sent route, not the offer of it.
+    // Keyed on the offer too, which is read from the replica after the screen
+    // opens; the request waits for it rather than being lost.
+    val showSent by toolsVm.container.showPhoneRoute.collectAsStateWithLifecycle()
+    LaunchedEffect(showSent, directions.offer) {
+        if (showSent && directions.offer != null && toolsVm.container.navigator.state.value == null) {
+            toolsVm.container.showPhoneRoute.value = false
+            toolsVm.dismissPoint()
+            toolsVm.clearSelection()
+            dirVm.takeOffer()
+        }
+    }
     val navigator = toolsVm.container.navigator
     val nav by navigator.state.collectAsStateWithLifecycle()
 

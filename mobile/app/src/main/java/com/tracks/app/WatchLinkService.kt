@@ -79,6 +79,9 @@ class WatchLinkService : Service() {
         super.onCreate()
         WatchSyncNotifications.ensureChannel(this)
         running = true
+        // The process is held now: a route sent from the web can be heard
+        // about with the app closed (LiveSync's background mode).
+        (application as TracksApplication).container.liveSync.processHeld(true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -184,6 +187,7 @@ class WatchLinkService : Service() {
 
     override fun onDestroy() {
         running = false
+        (application as TracksApplication).container.liveSync.processHeld(false)
         scope.cancel()
         // Deliberately does not disconnect. Stopping the supervisor is not the
         // same as wanting the watch dropped, and a sync may still be running.

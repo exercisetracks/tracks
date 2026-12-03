@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
          * setup is done, since a plan is what the rest of the app is built on.
          */
         const val OPEN_NEW_PLAN = "new-plan"
+        /** The map, showing the route the web sent (PhoneRouteNotices). */
+        const val OPEN_PHONE_ROUTE = "phone-route"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -205,10 +207,12 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         WatchLinkPreference.start(this)
         (application as TracksApplication).container.smartWatchSync.appVisible(true)
+        (application as TracksApplication).container.liveSync.appVisible(true)
     }
 
     override fun onStop() {
         (application as TracksApplication).container.smartWatchSync.appVisible(false)
+        (application as TracksApplication).container.liveSync.appVisible(false)
         super.onStop()
     }
 

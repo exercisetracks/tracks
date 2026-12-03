@@ -115,7 +115,7 @@ which turned it white in dark mode.
 | `Watch` | `WatchSyncRunner.progress`, and messages about the watch |
 | `Maps` | area downloads (`downloadJob`), only while the map is open, and the map tools' notices about its own tracks and places (`mapNoticeSource`) |
 | `Backup` | the backup writer |
-| `Directions` | navigation (`nav/Navigator`): finding a new route after leaving one, and a failure to find one |
+| `Directions` | navigation (`nav/Navigator`): finding a new route after leaving one, and a failure to find one; a route sent from the web arriving (`PhoneRouteNotices`) |
 | `App` | edits and imports on this phone: results only |
 
 Each source has **one running slot**. That slot is what stops the same
@@ -160,7 +160,9 @@ board. Never show a snackbar, toast, banner or pill of your own:
 ## Not the pill's job
 
 - **Android system notifications** are for when the app is not open:
-  background watch sync and "Restart your watch" (`WatchSyncNotifications`).
+  background watch sync and "Restart your watch" (`WatchSyncNotifications`),
+  and a route sent from the web (`PhoneRouteNotices`, which also posts to the
+  pill for someone already in the app).
 - **Errors inside a form**, like a bad value, stay beside the field.
 - **What is selected or marked on the map** (the "12 campgrounds" chip) is
   state, not news. It sits under the pill.

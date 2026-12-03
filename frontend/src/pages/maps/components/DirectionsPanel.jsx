@@ -155,7 +155,7 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
             </div>
             {dir.sent === "sent" && (
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Tracks on your phone offers this route when it next syncs.
+                Your phone shows it within seconds while Tracks is open there, otherwise the next time it opens.
               </div>
             )}
             {dir.sent === "failed" && <div className="alert-error">Could not send the route. Try again.</div>}

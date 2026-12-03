@@ -447,6 +447,15 @@ entities:
 #   rejected whole with reason "wiped" (permanent), for the same reason.
 #   `full_resync_required` is retired in favour of these two.
 #
+# GET /sync/wait?since=<seq>[&entity=<name>…][&timeout=<s>]
+#   → 200 {"changed": true} as soon as a pull from `since` would bring
+#     anything (narrowed to the named entities, if any); 204 once `timeout`
+#     seconds (default 55, at most 300) pass with nothing. A long-poll, not a
+#     second channel: it says when to pull, and the pull is the ordinary one.
+#     Needs a token but not the crypto session: it reads sequence numbers
+#     only, and a request held open around the clock must not keep a vault
+#     unlocked. A server without it answers 404; a client then stops asking.
+#
 # Accounts and sign-out:
 #   Signing out unlinks the server and KEEPS the phone's data; for a
 #   standalone-then-linked phone it may be the only copy. A phone's data

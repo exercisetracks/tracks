@@ -354,6 +354,38 @@ class TracksClient(
         }
     }
 
+    /**
+     * Wait up to [holdSeconds] for the server to have something past [since]
+     * to pull (`/sync/wait`): true when it has, false when the wait ran out.
+     * [entities] narrows what counts; null is everything. A server too old
+     * to have the endpoint answers 404, which is [SyncHttpException] like any
+     * other refusal, so the caller can stop asking.
+     *
+     * The timeouts are this request's own: the server sends nothing while it
+     * holds the request, and the client-wide 60-second socket timeout would
+     * cut a longer hold short.
+     */
+    suspend fun syncWait(since: Long, entities: List<String>?, holdSeconds: Int): Boolean {
+        val resp = authorized { token ->
+            http.get(url(Endpoints.SYNC_WAIT)) {
+                bearer(token)
+                parameter("since", since)
+                entities?.forEach { parameter("entity", it) }
+                parameter("timeout", holdSeconds)
+                timeout {
+                    socketTimeoutMillis = (holdSeconds + 20) * 1000L
+                    requestTimeoutMillis = (holdSeconds + 30) * 1000L
+                }
+            }
+        }
+        return when {
+            resp.status == HttpStatusCode.OK -> true
+            resp.status == HttpStatusCode.NoContent -> false
+            resp.status == HttpStatusCode.Unauthorized -> throw NotAuthenticatedException()
+            else -> throw SyncHttpException(resp.status.value, resp.bodyAsText().take(200))
+        }
+    }
+
     suspend fun syncBlob(sha256: String): ByteArray = syncCall { token ->
         http.get(url(Endpoints.syncBlob(sha256))) { bearer(token) }
     }

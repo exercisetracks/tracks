@@ -230,6 +230,20 @@ Returns full current rows (values plus `field_clock`) for everything with
 cursor. The phone merges these with the same rules it uses locally, so a pull
 never overwrites an edit the phone made but has not pushed yet.
 
+### Wait — `GET /sync/wait?since=<seq>`
+
+A long-poll beside the pull: the server holds the request until a pull from
+`since` would bring something, then answers, and the phone runs its ordinary
+pull. It is how "Open on phone" reaches a phone in seconds without a push
+service (there is no Firebase on a phone that may have no Google services,
+talking to a server its owner runs). The phone waits while the app is on
+screen, and in the background only while the watch link's foreground service
+holds the process, for settings only, on an unmetered network
+(`mobile/.../LiveSync.kt` has the reasons). The server looks every two
+seconds with one indexed statement and gives its connection back between
+looks. It needs no crypto session, so a held request never keeps a vault
+open.
+
 ### Blobs
 
 - `POST /sync/blobs` — the existing sealed upload (`/sync/ingest`). It still

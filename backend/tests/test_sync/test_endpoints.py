@@ -388,3 +388,67 @@ class TestTheme:
         assert settings["fields"]["theme_mode"][0] == "dark"
         assert client.patch("/users/me/settings", headers=h,
                             json={"theme_mode": "sepia"}).status_code == 422
+
+
+class TestWait:
+    """/sync/wait: how a phone hears about a change without a push service."""
+
+    def _route(self, at=1):
+        return {"stops": [{"lng": 1.0, "lat": 2.0}, {"lng": 1.1, "lat": 2.1}],
+                "mode": "cycling", "allow_4x4": False, "at": at}
+
+    def test_a_route_sent_from_the_web_wakes_a_phone_waiting_on_settings(self, client, user):
+        """The case it was built for: "Open on phone" reaching a phone in
+        seconds, instead of at its next six-hourly sync."""
+        h = setup_admin(client)
+        _, page = pull_all(client, h)
+        assert client.patch("/users/me/settings", headers=h,
+                            json={"phone_route": self._route()}).status_code == 200
+        resp = client.get(f"/sync/wait?since={page['next']}&entity=settings&timeout=1", headers=h)
+        assert resp.status_code == 200
+        assert resp.json() == {"changed": True}
+
+    def test_nothing_new_ends_the_wait_with_no_content(self, client, user):
+        """A phone already up to date must not be told to pull, or it would
+        pull in a loop."""
+        h = setup_admin(client)
+        _, page = pull_all(client, h)
+        resp = client.get(f"/sync/wait?since={page['next']}&timeout=1", headers=h)
+        assert resp.status_code == 204
+
+    def test_a_change_outside_the_asked_entities_does_not_wake_it(self, client, user):
+        """A phone in the background waits for settings only: every waypoint
+        edit on the web must not cost it a pull over the mobile network."""
+        h = setup_admin(client)
+        _, page = pull_all(client, h)
+        push(client, h, A.change("waypoint", name="Hut", lat=1.0, lng=2.0))
+        assert client.get(f"/sync/wait?since={page['next']}&entity=settings&timeout=1",
+                          headers=h).status_code == 204
+        assert client.get(f"/sync/wait?since={page['next']}&timeout=1",
+                          headers=h).status_code == 200
+
+    def test_another_accounts_change_does_not_wake_it(self, client, user):
+        """Every probe is scoped by user: one person's edits are not another's
+        signal, and not a way to learn when they use the app."""
+        admin = setup_admin(client)
+        partner = second_account(client, admin)
+        _, page = pull_all(client, admin)
+        push(client, partner, B.change("waypoint", name="Theirs", lat=1.0, lng=2.0))
+        assert client.get(f"/sync/wait?since={page['next']}&timeout=1",
+                          headers=admin).status_code == 204
+
+    def test_a_deletion_wakes_it(self, client, user):
+        """Tombstones are changes too: a route cleared on another device must
+        reach the phone like one sent."""
+        h = setup_admin(client)
+        w = A.change("waypoint", name="Gone", lat=1.0, lng=2.0)
+        push(client, h, w)
+        _, page = pull_all(client, h)
+        push(client, h, {"entity": "waypoint", "uid": w["uid"], "deleted": A.stamp()})
+        assert client.get(f"/sync/wait?since={page['next']}&timeout=1",
+                          headers=h).status_code == 200
+
+    def test_it_needs_a_token(self, client, user):
+        h = setup_admin(client)
+        assert client.get("/sync/wait?since=0&timeout=1").status_code == 401
+        assert client.get("/sync/wait?since=0&timeout=1", headers=h).status_code in (200, 204)

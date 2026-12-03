@@ -165,6 +165,11 @@ fun TracksNavHost(
                 container.pendingRoute.value = null
                 navController.navigate(Destination.Dashboard.route) { launchSingleTop = true }
             }
+            com.tracks.app.MainActivity.OPEN_PHONE_ROUTE -> {
+                container.pendingRoute.value = null
+                container.showPhoneRoute.value = true
+                navController.navigate(Destination.Map.route) { launchSingleTop = true }
+            }
             com.tracks.app.MainActivity.OPEN_NEW_PLAN -> {
                 container.pendingRoute.value = null
                 firstPlan = true

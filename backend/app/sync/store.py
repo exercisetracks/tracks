@@ -37,7 +37,7 @@ from __future__ import annotations
 import logging
 from contextlib import contextmanager
 
-from sqlalchemy import Update, Delete, event, func, inspect, select, text  # noqa: F401
+from sqlalchemy import Update, Delete, event, func, inspect, or_, select, text  # noqa: F401
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -824,6 +824,35 @@ def pull(db: Session, user_id: int, since: int, limit: int | None,
     has_more = truncated or len(candidates) > limit
     nxt = page[-1][0] if page else since
     return {"changes": [c for _, c in page], "next": nxt, "has_more": has_more, **header}
+
+
+def has_changes(db: Session, user_id: int, since: int,
+                entities: set[str] | None = None) -> bool:
+    """Whether a pull from `since` would bring anything: /sync/wait's question.
+
+    The same three sources `pull` reads, as one EXISTS per table in a single
+    statement, each an index probe on (user_id, server_seq). Cheap enough to
+    ask every couple of seconds for every waiting phone, which is what lets
+    /sync/wait poll the database instead of needing a channel between workers.
+    """
+    since = max(0, int(since or 0))
+    probes = []
+    for adapter in ADAPTERS.values():
+        if entities is not None and adapter.entity not in entities:
+            continue
+        col = adapter.model.server_seq
+        probes.append(adapter.scope(select(col), user_id).where(
+            col > since, col.isnot(None), col != SEQ_PENDING).exists())
+    for model in (SyncTombstone, SyncPendingRow):
+        stmt = select(model.server_seq).where(
+            model.user_id == user_id, model.server_seq > since,
+            model.server_seq.isnot(None), model.server_seq != SEQ_PENDING)
+        if entities is not None:
+            stmt = stmt.where(model.entity.in_(entities))
+        probes.append(stmt.exists())
+    if not probes:
+        return False
+    return bool(db.execute(select(or_(*probes))).scalar())
 
 
 def record_wipe(db: Session, user_id: int) -> None:

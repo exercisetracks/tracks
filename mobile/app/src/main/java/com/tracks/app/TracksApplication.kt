@@ -492,13 +492,16 @@ class AppContainer(private val context: Context) {
      * files this phone does not have yet, which [files] imports as they land.
      * A no-op, not an error, for a standalone phone.
      */
-    suspend fun syncWithServer(withHistory: Boolean): com.tracks.core.replica.ReplicaSyncEngine.Report? {
+    suspend fun syncWithServer(withHistory: Boolean, quiet: Boolean = false): com.tracks.core.replica.ReplicaSyncEngine.Report? {
         if (!isLinked()) return null
         val engine = com.tracks.core.replica.ReplicaSyncEngine(
             replica,
             com.tracks.core.replica.HttpSyncTransport(client()),
             blobs = if (withHistory) files else null,
-            onProgress = { _syncProgress.value = it },
+            // Quiet for LiveSync's pulls: one follows every edit made on the
+            // web while the app is open, and the pill popping "Server ·
+            // Receiving changes" for each would be noise, not news.
+            onProgress = { if (!quiet) _syncProgress.value = it },
         )
         try {
             val report = engine.sync()
@@ -509,7 +512,7 @@ class AppContainer(private val context: Context) {
             uploadFiles()
             return report
         } finally {
-            _syncProgress.value = null
+            if (!quiet) _syncProgress.value = null
         }
     }
 
@@ -837,6 +840,49 @@ class AppContainer(private val context: Context) {
     private val signalScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
     )
+
+    /**
+     * Pulls within seconds of a change on the server while the app is open or
+     * the watch link holds it, so a route sent from the web arrives while the
+     * person is still at the desk. See LiveSync for when it waits and why.
+     */
+    val liveSync = LiveSync(
+        scope = signalScope,
+        linked = ::isLinked,
+        cursor = { replica.cursor() },
+        wait = { since, entities, hold -> client().syncWait(since, entities, hold) },
+        pull = { syncWithServer(withHistory = false, quiet = true) },
+        backgroundAllowed = {
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            val power = context.getSystemService(android.os.PowerManager::class.java)
+            cm?.isActiveNetworkMetered == false && power?.isPowerSaveMode != true
+        },
+    )
+
+    /** "Open on phone" arriving: the shade and the pill (PhoneRouteNotices). */
+    private val phoneRouteNotices = PhoneRouteNotices(
+        lastAt = { prefs().getLong(KEY_PHONE_ROUTE_AT, 0L) },
+        remember = { prefs().edit().putLong(KEY_PHONE_ROUTE_AT, it).apply() },
+        notify = { PhoneRouteNotices.show(context, it) },
+        cancel = { PhoneRouteNotices.hide(context) },
+        post = { status.post(it, com.tracks.app.ui.status.StatusSource.Directions) },
+    )
+
+    /**
+     * Set by the route notification's tap: the map shows the sent route
+     * straight away instead of offering it. Cleared by the map once shown.
+     */
+    val showPhoneRoute = MutableStateFlow(false)
+
+    init {
+        liveSync.start()
+        // Whatever sync brought it, a route from the web is news once.
+        signalScope.launch {
+            sources.version.collect {
+                phoneRouteNotices.seen(runCatching { sources.phoneRoute() }.getOrNull())
+            }
+        }
+    }
 
     init {
         // Edits made on this phone go to the server on their own, a few
@@ -1222,6 +1268,8 @@ class AppContainer(private val context: Context) {
     private companion object {
         const val KEY_SERVER = "server_url"
         const val KEY_API_BASE = "api_base"
+        /** The `at` of the last route from the web announced (PhoneRouteNotices). */
+        const val KEY_PHONE_ROUTE_AT = "phone_route_announced_at"
         /** See the signal fan-out in init: a burst of writes refreshes screens at this pace. */
         /** Quiet time after the last local edit before it is sent; see the init block. */
         private const val PUSH_EDITS_AFTER_MS = 5_000L

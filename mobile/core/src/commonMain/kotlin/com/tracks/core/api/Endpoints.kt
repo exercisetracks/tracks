@@ -32,6 +32,7 @@ object Endpoints {
     // The replica protocol (spec/sync.yaml, "Wire").
     const val SYNC_PUSH = "/sync/push"
     const val SYNC_PULL = "/sync/pull"
+    const val SYNC_WAIT = "/sync/wait"
     const val SYNC_BLOB = "/sync/blobs/{sha256}"
     fun syncBlob(sha256: String) = "/sync/blobs/${encodePathSegment(sha256)}"
     const val ACTIVITY_DETAIL = "/activities/{activity_id}"

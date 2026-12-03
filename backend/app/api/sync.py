@@ -17,7 +17,11 @@ sync on a mountain must never wait for a password.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
+import asyncio
+import time
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.auth import require_auth
@@ -76,6 +80,64 @@ def sync_pull(
 ):
     activity_status.mark(user.id, "phone")
     return store.pull(db, user.id, since, limit)
+
+
+# How long /sync/wait holds a request with nothing to say, by default and at
+# most. The default stays under a minute, below the idle timeouts proxies and
+# mobile carriers' NATs commonly apply, so a waiting phone sees a cleanly
+# ended request instead of a connection that silently died; a client that
+# knows its path holds longer connections can ask for up to five minutes.
+WAIT_DEFAULT_S = 55
+WAIT_MAX_S = 300
+# How often a held request looks again. A route sent from the web reaches a
+# waiting phone within this, plus the phone's pull.
+WAIT_POLL_S = 2.0
+
+
+@router.get("/wait")
+async def sync_wait(
+    request: Request,
+    since: int = Query(..., ge=0),
+    entity: list[str] | None = Query(None),
+    timeout: int = Query(WAIT_DEFAULT_S, ge=1, le=WAIT_MAX_S),
+    user: User = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Hold the request until a pull from `since` would bring something.
+
+    The phone's way to hear about a change soon after it is made (the web's
+    "Open on phone" is the case that asked for it) without a push service:
+    it waits here, and runs its ordinary pull when this answers. 200 with
+    `{"changed": true}` when there is something to pull; 204 when the
+    timeout passed with nothing. `entity` narrows what counts (a phone in
+    the background waits for settings only, which is where a sent route
+    lands); the pull that follows brings everything as usual.
+
+    Security: this needs a token but not the crypto session, on purpose. It
+    reads only sequence numbers, never an encrypted column, and a request
+    held open around the clock must not be what keeps an account's vault
+    unlocked: it does not touch the vault at all. It answers about the
+    caller's own rows only (every probe is scoped by user id).
+
+    Each look is one statement on a pooled connection, which goes back to
+    the pool between looks (the commit): a waiting phone never holds one of
+    a worker's ten connections for the length of its wait.
+    """
+    wanted = set(entity) if entity else None
+
+    def look() -> bool:
+        try:
+            return store.has_changes(db, user.id, since, wanted)
+        finally:
+            db.commit()
+
+    deadline = time.monotonic() + timeout
+    while True:
+        if await run_in_threadpool(look):
+            return {"changed": True}
+        if time.monotonic() + WAIT_POLL_S > deadline or await request.is_disconnected():
+            return Response(status_code=204)
+        await asyncio.sleep(WAIT_POLL_S)
 
 
 @router.get("/blobs/{sha256}")

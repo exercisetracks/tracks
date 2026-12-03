@@ -44,6 +44,9 @@
     <string name="watch_sync_refused">The watch refused to send its files — restart the watch and sync again</string>
     <string name="watch_sync_not_registered">Pulled %1$d file(s) — sign in to finish setup</string>
     <string name="watch_sync_result">Pulled %1$d, delivered %2$d</string>
+    <string name="phone_route_channel_name">Routes from the web</string>
+    <string name="phone_route_channel_description">When a route is sent with Open on phone</string>
+    <string name="phone_route_title">Route from the web</string>
     <string name="backup_reminder_channel_name">Backup reminders</string>
     <string name="backup_reminder_channel_description">A weekly nudge when this phone holds your only copy and has not been backed up in two weeks.</string>
     <string name="backup_reminder_title">Back up your Tracks data</string>
