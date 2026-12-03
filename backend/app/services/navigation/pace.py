@@ -29,7 +29,7 @@ Without enough activities, hiking falls back to Tobler with terrain
 bike model already prices surfaces. Car and overland always do.
 
 Everything here is plain arithmetic on the BRouter answer and a model, so
-the phone (com.tracks.app.map.nav.RoutePace) prices its offline routes the
+the phone (com.tracks.core.nav.RoutePace) prices its offline routes the
 same way; spec/fixtures/navigation.json holds the two together. The model
 itself is built on the server and sent to the phone.
 """

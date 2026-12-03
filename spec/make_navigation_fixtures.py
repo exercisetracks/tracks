@@ -4,7 +4,7 @@
 
 Each case is a BRouter answer (the input) and the document
 ``app.services.navigation.steps.build_document`` makes of it (the expected
-output). The phone's port (com.tracks.app.map.nav.DirectionSteps) replays
+output). The phone's port (com.tracks.core.nav.DirectionSteps) replays
 every input and must produce the same document; the backend's suite checks
 the Python still does.
 
@@ -25,7 +25,7 @@ The `pace` section holds travel times (app.services.navigation.pace): each
 recorded route of a mode a person powers, priced with an invented pace model
 (never a real person's) and with the hiking fallback, and the times that
 come out. `curves` samples the generic pace curves for a port to check
-first.
+first. `tiles` holds the MVT reading names and closed areas rest on.
 
 Recomputing the expected documents needs only Python:
 
@@ -196,6 +196,45 @@ def _curves() -> list:
             for mode in pace.PERSONAL_MODES for g in grades]
 
 
+def _tile() -> dict:
+    """A vector tile made here and read back by the server's own decoder: the
+    phone's MVT reader (com.tracks.core.nav.VectorTile) must see the same
+    lines, names and refs (names._tile_lines) and the same polygon rings.
+    Invented geometry, at Cortina's z14 tile: a named line with a ref, an
+    unnamed two-part line crossing the tile's edge, a railway (skipped for
+    names), a point (not a line), and a polygon with a hole carrying every
+    kind of value the format has."""
+    import base64
+
+    import mapbox_vector_tile
+
+    z = names.NAME_ZOOM
+    x, y = names._tile_of(*CORTINA, z)
+    roads = [
+        {"geometry": "LINESTRING (100 100, 2000 300, 4000 3900)",
+         "properties": {"name": "Invented Way", "ref": "SS 48", "kind": "major_road"}},
+        {"geometry": "MULTILINESTRING ((0 4096, 300 3000), (500 500, 600 -20))", "properties": {"kind": "path"}},
+        {"geometry": "LINESTRING (10 10, 4000 10)", "properties": {"kind": "rail", "name": "Invented Railway"}},
+        {"geometry": "POINT (5 5)", "properties": {"name": "A point"}},
+    ]
+    landuse = [{
+        "geometry": "POLYGON ((0 0, 4096 0, 4096 2000, 0 2000, 0 0), "
+                    "(100 100, 100 300, 300 300, 300 100, 100 100))",
+        "properties": {"cat": "wilderness", "land_type": "Wilderness", "name": "Invented Wilderness",
+                       "min_zoom": 4, "share": 0.25, "big": -7000000000, "open": False},
+    }]
+    data = mapbox_vector_tile.encode(
+        [{"name": "roads", "features": roads}, {"name": "landuse", "features": landuse}],
+        default_options={"y_coord_down": True})
+    lines = [{"name": ln["name"], "ref": ln["ref"], "coords": ln["coords"], "bbox": list(ln["bbox"])}
+             for ln in names._tile_lines(data, "roads", z, x, y)]
+    decoded = mapbox_vector_tile.decode(data, default_options={"y_coord_down": True})["landuse"]
+    polygons = [{"properties": f["properties"], "rings": f["geometry"]["coordinates"]}
+                for f in decoded["features"]]
+    return {"z": z, "x": x, "y": y, "tile": base64.b64encode(data).decode(),
+            "lines": lines, "extent": decoded["extent"], "polygons": polygons}
+
+
 _KEPT = ("track-length", "filtered ascend", "total-time", "voicehints", "messages", "times")
 
 
@@ -229,7 +268,7 @@ def main() -> None:
     paced = [_paced(by_name[name], model) for name, model in PACED]
     folded = _continuations(by_name["hiking to an alpine summit"])
     OUT.write_text(json.dumps({"cases": cases, "names": named, "pace": paced, "curves": _curves(),
-                               "continuations": folded},
+                               "continuations": folded, "tiles": _tile()},
                               separators=(",", ":")) + "\n")
     print(f"{OUT}: {len(cases)} cases, {OUT.stat().st_size // 1024} KB")
 

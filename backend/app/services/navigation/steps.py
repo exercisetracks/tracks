@@ -4,7 +4,7 @@
 
 Two producers make this document: the server, from its BRouter, and the phone,
 from its own copy of the same engine when it has no signal. The phone's port
-(com.tracks.app.map.nav.DirectionSteps) is held to this one by
+(com.tracks.core.nav.DirectionSteps) is held to this one by
 spec/fixtures/navigation.json, so everything here is plain arithmetic on the
 BRouter JSON, with no tuning a port could drift from:
 

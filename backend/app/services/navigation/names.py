@@ -11,7 +11,7 @@ names to downloaded areas without a separate index.
 
 The matching is split from the tile reading so the phone can be held to it:
 `samples` and `assign` are plain arithmetic on [lng, lat] lines, replayed by
-com.tracks.app.map.nav.StepNames against spec/fixtures/navigation.json; only
+com.tracks.core.nav.StepNames against spec/fixtures/navigation.json; only
 `name_steps` reads tiles.
 
 How a step is named:

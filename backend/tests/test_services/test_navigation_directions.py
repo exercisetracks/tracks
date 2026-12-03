@@ -478,3 +478,16 @@ def test_directions_need_a_signed_in_user(client, headers, covered, brouter):
     """After setup, that is: before it the whole server answers 503."""
     resp = client.post("/maps/route/directions", json={"stops": [CORTINA, PASSO_GIAU], "mode": "car"})
     assert resp.status_code == 401
+
+
+def test_the_golden_tile_still_reads_as_recorded():
+    """The `tiles` golden is what this decoder read; the phone's MVT reader is
+    held to it. A decoder upgrade that reads it differently would leave the
+    phone matching a server that no longer exists."""
+    import base64
+
+    golden = FIXTURES["tiles"]
+    data = base64.b64decode(golden["tile"])
+    lines = names._tile_lines(data, "roads", golden["z"], golden["x"], golden["y"])
+    assert [{"name": ln["name"], "ref": ln["ref"], "coords": ln["coords"], "bbox": list(ln["bbox"])}
+            for ln in lines] == golden["lines"]

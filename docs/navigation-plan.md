@@ -273,5 +273,6 @@ Updated as each part lands.
 - [x] Directions: travel times from the user's own activities (`GET /maps/route/pace` for the phone)
 - [x] Directions: MTB no-go areas (wilderness; national parks whole)
 - [x] Web directions: card, stops, mode times, turn list, Save as track, arrival time, height profile, Open on phone (the phone's offer comes with its preview)
+- [x] Phone core: steps, names, the continuation fold, pace and an MVT reader (`com.tracks.core.nav`), held to the server's goldens
 - [ ] Phone preview and offline directions
 - [ ] Phone navigation
