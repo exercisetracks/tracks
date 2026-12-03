@@ -6,6 +6,7 @@ import android.content.Context
 import android.util.Log
 import com.tracks.core.api.RoutingDataManifest
 import com.tracks.core.api.TracksClient
+import com.tracks.core.nav.Navigation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -65,22 +66,35 @@ class OfflineRoutingData(context: Context) {
      * "holds some segments" — an rd5 with no `lookups.dat` beside a `.brf` is
      * unreadable, so both must be there before the engine is worth starting.
      */
-    fun profile(): File? {
-        val brf = File(profilesDir, TREKKING)
+    fun profile(): File? = profileNamed(TREKKING)
+
+    /**
+     * The profile a directions mode routes with ([Navigation.PROFILES]), or
+     * null until it is downloaded: areas fetched before navigation have
+     * trekking alone, until [com.tracks.app.map.packs.PackStore.ROUTING_VERSION] 2 fetches the rest.
+     */
+    fun profileFor(mode: String): File? = Navigation.PROFILES[mode]?.let(::profileNamed)
+
+    private fun profileNamed(name: String): File? {
+        val brf = File(profilesDir, name)
         val lookups = File(profilesDir, LOOKUPS)
         return if (brf.isFile && lookups.isFile) brf else null
     }
 
     /**
-     * Whether every 5° cell touching this box is on the phone.
+     * Whether every 5° cell touching this box is on the phone, with the
+     * profile route drawing uses.
      *
      * All of them, not any: a route from one cell into a missing neighbour
      * fails partway through the search with an unhelpful message, and answering
      * "yes, offline routing is available" and then producing that is worse than
      * saying up front that it is not.
      */
-    fun covers(west: Double, south: Double, east: Double, north: Double): Boolean {
-        if (profile() == null) return false
+    fun covers(west: Double, south: Double, east: Double, north: Double): Boolean =
+        profile() != null && holdsSegments(west, south, east, north)
+
+    /** As [covers], without asking for a profile: directions bring their own. */
+    fun holdsSegments(west: Double, south: Double, east: Double, north: Double): Boolean {
         val names = cellNames(west, south, east, north)
         // An empty cover would mean a bbox that touches no cell, which cannot
         // happen; treated as "no" rather than vacuously true.

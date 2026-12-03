@@ -79,6 +79,13 @@ object Endpoints {
     const val ROUTE_SNAP = "/maps/route/snap"
 
     /**
+     * Turn-by-turn directions for one mode (docs/navigation-plan.md), and
+     * the person's pace model the phone prices its own offline routes with.
+     */
+    const val ROUTE_DIRECTIONS = "/maps/route/directions"
+    const val ROUTE_PACE = "/maps/route/pace"
+
+    /**
      * DEM heights under a line the router did not draw.
      *
      * A snapped route carries its own elevation — BRouter routes on it —
@@ -273,7 +280,7 @@ object Endpoints {
         HEATMAP, TRACKS_GEOJSON, MAP_STYLE, MAP_BACKDROP,
         REGIONS, REGION_BY_ID, REGION_PROGRESS, REGION_DOWNLOAD,
         REGION_ESTIMATE, REGION_SUGGEST_NAME, PACK_MANIFEST,
-        MAP_POINT, POI_SEARCH, POI_OFFLINE, ROUTE_SNAP,
+        MAP_POINT, POI_SEARCH, POI_OFFLINE, ROUTE_SNAP, ROUTE_DIRECTIONS, ROUTE_PACE,
         ROUTE_ELEVATION,
         COURSES, WAYPOINTS,
         ROUTE_OFFLINE_MANIFEST, ROUTE_OFFLINE_SEGMENT, ROUTE_OFFLINE_PROFILE,

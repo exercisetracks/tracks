@@ -620,6 +620,21 @@ data class ElevationRequest(
     val coordinates: List<List<Double>>,
 )
 
+/** The body `/maps/route/directions` wants. */
+@Serializable
+data class DirectionsRequest(
+    /** `[lng, lat]` each, in order. */
+    val stops: List<List<Double>>,
+    val mode: String,
+    val options: DirectionsOptions = DirectionsOptions(),
+)
+
+@Serializable
+data class DirectionsOptions(
+    /** Overland only: open 4x4-only and very rough tracks. */
+    @kotlinx.serialization.SerialName("allow_4x4") val allow4x4: Boolean = false,
+)
+
 @Serializable
 data class SnapRouteRequest(
     val coordinates: List<List<Double>>,

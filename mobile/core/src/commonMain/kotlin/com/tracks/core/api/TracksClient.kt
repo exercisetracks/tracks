@@ -35,6 +35,9 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.tracks.core.nav.DirectionsDoc
+import com.tracks.core.nav.Navigation
+import com.tracks.core.nav.PaceModel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -1483,6 +1486,49 @@ class TracksClient(
             contentType(ContentType.Application.Json)
             setBody(SnapRouteRequest(coordinates = coordinates, profile = profile))
         }
+    }
+
+    /**
+     * Directions between [stops] (`[lng, lat]`) for one mode, from the
+     * server's BRouter, named and priced there.
+     *
+     * A refusal comes back as [Navigation.Refused] with the server's code
+     * (`too_far`, `outside_areas`, `closed_to_bikes`, `no_route`…), which
+     * tells a caller whether its own offline router could do better: it
+     * cannot for any of those, only for a server that is not answering.
+     */
+    suspend fun directions(stops: List<List<Double>>, mode: String, allow4x4: Boolean = false): DirectionsDoc {
+        val resp = authorized { token ->
+            http.post(url(Endpoints.ROUTE_DIRECTIONS)) {
+                bearer(token)
+                contentType(ContentType.Application.Json)
+                setBody(DirectionsRequest(stops, mode, DirectionsOptions(allow4x4 = allow4x4 && mode == "overland")))
+                // The server gives BRouter 90 s; a route that long is still an answer.
+                timeout { requestTimeoutMillis = 100_000 }
+            }
+        }
+        if (resp.status.isSuccess()) return resp.body()
+        if (resp.status == HttpStatusCode.Unauthorized) {
+            if (resp.isSessionExpired()) throw VaultLockedException()
+            throw NotAuthenticatedException()
+        }
+        // The detail is `{code, message}` for a refusal the person can act on.
+        val detail = runCatching {
+            (Json.parseToJsonElement(resp.bodyAsText()) as? JsonObject)?.get("detail") as? JsonObject
+        }.getOrNull()
+        val code = (detail?.get("code") as? JsonPrimitive)?.contentOrNull
+        val message = (detail?.get("message") as? JsonPrimitive)?.contentOrNull
+        if (code != null && message != null) throw Navigation.Refused(code, message)
+        throw ServerErrorException(resp.status.value, null)
+    }
+
+    /**
+     * The person's pace model for each mode a person powers (hiking, cycling,
+     * mtb), null where BRouter's own times stand. Built from their
+     * activities on the server; the phone keeps it to price offline routes.
+     */
+    suspend fun routePace(): Map<String, PaceModel?> = request { token ->
+        http.get(url(Endpoints.ROUTE_PACE)) { bearer(token) }
     }
 
     /** What the phone must download to route inside [bbox] with no network. */

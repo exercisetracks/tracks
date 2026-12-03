@@ -120,6 +120,19 @@ class NavigationFixtureTest {
     }
 
     @Test
+    fun the_phone_assembles_a_brouter_answer_as_the_server_does() {
+        val p = fx["pace"]!!.jsonArray.first().jsonObject
+        val c = case(p["case"]!!.jsonPrimitive.content)
+        val model: PaceModel = json.decodeFromJsonElement(p["model"]!!)
+        val text = c["brouter"]!!.toString()
+        val doc = OfflineDirections.assemble(text, c["mode"]!!.jsonPrimitive.content, model, { _, _ -> emptyList() })
+        assertEquals(RoutePace.apply(expectedDoc(c), c["brouter"]!!.jsonObject, model), doc)
+        // The kept models read back as they were sent.
+        val kept = mapOf("hiking" to model, "cycling" to null)
+        assertEquals(kept, OfflineDirections.decodePace(OfflineDirections.encodePace(kept)))
+    }
+
+    @Test
     fun car_routes_keep_brouters_times() {
         val c = case("car over a pass, through a roundabout")
         val doc = expectedDoc(c)

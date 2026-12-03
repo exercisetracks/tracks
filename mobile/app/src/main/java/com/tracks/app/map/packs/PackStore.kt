@@ -315,6 +315,15 @@ class PackStore(private val context: Context) {
         return null
     }
 
+    /**
+     * Whether the cell pack of [layer] ("publiclands", "basemap"…) holding
+     * this tile is on the phone. [tile] answers null alike for a tile the
+     * pack does not have (no public land there) and a pack never fetched;
+     * directions need to tell an empty place from an unknown one.
+     */
+    fun holds(layer: String, z: Int, x: Int, y: Int): Boolean =
+        z >= CELL_ZOOM && _state.value.packs[cellKey(z, x, y, layer)]?.file != null
+
     /** A glyph range or sprite file from the assets pack: "fonts/…" or "sprite/…". */
     fun asset(path: String): ByteArray? {
         val file = _state.value.packs["shared/assets"]?.file ?: return null
@@ -432,8 +441,13 @@ class PackStore(private val context: Context) {
     companion object {
         const val CELL_ZOOM = 8
 
-        /** Bump to fetch every area's routing data again. */
-        const val ROUTING_VERSION = 1
+        /**
+         * Bump to fetch every area's routing data again: 1 is the segments
+         * and route drawing's profile, 2 adds the five directions profiles
+         * (navigation). Segments already held at their size are not fetched
+         * again, so a bump costs the profiles, a few dozen KB.
+         */
+        const val ROUTING_VERSION = 2
 
         /**
          * Bump to fetch every area's places again: 1 is places with their

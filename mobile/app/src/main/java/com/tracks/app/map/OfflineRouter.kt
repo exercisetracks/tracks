@@ -5,8 +5,10 @@ package com.tracks.app.map
 import android.util.Log
 import btools.router.FormatJson
 import btools.router.OsmNodeNamed
+import btools.router.OsmNogoPolygon
 import btools.router.RoutingContext
 import btools.router.RoutingEngine
+import com.tracks.core.nav.Navigation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -61,7 +63,71 @@ class OfflineRouter(private val data: OfflineRoutingData) {
             // the same directory.
             localFunction = profile.absolutePath
         }
+        run(coordinates, context)
+    }
 
+    /**
+     * Directions between [stops] for one mode, as BRouter's GeoJSON with the
+     * voice hints the steps are built from: the request the server makes of
+     * its own BRouter (app.services.navigation.directions), so the answer is
+     * the one [com.tracks.core.nav.DirectionSteps] was held to.
+     *
+     * [noGo] rings (`[lng, lat]`, unclosed) are absolute no-go areas, as the
+     * server's `polygons` are: an MTB route's closed land.
+     *
+     * Throws [Navigation.Refused]: `routing_failed` when the phone lacks the
+     * profile or a segment (fetched with the area's routing data), `no_route`
+     * or `closed_to_bikes` when BRouter found nothing.
+     */
+    suspend fun directions(
+        stops: List<List<Double>>,
+        mode: String,
+        allow4x4: Boolean,
+        noGo: List<List<DoubleArray>>,
+    ): String = withContext(Dispatchers.IO) {
+        val profile = data.profileFor(mode)
+            ?: throw Navigation.Refused("routing_failed", "Offline directions need routing data this phone has not downloaded yet")
+        val lngs = stops.map { it[0] }
+        val lats = stops.map { it[1] }
+        // The server fetches a little past the stops for a route that bends
+        // out of their box; the phone can only check it holds them.
+        if (!data.holdsSegments(lngs.min() - 0.2, lats.min() - 0.2, lngs.max() + 0.2, lats.max() + 0.2)) {
+            throw Navigation.Refused("routing_failed", "This phone holds no routing data for all of this route")
+        }
+        val context = RoutingContext().apply {
+            localFunction = profile.absolutePath
+            // Any mode but 0 adds the voice hints; the profiles say 1, "auto",
+            // which keeps this. 2 is what the server asks for.
+            turnInstructionMode = 2
+            setAlternativeIdx(0)
+            if (allow4x4 && mode == "overland") keyValues = hashMapOf("allow_4x4" to "1")
+            if (noGo.isNotEmpty()) {
+                nogopoints = noGo.map { ring ->
+                    OsmNogoPolygon(true).apply {
+                        // BRouter's own parse of `polygons`, which the server's go through.
+                        for (p in ring) addVertex(micro(p[0], 180.0), micro(p[1], 90.0))
+                        nogoWeight = Double.NaN
+                        calcBoundingCircle()
+                    }
+                }
+            }
+        }
+        run(stops, context) ?: throw Navigation.Refused(
+            if (noGo.isNotEmpty()) "closed_to_bikes" else "no_route",
+            if (noGo.isNotEmpty()) {
+                // As the server says it: with closed land barred, a failure is
+                // nearly always that land.
+                "No way there by mountain bike stays out of wilderness and national parks"
+            } else {
+                "No route was found between these stops"
+            },
+        )
+    }
+
+    private fun micro(deg: Double, offset: Double) = ((deg + offset) * 1_000_000.0 + 0.5).toInt()
+
+    /** One search, in memory; null when BRouter found nothing or failed. */
+    private fun run(coordinates: List<List<Double>>, context: RoutingContext): String? {
         val waypoints = coordinates.mapIndexed { index, point ->
             OsmNodeNamed().apply {
                 name = when (index) {
@@ -69,12 +135,12 @@ class OfflineRouter(private val data: OfflineRoutingData) {
                     coordinates.lastIndex -> "to"
                     else -> "via$index"
                 }
-                ilon = ((point[0] + 180.0) * 1_000_000.0 + 0.5).toInt()
-                ilat = ((point[1] + 90.0) * 1_000_000.0 + 0.5).toInt()
+                ilon = micro(point[0], 180.0)
+                ilat = micro(point[1], 90.0)
             }
         }
 
-        runCatching {
+        return runCatching {
             val engine = RoutingEngine(
                 // No output file and no log file: the result is wanted in
                 // memory. Passing a log base also switches on BRouter's own

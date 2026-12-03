@@ -1002,6 +1002,15 @@ class AppContainer(private val context: Context) {
 
     fun offlineRouter(): com.tracks.app.map.OfflineRouter = router
 
+    /** Directions, made on the phone when it holds the data, else by the server. */
+    val directions: com.tracks.app.map.PhoneDirections by lazy {
+        com.tracks.app.map.PhoneDirections(
+            packs, routingData, router,
+            client = { runCatching { client() }.getOrNull() },
+            paceFile = java.io.File(context.filesDir, "nav/pace.json"),
+        )
+    }
+
     /**
      * The phone's own gazetteer, for places inside a downloaded region. Lazy
      * for the same reason [tiles]/[routingData] are: a user who never
