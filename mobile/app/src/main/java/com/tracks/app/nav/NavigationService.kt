@@ -8,6 +8,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,14 +19,22 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import androidx.car.app.notification.CarAppExtender
+import androidx.car.app.notification.CarPendingIntent
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.tracks.app.MainActivity
+import com.tracks.app.R
 import com.tracks.app.TracksApplication
+import com.tracks.app.car.TracksCarAppService
+import com.tracks.app.ui.map.ManeuverGlyph
 import com.tracks.app.run.RunCues
+import com.tracks.core.nav.DirectionsDoc
 import com.tracks.core.nav.DirectionsWords
 import com.tracks.core.nav.NavigationSession
+import com.tracks.core.nav.TurnCues
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +61,13 @@ import kotlinx.coroutines.launch
  *
  * GPS rather than fused, as for a run: guidance in the hills is where a
  * fused fix falling back to cell towers would send a hiker the wrong way.
+ *
+ * **In a car.** The same notification is the car's navigation notification
+ * (docs/android-auto-plan.md, NF-3): ongoing, in the navigation category,
+ * and extended for the car, so while another app fills the car's screen
+ * its rail shows the next turn, with the arrow, and each turn pops up once
+ * as it comes close. On the phone it stays silent: the channel is low
+ * importance, and the turns are spoken.
  */
 class NavigationService : Service() {
 
@@ -60,6 +76,14 @@ class NavigationService : Service() {
     private var cues: RunCues? = null
     private var listening = false
     private var foreground = false
+    private val arrows = HashMap<Pair<String, Boolean?>, android.graphics.Bitmap>()
+    private fun arrow(type: String, clockwise: Boolean?) = arrows.getOrPut(type to clockwise) {
+        ManeuverGlyph.bitmap(type, clockwise, CAR_ICON_PX, android.graphics.Color.WHITE)
+    }
+
+    /** What the notification last showed; a fix that changes none of it posts nothing. */
+    private var shown: Any? = null
+    private val headsUp = TurnHeadsUp()
 
     private val navigator: Navigator
         get() = (applicationContext as TracksApplication).container.navigator
@@ -78,7 +102,7 @@ class NavigationService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel(this)
-        val c = RunCues(this)
+        val c = RunCues(this, guidanceFocus = true)
         cues = c
         navigator.voice = object : Navigator.Voice {
             override fun say(text: String, buzz: Boolean) = if (buzz) c.announceStep(text) else c.speak(text)
@@ -159,13 +183,20 @@ class NavigationService : Service() {
             PackageManager.PERMISSION_GRANTED
 
     private fun notifyState(st: Navigator.State) {
+        val alert = shouldAlert(st)
+        val (title, text) = words(st)
+        val now = listOf(title, text, alert, st.guidance?.step)
+        if (now == shown) return
+        shown = now
         runCatching {
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(st))
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(st, alert))
         }
     }
 
+    private fun shouldAlert(st: Navigator.State): Boolean = headsUp.due(st)
+
     /** The next turn as the title, the time and distance left under it. */
-    private fun buildNotification(st: Navigator.State?): Notification {
+    private fun words(st: Navigator.State?): Pair<String, String?> {
         val g = st?.guidance
         val step = g?.let { st.doc.steps.getOrNull(it.step) }
         val title = when {
@@ -181,6 +212,11 @@ class NavigationService : Service() {
             val metres = g?.remainingM ?: it.doc.summary.distanceM
             listOf(DirectionsWords.travel(left), DirectionsWords.leg(metres)).joinToString(" · ")
         }
+        return title to text
+    }
+
+    private fun buildNotification(st: Navigator.State?, alert: Boolean = false): Notification {
+        val (title, text) = words(st)
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -195,13 +231,48 @@ class NavigationService : Service() {
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
+            // Silent but for a turn coming up, and then only in the car: the
+            // phone's channel is low importance, so it never sounds there.
+            .setOnlyAlertOnce(!alert)
+            .setSilent(!alert)
             // The turns are spoken; a notification that also sounded each
             // second would be noise over them.
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .addAction(0, "End", end)
+            .extend(carExtender(st, alert))
+            .build()
+    }
+
+    /**
+     * The car's version: the turn as the title and its distance under it,
+     * with the turn's arrow, as Android Auto's rail lays out every
+     * navigation app's. A tap opens Tracks on the car's screen, not the
+     * phone's.
+     */
+    private fun carExtender(st: Navigator.State?, alert: Boolean): CarAppExtender {
+        val g = st?.guidance
+        val step = g?.let { st.doc.steps.getOrNull(it.step) }
+        val (title, text) = words(st)
+        val carOpen = CarPendingIntent.getCarApp(
+            this, CAR_OPEN_REQUEST,
+            Intent(Intent.ACTION_VIEW).setComponent(ComponentName(this, TracksCarAppService::class.java)),
+            0,
+        )
+        return CarAppExtender.Builder()
+            .setSmallIcon(R.drawable.ic_car_heading_up)
+            .setContentIntent(carOpen)
+            .setImportance(if (alert) NotificationManagerCompat.IMPORTANCE_HIGH else NotificationManagerCompat.IMPORTANCE_LOW)
+            .apply {
+                if (st != null && g != null && step != null && !st.arrived && !g.offRoute) {
+                    setContentTitle(DirectionsWords.stepText(step, st.destination))
+                    setContentText(DirectionsWords.leg(g.toStepM))
+                    setLargeIcon(arrow(step.maneuver.type, step.maneuver.clockwise))
+                } else {
+                    setContentTitle(title)
+                    text?.let(::setContentText)
+                }
+            }
             .build()
     }
 
@@ -225,6 +296,8 @@ class NavigationService : Service() {
         /** A fix a second: at 30 m/s, a fix every 30 m, enough to call a motorway exit. */
         const val FIX_INTERVAL_MS = 1000L
         private const val ARRIVAL_LINGER_MS = 8_000L
+        private const val CAR_OPEN_REQUEST = 4203
+        private const val CAR_ICON_PX = 96
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, NavigationService::class.java))
@@ -241,5 +314,28 @@ class NavigationService : Service() {
                 },
             )
         }
+    }
+}
+
+/**
+ * Pop the next turn up in the car once, as it comes within the distance
+ * where the voice gives it too. Every update would pop up every second;
+ * none would leave a driver on another screen with nothing but the voice.
+ * A new route starts the count again.
+ */
+internal class TurnHeadsUp {
+    private var doc: DirectionsDoc? = null
+    private var alerted: Int? = null
+
+    fun due(st: Navigator.State): Boolean {
+        val g = st.guidance ?: return false
+        if (st.arrived || g.offRoute || st.rerouting) return false
+        if (doc !== st.doc) {
+            doc = st.doc
+            alerted = null
+        }
+        if (g.step == alerted || g.toStepM > TurnCues.thenWithinM(st.mode)) return false
+        alerted = g.step
+        return true
     }
 }

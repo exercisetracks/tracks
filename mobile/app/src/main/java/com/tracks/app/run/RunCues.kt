@@ -3,11 +3,15 @@
 package com.tracks.app.run
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 /**
@@ -33,7 +37,31 @@ import java.util.Locale
  * is best-effort by design — the alternative is a run that refuses to start
  * because the phone cannot talk.
  */
-class RunCues(context: Context) {
+class RunCues(
+    context: Context,
+    /**
+     * Take audio focus for each line, briefly and letting music duck: for
+     * turn-by-turn directions. A car's head unit plays navigation prompts
+     * only from an app that holds focus this way, and Google's review asks
+     * for exactly this request (docs/android-auto-plan.md). Off for a run's
+     * cues, which keep their old behaviour on the phone.
+     */
+    private val guidanceFocus: Boolean = false,
+) {
+
+    private val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(attributes)
+        .build()
+
+    /** Lines queued with the engine and not yet finished; focus is held while any are. */
+    private var speaking = 0
+    private var nextId = 0
 
     private var tts: TextToSpeech? = null
     private var ready = false
@@ -62,14 +90,8 @@ class RunCues(context: Context) {
                     runCatching { tts?.language = Locale.getDefault() }
                     // Spoken as guidance, which plays at media volume and dips
                     // any music under it, rather than at the default stream.
-                    runCatching {
-                        tts?.setAudioAttributes(
-                            android.media.AudioAttributes.Builder()
-                                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build(),
-                        )
-                    }
+                    runCatching { tts?.setAudioAttributes(attributes) }
+                    if (guidanceFocus) runCatching { tts?.setOnUtteranceProgressListener(focusReleaser) }
                     val waiting = synchronized(pending) { pending.toList().also { pending.clear() } }
                     waiting.forEach(::say)
                 } else {
@@ -108,6 +130,8 @@ class RunCues(context: Context) {
     fun interrupt() {
         synchronized(pending) { pending.clear() }
         runCatching { tts?.stop() }
+        // stop() reports no utterance as done, so the focus is given back here.
+        releaseFocus(all = true)
     }
 
     /** [text] is the split's line, from [SpokenCues.split]. */
@@ -146,6 +170,7 @@ class RunCues(context: Context) {
             tts?.stop()
             tts?.shutdown()
         }
+        releaseFocus(all = true)
         tts = null
         ready = false
     }
@@ -158,7 +183,34 @@ class RunCues(context: Context) {
         }
         // QUEUE_ADD, not FLUSH: two cues can land within a second of each other
         // at the end of a run, and flushing would drop the first one.
-        runCatching { tts?.speak(text, TextToSpeech.QUEUE_ADD, null, text) }
+        if (guidanceFocus) {
+            synchronized(this) {
+                if (speaking == 0) runCatching { audio?.requestAudioFocus(focusRequest) }
+                speaking++
+            }
+        }
+        val queued = runCatching { tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "cue-${nextId++}") }.getOrNull()
+        if (queued != TextToSpeech.SUCCESS) releaseFocus(all = false)
+    }
+
+    /** One line finished (or [all] of them stopped): give focus back once none is left. */
+    private fun releaseFocus(all: Boolean) {
+        if (!guidanceFocus) return
+        synchronized(this) {
+            if (speaking == 0) return
+            speaking = if (all) 0 else speaking - 1
+            if (speaking == 0) runCatching { audio?.abandonAudioFocusRequest(focusRequest) }
+        }
+    }
+
+    // The engine calls back on its own thread; releaseFocus is synchronized.
+    private val focusReleaser = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) = Unit
+        override fun onDone(utteranceId: String?) = releaseFocus(all = false)
+        @Deprecated("Deprecated in Java")
+        override fun onError(utteranceId: String?) = releaseFocus(all = false)
+        override fun onError(utteranceId: String?, errorCode: Int) = releaseFocus(all = false)
+        override fun onStop(utteranceId: String?, interrupted: Boolean) = releaseFocus(all = false)
     }
 
     private fun buzz(millis: Long) {

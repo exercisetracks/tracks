@@ -104,8 +104,21 @@ class Navigator(
         _state.value = State(answer.doc, stops, mode, onPhone = answer.onPhone)
     }
 
-    /** The next fix, from [NavigationService]. */
-    fun onFix(fix: NavigationSession.Fix) {
+    /**
+     * The car host's test drive is guiding this trip with invented fixes
+     * (car/CarAutoDrive). While it does, the phone's real fixes are ignored,
+     * or the two would pull the trip between the road and the desk it is
+     * being tested at. Cleared when the trip ends.
+     */
+    @Volatile
+    var simulated: Boolean = false
+
+    /**
+     * The next fix, from [NavigationService], or from the test drive with
+     * [fromSimulation]. A fix from the source not in charge is dropped.
+     */
+    fun onFix(fix: NavigationSession.Fix, fromSimulation: Boolean = false) {
+        if (fromSimulation != simulated) return
         val s = session ?: return
         val st = _state.value ?: return
         val g = s.update(fix) ?: return
@@ -152,8 +165,19 @@ class Navigator(
         }
     }
 
+    /**
+     * The stops not yet reached, the destination last: what a stop added
+     * from the car goes in front of. Empty with no trip.
+     */
+    fun stopsAhead(): List<PhoneRouteStop> {
+        val st = _state.value ?: return emptyList()
+        val s = session ?: return st.stops.drop(1)
+        return s.stopsAhead().map { st.stops[it] }
+    }
+
     /** Stop guiding: the End button, the notification's, or arrival acknowledged. */
     fun end() {
+        simulated = false
         rerouting?.cancel()
         rerouting = null
         session = null
