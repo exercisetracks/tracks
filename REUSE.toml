@@ -117,3 +117,12 @@ path = "go-pmtiles/merged/go.sum"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Hawk Fugagli"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+# README screenshots, taken from a throwaway demo instance with a made-up
+# account and generated data. The map in them is drawn from OpenStreetMap
+# data (ODbL; the screenshots are a produced work, attributed in the README).
+[[annotations]]
+path = "docs/images/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["2026 Hawk Fugagli", "OpenStreetMap contributors"]
+SPDX-License-Identifier = "AGPL-3.0-or-later"

@@ -1,0 +1,42 @@
+<!--
+SPDX-FileCopyrightText: 2026 Hawk Fugagli
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+# Security
+
+Tracks is built for a household, not as a public service. It supports
+several accounts, each with its own data sealed under its own key, but it is
+meant to run on your network behind your own HTTPS reverse proxy
+([how](install.md#put-it-behind-https)).
+
+- **Finish setup before exposing the port.** Until an admin account exists,
+  Tracks runs in *open mode*: it answers every request, because that is what
+  lets you create the account in the first place.
+- **Health data is sealed per user**, under a key derived from that user's
+  password; the server holds only ciphertext while they're signed out. Files
+  from the watch are sealed against the account's public key before they
+  leave the phone or the USB container.
+- Passwords are hashed with **bcrypt**. AI API keys and the music-server
+  password are encrypted at rest with **Fernet**.
+- Login and device unlock share brute-force rate limiting. Refresh tokens
+  rotate on every use, and replaying one revokes the whole chain.
+- The web container sets **CSP, `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`** on every
+  response.
+- **Only one port is published.** The database and session cache listen
+  inside the container only. Every service except PostgreSQL runs as an
+  unprivileged user, and nothing mounts the Docker socket. The opt-in USB
+  bridge gets `/dev/bus/usb` only, not a privileged container.
+- **Secrets are generated per install** on first start, so no two installs
+  share one, and none uses a value published here.
+- **Run it behind HTTPS.** Tracks' own web server speaks plain HTTP and
+  expects your proxy to terminate TLS.
+- **Backups hold the keys.** A `tracks-backup` file contains the secrets that
+  protect the database, so keep it as private as the install itself
+  ([backups](install.md#backups)).
+
+The trade-offs behind these are documented at the code that makes them.
+
+To report a vulnerability, please use
+[GitHub's private reporting](https://github.com/exercisetracks/tracks/security/advisories/new)
+rather than a public issue (see [SECURITY.md](../.github/SECURITY.md)).
