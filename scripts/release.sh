@@ -25,6 +25,12 @@
 # install following "1" picks up 1.2.0 on its next pull. A pre-release
 # (1.2.0-beta.1) gets only its exact tag and moves none of the others.
 #
+# The experimental channel is released the same way from the `experimental`
+# branch, as 1.2.0-experimental.N: its image is tagged with that version and
+# `experimental`, never latest, and its GitHub release is a pre-release, which
+# Obtainium and the server's update check (releases/latest) both pass over by
+# default. Only someone who picked the channel receives it.
+#
 # The watch app is not built here: its Connect IQ SDK and developer key live
 # on the developer's machine. The APK carries whatever watchapp/build.sh last
 # bundled into mobile/app/src/main/assets/watchapp/, and this refuses to run
@@ -41,7 +47,12 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "not a version: $VERSION"
 [ -z "$(git status --porcelain)" ] || die "working tree is not clean"
-[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "release from main"
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+case "$BRANCH" in
+    main) [[ "$VERSION" != *-experimental* ]] || die "an experimental version is released from the experimental branch" ;;
+    experimental) [[ "$VERSION" == *-experimental.* ]] || die "the experimental branch releases X.Y.Z-experimental.N" ;;
+    *) die "release from main or experimental" ;;
+esac
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && die "$TAG already exists"
 
 # Every place a version is written down must agree before anything ships.
@@ -63,7 +74,11 @@ newer="$(find watchapp/source watchapp/resources watchapp/manifest.xml -newer "$
 major="${VERSION%%.*}"
 minor="${VERSION#*.}"; minor="${major}.${minor%%.*}"
 tags=("$VERSION")
-[[ "$VERSION" == *-* ]] || tags+=("$minor" "$major" latest)
+if [ "$BRANCH" = experimental ]; then
+    tags+=(experimental)
+elif [[ "$VERSION" != *-* ]]; then
+    tags+=("$minor" "$major" latest)
+fi
 
 build() {  # name, then `docker build` arguments
     local name="$1"; shift
@@ -88,6 +103,11 @@ apk="build/release/tracks-${VERSION}.apk"
 cp mobile/app/build/outputs/apk/release/app-release.apk "$apk" \
     || die "no signed APK — is the release key configured? (mobile/RELEASE.md)"
 (cd build/release && sha256sum "tracks-${VERSION}.apk" > "tracks-${VERSION}.apk.sha256")
+# The compose file attached to the release runs that release's channel: an
+# experimental one follows :experimental, not the :latest on main.
+compose=build/release/compose.yaml
+sed "s|exercisetracks/tracks:latest|exercisetracks/tracks:${tags[-1]}|" deploy/compose.yaml > "$compose"
+[ "$BRANCH" = main ] || grep -q "tracks:experimental" "$compose" || die "could not point compose.yaml at :experimental"
 
 # ── Publish ───────────────────────────────────────────────────────────────────
 # Only once everything above has built, so a failure publishes nothing.
@@ -99,7 +119,7 @@ for name in tracks; do
 done
 
 git tag -a "$TAG" -m "Tracks ${VERSION}"
-git push origin main "$TAG"
+git push origin "$BRANCH" "$TAG"
 
 prerelease=()
 [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
@@ -110,8 +130,8 @@ prerelease=()
 # them) and no generated changelog link.
 gh release create "$TAG" -R "$REPO" --title "Tracks ${VERSION}" --notes-file "$notes" \
     --verify-tag "${prerelease[@]}" \
-    "$apk" "build/release/tracks-${VERSION}.apk.sha256" deploy/compose.yaml \
+    "$apk" "build/release/tracks-${VERSION}.apk.sha256" "$compose" \
     || die "images and tag $TAG are published, but the GitHub release is not. Finish it with:
-  gh release create $TAG -R $REPO --title 'Tracks ${VERSION}' --notes-file $notes --verify-tag $apk build/release/tracks-${VERSION}.apk.sha256 deploy/compose.yaml"
+  gh release create $TAG -R $REPO --title 'Tracks ${VERSION}' --notes-file $notes --verify-tag ${prerelease[*]} $apk build/release/tracks-${VERSION}.apk.sha256 $compose"
 
 echo "Released ${VERSION}: https://github.com/${REPO}/releases/tag/${TAG}"

@@ -252,6 +252,7 @@ that cannot be taken back — read all of this before running it.
 |---|---|---|
 | Docker Hub [`exercisetracks/tracks`](https://hub.docker.com/r/exercisetracks/tracks) | The all-in-one image ([deploy/Dockerfile](deploy/Dockerfile)), tagged `X.Y.Z`, `X.Y`, `X`, `latest` | Every install. `:latest` is what the README's `docker run` and `compose.yaml` use, so **every** release — a 2.0 included — reaches all of them on their next pull. |
 | GitHub release `vX.Y.Z` on [exercisetracks/tracks](https://github.com/exercisetracks/tracks/releases) | Signed APK, its SHA-256, `compose.yaml`, release notes | Android users, directly or through Obtainium, which watches these releases. |
+| Experimental: `exercisetracks/tracks:experimental` and a GitHub **pre-release** `vX.Y.Z-experimental.N`, from the `experimental` branch | The image tagged with its version and `experimental` only; the APK, and a `compose.yaml` that follows `:experimental` | Only people who chose it: `:latest`, Obtainium's default and the server's update check all skip pre-releases. Released with the same script from the `experimental` branch. An experimental server's migrations run ahead of `:latest`, so such an install cannot go back until a stable release catches up. |
 | `deploy/compose.yaml` and `deploy/.env.example` on `main` | The README links the **raw files on main** | Every *new* install, immediately on push — it is not versioned. An edit to it ships the moment it is pushed, release or not. |
 
 **Not yet set up — do not create accounts, submit, or publish to these
