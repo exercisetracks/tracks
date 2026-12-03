@@ -160,6 +160,15 @@ class PhoneDirections(
         }
     }
 
+    /**
+     * A saved track's expected time, priced from its height profile for its
+     * sport ([RoutePace.trackTime]), as the server prices it for the web.
+     */
+    fun trackTime(sport: String?, profile: com.tracks.core.api.CourseProfile?): RoutePace.TrackTime? {
+        val points = profile?.points.orEmpty().map { it.distanceKm * 1000 to it.elevationMetres }
+        return RoutePace.trackTime(sport, points, ::paceModel)
+    }
+
     // ── The pace model ──────────────────────────────────────────────────────
 
     @Volatile private var models: Map<String, PaceModel?>? = null

@@ -36,6 +36,32 @@ def test_every_recorded_route_is_priced_as_the_golden_says(golden):
     assert [s["duration_s"] for s in doc["steps"]] == golden["expected"]["steps"]
 
 
+@pytest.mark.parametrize("golden", FIXTURES["profiles"],
+                         ids=[f'{g["mode"]}, {(g["model"] or {}).get("source", "fallback")}' for g in FIXTURES["profiles"]])
+def test_a_saved_tracks_profile_is_priced_as_the_golden_says(golden):
+    """The phone prices its tracks offline from the same profile; a track
+    must show the same time on both."""
+    assert pace.profile_seconds(golden["points"], golden["mode"], golden["model"]) == golden["expected"]
+
+
+def test_a_track_whose_sport_has_no_pace_gets_no_time(db, user):
+    """A run priced at a hiker's pace would be a wrong number shown as a
+    right one."""
+    profile = {"points": FIXTURES["profiles"][0]["points"]}
+    assert pace.expected_for_track(db, user.id, "running", profile) is None
+    assert pace.expected_for_track(db, user.id, "generic", profile) is None
+    assert pace.expected_for_track(db, user.id, "hiking", None) is None
+
+
+def test_a_track_is_priced_for_its_sport_with_the_fallback_without_activities(db, user):
+    profile = {"points": FIXTURES["profiles"][0]["points"]}
+    hike = pace.expected_for_track(db, user.id, "walking", profile)
+    assert hike["mode"] == "hiking" and hike["duration_source"] == "tobler"
+    ride = pace.expected_for_track(db, user.id, "mountain_biking", profile)
+    assert ride["mode"] == "mtb" and ride["duration_source"] == "typical"
+    assert ride["duration_s"] < hike["duration_s"]
+
+
 def test_the_generic_curves_are_the_goldens():
     for mode, grade, expected, b in FIXTURES["curves"]:
         assert round(pace.generic_pace(mode, grade), 9) == expected

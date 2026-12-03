@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -116,6 +117,22 @@ class NavigationFixtureTest {
             assertEquals(e["duration_s"]!!.jsonPrimitive.double, out.summary.durationS, "$name ${model.source}")
             assertEquals(e["duration_source"]!!.jsonPrimitive.content, out.summary.durationSource, name)
             assertEquals(e["steps"]!!.jsonArray.map { it.jsonPrimitive.double }, out.steps.map { it.durationS }, "$name ${model.source}")
+        }
+    }
+
+    @Test
+    fun saved_tracks_are_priced_from_their_profiles_as_the_server_prices_them() {
+        val goldens = fx["profiles"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(goldens.size >= 6)
+        for (g in goldens) {
+            val mode = g["mode"]!!.jsonPrimitive.content
+            val model: PaceModel? = (g["model"] as? kotlinx.serialization.json.JsonObject)?.let { json.decodeFromJsonElement(it) }
+            // Metres as the server makes them: d_km * 1000, the same product.
+            val points = g["points"]!!.jsonArray.map { p ->
+                val o = p.jsonObject
+                (o["d_km"]!!.jsonPrimitive.double * 1000) to (o["ele_m"] as? kotlinx.serialization.json.JsonPrimitive)?.doubleOrNull
+            }
+            assertEquals(g["expected"]!!.jsonPrimitive.double, RoutePace.profileSeconds(points, mode, model), "$mode ${model?.source}")
         }
     }
 

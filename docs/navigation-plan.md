@@ -49,6 +49,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   It keeps going with the screen off, and the next turn is shown in the notification.
 - **On the web, directions are for planning.** Save as track (which reaches the watch as a course), or Open on phone.
 - **Saved tracks show an expected time too, for the mode chosen.** That is the same number a planned route shows.
+  - **As built:** the mode is the track's sport (hiking and walking price as hiking; cycling; mountain biking as MTB). Other sports, running included, show no time rather than a wrong one.
+  - It is priced from the track's height profile, not its line. The profile is DEM-checked where an imported line's heights are often noise, and it is what the phone holds of every track, so the server (`GET /maps/courses/{id}`, `expected`) and the phone price the same input.
+  - The ground is unknown, so it is priced as even ground of each grade. Without activities, hikes fall back to Tobler and rides to the generic rider (`typical`).
 - **Offline, the phone routes on its own** inside its downloaded areas. A route planned online is kept on the phone and keeps guiding through areas with no signal.
 
 ### Not in the first version
@@ -221,7 +224,6 @@ Both producers are held to the same goldens.
 - **The pace model** is fetched from `GET /maps/route/pace`, kept in `nav/pace.json` and refreshed at most every 6 hours. A phone that never fetched it prices hikes with Tobler and keeps BRouter's times for bikes.
 - **The card** opens from **Directions** on a point's sheet, from the phone's location when it has one; otherwise the first tap fills the start. Taps and search picks fill empty stops while it is open. The modes, the 4x4 switch, the summary with arrival, the height profile (scrubbed along the line) and the turn list are the web's.
 - **Open on phone** is offered once at the top of the Map tab ("Route from the web to …"); Show or dismiss clears the setting.
-- **Not yet on the phone:** expected times on saved tracks.
 
 ## The web
 
@@ -291,5 +293,5 @@ Updated as each part lands.
 - [x] Web directions: card, stops, mode times, turn list, Save as track, arrival time, height profile, Open on phone (the phone's offer comes with its preview)
 - [x] Phone core: steps, names, the continuation fold, pace and an MVT reader (`com.tracks.core.nav`), held to the server's goldens
 - [x] Phone preview and offline directions: routing per mode on the phone, MTB closed land from the packs, the card, and the web's Open on phone offer
-- [ ] Phone: expected times on saved tracks
+- [x] Expected times on saved tracks, web and phone: priced from the track's height profile for its sport (`pace.profile_seconds`, `RoutePace.profileSeconds`, golden `profiles`)
 - [x] Phone navigation: the session, cues, service, banner, re-routing, the way back and arrival (unit-tested; not yet driven on a phone)

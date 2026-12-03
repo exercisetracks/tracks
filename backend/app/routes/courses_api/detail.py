@@ -27,7 +27,11 @@ router = APIRouter()
 
 @router.get("/courses/{track_id}")
 def get_course(track_id: int, user: User = Depends(require_auth), db: Session = Depends(get_db)):
-    return _detail(_owned_or_404(track_id, user, db))
+    from app.services.navigation import pace
+    t = _owned_or_404(track_id, user, db)
+    # Here rather than in _detail: it prices the profile with the person's
+    # pace model, which every list and edit response has no need of.
+    return {**_detail(t), "expected": pace.expected_for_track(db, user.id, t.sport, t.profile)}
 
 
 class CourseUpdate(BaseModel):

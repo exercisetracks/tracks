@@ -18,6 +18,7 @@ import { formatGpx } from "../utils/gpx";
 import {
   downloadText, fileSafe, placeDeviceLabel, placeGpx, pointAlong, trackDeviceLabel,
 } from "../utils/mapItems";
+import { fmtTravel, timeSource } from "../utils/directions";
 import ElevationProfileCard from "./ElevationProfileCard";
 import { ItemMark } from "./ItemBits";
 
@@ -109,6 +110,12 @@ export default function ItemDetail({
               <span title="distance">{km(item.distance_m)}</span>
               <span className="text-emerald-600 dark:text-emerald-400" title="elevation gain">↑{ht(item.ascent_m)}</span>
               <span className="text-rose-500 dark:text-rose-400" title="elevation loss">↓{ht(item.descent_m)}</span>
+              {item.expected && (
+                // Priced from the profile for the track's sport, as a planned route is.
+                <span title={timeSource(item.expected.duration_source, item.expected.mode)}>
+                  {fmtTravel(item.expected.duration_s)}
+                </span>
+              )}
             </> : <>
               <span className="tabular-nums">{Math.abs(item.lat).toFixed(5)}°{item.lat >= 0 ? "N" : "S"}, {Math.abs(item.lng).toFixed(5)}°{item.lng >= 0 ? "E" : "W"}</span>
               {item.ele_m != null && <span>{ht(item.ele_m)}</span>}

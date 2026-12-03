@@ -184,18 +184,7 @@ object RoutePace {
         val n = coords.size
         if (n < 2) return doc
         val along = Geo.along(coords)
-        val grades = routeGrades(coords, along)
-        val ratios = model.bins.associate { it[0].toInt() to it[1] }
-        val overall = model.ratio.takeIf { it != 0.0 } ?: 1.0
-
-        val times = DoubleArray(n)
-        for (i in 0 until n - 1) {
-            val g = grades[i]
-            var speed = terrainFactor(mode, tags.getOrNull(i)) /
-                (genericPace(mode, g) * (ratios[gradeBin(mode, g)] ?: overall))
-            if (mode != "hiking") speed = max(PUSHING_MPS, speed)
-            times[i + 1] = times[i] + (along[i + 1] - along[i]) / speed
-        }
+        val times = times(mode, along, routeGrades(coords, along), tags, model)
 
         val steps = doc.steps.mapIndexed { k, step ->
             val end = if (k + 1 < doc.steps.size) doc.steps[k + 1].at else step.at
@@ -207,8 +196,71 @@ object RoutePace {
         )
     }
 
+    /** Seconds to reach each point, segment by segment. */
+    private fun times(
+        mode: String,
+        along: DoubleArray,
+        grades: DoubleArray,
+        tags: List<Map<String, String>?>,
+        model: PaceModel,
+    ): DoubleArray {
+        val ratios = model.bins.associate { it[0].toInt() to it[1] }
+        val overall = model.ratio.takeIf { it != 0.0 } ?: 1.0
+        val times = DoubleArray(along.size)
+        for (i in 0 until along.size - 1) {
+            val g = grades[i]
+            var speed = terrainFactor(mode, tags.getOrNull(i)) /
+                (genericPace(mode, g) * (ratios[gradeBin(mode, g)] ?: overall))
+            if (mode != "hiking") speed = max(PUSHING_MPS, speed)
+            times[i + 1] = times[i] + (along[i + 1] - along[i]) / speed
+        }
+        return times
+    }
+
     /** Tobler with terrain: the hiking fallback, needing no activities. */
     val TOBLER = PaceModel(source = "tobler", ratio = 1.0, bins = emptyList())
+
+    /** The bikes' fallback for a saved track, which has no BRouter time to keep. */
+    val TYPICAL = PaceModel(source = "typical", ratio = 1.0, bins = emptyList())
+
+    /** A saved track's sport as the pace modes know it (pace.SPORT_MODES). */
+    val SPORT_MODES: Map<String, String> = mapOf(
+        "hiking" to "hiking", "walking" to "hiking", "mountaineering" to "hiking",
+        "cycling" to "cycling", "road_cycling" to "cycling", "gravel_cycling" to "cycling", "e_biking" to "cycling",
+        "mountain_biking" to "mtb", "mtb" to "mtb",
+    )
+
+    /** A saved track's expected time: what it was priced for, how long, and from what. */
+    data class TrackTime(val mode: String, val durationS: Double, val source: String)
+
+    /**
+     * A saved track's expected time from its height profile (`[metres,
+     * elevation]`, the elevation null off the DEM), as the server's
+     * pace.profile_seconds prices it: even ground of each grade, the
+     * person's ratio carrying their usual surfaces.
+     */
+    fun profileSeconds(points: List<Pair<Double, Double?>>, mode: String, model: PaceModel?): Double? {
+        if (mode !in PERSONAL_MODES || points.size < 2) return null
+        val m = model ?: if (mode == "hiking") TOBLER else TYPICAL
+        val along = DoubleArray(points.size) { points[it].first }
+        val first = points.firstNotNullOfOrNull { it.second }
+        val grades = if (first != null) {
+            var last: Double = first
+            val filled = points.map { (_, e) -> last = e ?: last; listOf(0.0, 0.0, last) }
+            routeGrades(filled, along)
+        } else {
+            DoubleArray(points.size - 1)
+        }
+        return PyMath.round(times(mode, along, grades, List(points.size) { null }, m).last(), 1)
+    }
+
+    /** [profileSeconds] for a track of [sport], with the model [modelFor] gives its mode. */
+    fun trackTime(sport: String?, points: List<Pair<Double, Double?>>, modelFor: (String) -> PaceModel?): TrackTime? {
+        val mode = SPORT_MODES[sport.orEmpty()] ?: return null
+        val model = modelFor(mode)
+        val seconds = profileSeconds(points, mode, model) ?: return null
+        return TrackTime(mode, seconds, (model ?: if (mode == "hiking") TOBLER else TYPICAL).source)
+    }
 }
 
 /**

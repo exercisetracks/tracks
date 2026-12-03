@@ -73,7 +73,15 @@ fun SelectionSheet(
             verticalArrangement = Arrangement.spacedBy(ROW_GAP),
         ) {
             when (selection) {
-                is Selection.Track -> TrackBody(selection.course, sprite, actions)
+                is Selection.Track -> {
+                    // Priced here from the profile the phone holds, with the
+                    // pace model it keeps, so a track shows its time offline.
+                    val course = selection.course
+                    val time = remember(course.id, course.sport, course.profile) {
+                        container.directions.trackTime(course.sport, course.profile)
+                    }
+                    TrackBody(course, time, sprite, actions)
+                }
                 is Selection.Place -> PlaceBody(selection.waypoint, sprite, actions)
                 is Selection.Activity -> ActivityBody(selection, actions)
             }
@@ -84,7 +92,12 @@ fun SelectionSheet(
 }
 
 @Composable
-private fun TrackBody(course: CourseDetail, sprite: SpriteSheet?, actions: LibraryActions) {
+private fun TrackBody(
+    course: CourseDetail,
+    time: com.tracks.core.nav.RoutePace.TrackTime?,
+    sprite: SpriteSheet?,
+    actions: LibraryActions,
+) {
     var picking by remember { mutableStateOf(false) }
 
     Row(
@@ -115,6 +128,8 @@ private fun TrackBody(course: CourseDetail, sprite: SpriteSheet?, actions: Libra
             append(distance(course.distanceMetres))
             if (course.ascentMetres > 0) append(" · ↑${elevation(course.ascentMetres)}")
             if (course.descentMetres > 0) append(" · ↓${elevation(course.descentMetres)}")
+            // The same number the web shows, and a planned route would.
+            time?.let { append(" · ${com.tracks.core.nav.DirectionsWords.travel(it.durationS)}") }
             if (com.tracks.app.ui.components.LocalHasDevice.current) append(" · ${deviceLabel(course.summary())}")
         },
         style = MaterialTheme.typography.labelSmall,

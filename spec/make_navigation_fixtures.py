@@ -25,7 +25,10 @@ The `pace` section holds travel times (app.services.navigation.pace): each
 recorded route of a mode a person powers, priced with an invented pace model
 (never a real person's) and with the hiking fallback, and the times that
 come out. `curves` samples the generic pace curves for a port to check
-first. `tiles` holds the MVT reading names and closed areas rest on.
+first. `profiles` holds saved tracks' expected times
+(pace.profile_seconds): an invented height profile, with a gap, priced per
+mode with the invented models and the fallbacks. `tiles` holds the MVT
+reading names and closed areas rest on.
 
 Recomputing the expected documents needs only Python:
 
@@ -190,6 +193,22 @@ def _paced(case: dict, model: dict) -> dict:
                          "steps": [s["duration_s"] for s in doc["steps"]]}}
 
 
+def _profiles() -> list:
+    # Invented: 6 km up 400 m, a 300 m gap off the DEM, and down again.
+    pts = []
+    for k in range(61):
+        d = k * 0.1
+        ele = None if 31 <= k <= 33 else round(1200 + 400 * math.sin(math.pi * d / 6.0) + 15 * math.sin(k), 1)
+        pts.append({"d_km": round(d, 3), "ele_m": ele})
+    out = []
+    for mode, model in [("hiking", _invented_model("hiking", 1.05, 0.2)), ("hiking", None),
+                        ("cycling", _invented_model("cycling", 1.25, 0.3)), ("cycling", None),
+                        ("mtb", _invented_model("mtb", 1.15, -0.1)), ("mtb", None)]:
+        out.append({"mode": mode, "model": model, "points": pts,
+                    "expected": pace.profile_seconds(pts, mode, model)})
+    return out
+
+
 def _curves() -> list:
     grades = [-0.5, -0.31, -0.2, -0.1, -0.05, -0.011, 0.0, 0.013, 0.05, 0.1, 0.2, 0.33, 0.5]
     return [[mode, g, round(pace.generic_pace(mode, g), 9), pace.grade_bin(mode, g)]
@@ -268,7 +287,7 @@ def main() -> None:
     paced = [_paced(by_name[name], model) for name, model in PACED]
     folded = _continuations(by_name["hiking to an alpine summit"])
     OUT.write_text(json.dumps({"cases": cases, "names": named, "pace": paced, "curves": _curves(),
-                               "continuations": folded, "tiles": _tile()},
+                               "continuations": folded, "tiles": _tile(), "profiles": _profiles()},
                               separators=(",", ":")) + "\n")
     print(f"{OUT}: {len(cases)} cases, {OUT.stat().st_size // 1024} KB")
 

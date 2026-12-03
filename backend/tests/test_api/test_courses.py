@@ -66,6 +66,18 @@ def _make_activity_with_track(db, user, material, *, start, npts=6, lat0=40.0, l
     return a
 
 
+# ── expected time ───────────────────────────────────────────────────────────
+
+class TestExpectedTime:
+    def test_a_tracks_detail_says_how_long_it_takes_for_its_sport(self, client, user):
+        """The same number a planned route shows (docs/navigation-plan.md)."""
+        course = _make_course(client, _line(12))
+        out = client.get(f"/maps/courses/{course['id']}").json()
+        assert out["expected"]["mode"] == "hiking"
+        assert out["expected"]["duration_s"] > 0
+        assert out["expected"]["duration_source"] == "tobler"
+
+
 # ── simplify (geometry replace via PATCH coords) ────────────────────────────
 
 class TestSimplify:

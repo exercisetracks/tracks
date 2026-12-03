@@ -196,16 +196,7 @@ def apply(doc: dict, brouter: dict, model: dict | None) -> None:
     for i in range(1, n):
         along[i] = along[i - 1] + haversine_m(coords[i - 1], coords[i])
     grades = route_grades(coords, along)
-    ratios = {int(b): float(r) for b, r in model.get("bins") or []}
-    overall = float(model.get("ratio") or 1.0)
-
-    times = [0.0] * n
-    for i in range(n - 1):
-        g = grades[i]
-        speed = terrain_factor(mode, tags[i]) / (generic_pace(mode, g) * ratios.get(grade_bin(mode, g), overall))
-        if mode != "hiking":
-            speed = max(PUSHING_MPS, speed)
-        times[i + 1] = times[i] + (along[i + 1] - along[i]) / speed
+    times = _times(mode, along, grades, tags, model)
 
     steps = doc["steps"]
     for k, step in enumerate(steps):
@@ -215,5 +206,75 @@ def apply(doc: dict, brouter: dict, model: dict | None) -> None:
     doc["summary"]["duration_source"] = model["source"]
 
 
+def _times(mode: str, along: list[float], grades: list[float], tags: list, model: dict) -> list[float]:
+    """Seconds to reach each point, segment by segment."""
+    ratios = {int(b): float(r) for b, r in model.get("bins") or []}
+    overall = float(model.get("ratio") or 1.0)
+    times = [0.0] * len(along)
+    for i in range(len(along) - 1):
+        g = grades[i]
+        speed = terrain_factor(mode, tags[i]) / (generic_pace(mode, g) * ratios.get(grade_bin(mode, g), overall))
+        if mode != "hiking":
+            speed = max(PUSHING_MPS, speed)
+        times[i + 1] = times[i] + (along[i + 1] - along[i]) / speed
+    return times
+
+
 # Tobler with terrain: the hiking fallback, needing no activities.
 TOBLER = {"source": "tobler", "ratio": 1.0, "bins": []}
+# The bikes' fallback for a saved track, which has no BRouter time to keep:
+# the generic rider on the generic curve.
+TYPICAL = {"source": "typical", "ratio": 1.0, "bins": []}
+
+# A saved track's sport, as the pace modes know it. Sports no model prices
+# (running, paddling, "generic") get no expected time rather than a wrong one.
+SPORT_MODES = {
+    "hiking": "hiking", "walking": "hiking", "mountaineering": "hiking",
+    "cycling": "cycling", "road_cycling": "cycling", "gravel_cycling": "cycling", "e_biking": "cycling",
+    "mountain_biking": "mtb", "mtb": "mtb",
+}
+
+
+def profile_seconds(points: list[dict], mode: str, model: dict | None) -> float | None:
+    """A saved track's expected time, from its height profile
+    (route_profile.build_profile's points) rather than its line.
+
+    The profile is resampled and checked against the DEM, where an imported
+    line's own heights are often a barometer's noise or missing, and it is
+    what the phone holds of every track, so both price the same input. The
+    ground under a saved track is unknown, so it is priced as even ground of
+    its grade: the person's ratio carries their usual mix of surfaces.
+    """
+    if mode not in PERSONAL_MODES or len(points) < 2:
+        return None
+    model = model or (TOBLER if mode == "hiking" else TYPICAL)
+    along = [float(p.get("d_km") or 0.0) * 1000 for p in points]
+    eles = [p.get("ele_m") for p in points]
+    known = [e for e in eles if e is not None]
+    if known:
+        # Gaps (off the DEM) take the last height seen: flat across them.
+        last = known[0]
+        filled = []
+        for e in eles:
+            last = e if e is not None else last
+            filled.append([0.0, 0.0, float(last)])
+        grades = route_grades(filled, along)
+    else:
+        grades = [0.0] * (len(points) - 1)
+    return round(_times(mode, along, grades, [None] * len(points), model)[-1], 1)
+
+
+def expected_for_track(db, user_id: int, sport: str | None, profile: dict | None) -> dict | None:
+    """`{mode, duration_s, duration_source}` for a saved track, or None when
+    its sport has no pace or it has no profile."""
+    from app.services.navigation import pace_model
+    mode = SPORT_MODES.get(sport or "")
+    points = (profile or {}).get("points") or []
+    if mode is None or len(points) < 2:
+        return None
+    model = pace_model.model_for(db, user_id, mode)
+    seconds = profile_seconds(points, mode, model)
+    if seconds is None:
+        return None
+    source = (model or (TOBLER if mode == "hiking" else TYPICAL))["source"]
+    return {"mode": mode, "duration_s": seconds, "duration_source": source}
