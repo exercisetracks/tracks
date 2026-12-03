@@ -30,14 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -308,72 +304,14 @@ fun PhoneRouteOffer(offer: PhoneRoute, onShow: () -> Unit, onDismiss: () -> Unit
     }
 }
 
-/**
- * A maneuver as a drawn arrow: a stem that bends by the turn's angle, a
- * hook for a U-turn, a ring for a roundabout. Drawn rather than taken from
- * an icon set: the app carries the core icons only, which have no turns.
- */
+/** A maneuver's arrow ([ManeuverGlyph]), the same drawing the car shows. */
 @Composable
 fun ManeuverIcon(step: RouteStep, size: Dp, color: Color, modifier: Modifier = Modifier) {
-    val type = step.maneuver.type
+    val argb = color.toArgb()
     Canvas(modifier.size(size)) {
-        val w = this.size.width
-        val stroke = Stroke(width = w * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when {
-            type == "arrive" -> {
-                drawCircle(color, radius = w * 0.3f, style = stroke)
-                drawCircle(color, radius = w * 0.1f)
-            }
-            type == "roundabout" -> {
-                drawCircle(color, radius = w * 0.2f, center = Offset(w * 0.5f, w * 0.55f), style = stroke)
-                arrow(color, stroke, if (step.maneuver.clockwise == true) -40f else 40f, stemFrom = 0.75f)
-            }
-            type.startsWith("u_turn") -> {
-                val left = type.endsWith("left")
-                val path = Path().apply {
-                    val x0 = if (left) w * 0.7f else w * 0.3f
-                    val x1 = if (left) w * 0.3f else w * 0.7f
-                    moveTo(x0, w * 0.9f)
-                    lineTo(x0, w * 0.4f)
-                    cubicTo(x0, w * 0.05f, x1, w * 0.05f, x1, w * 0.4f)
-                    lineTo(x1, w * 0.65f)
-                }
-                drawPath(path, color, style = stroke)
-                drawPath(Path().apply {
-                    moveTo(x(if (left) 0.15f else 0.55f, w), w * 0.5f)
-                    lineTo(x(if (left) 0.3f else 0.7f, w), w * 0.7f)
-                    lineTo(x(if (left) 0.45f else 0.85f, w), w * 0.5f)
-                }, color, style = stroke)
-            }
-            else -> arrow(color, stroke, angleOf(type))
+        drawIntoCanvas {
+            ManeuverGlyph.draw(it.nativeCanvas, step.maneuver.type, step.maneuver.clockwise, this.size.width, argb)
         }
-    }
-}
-
-private fun x(f: Float, w: Float) = f * w
-
-private fun angleOf(type: String): Float = when (type) {
-    "turn_left" -> -90f
-    "turn_right" -> 90f
-    "turn_slight_left", "keep_left", "off_ramp_left" -> -40f
-    "turn_slight_right", "keep_right", "off_ramp_right" -> 40f
-    "turn_sharp_left" -> -135f
-    "turn_sharp_right" -> 135f
-    else -> 0f
-}
-
-/** A stem up from the bottom to the centre, then a head turned by [angle] degrees. */
-private fun DrawScope.arrow(color: Color, stroke: Stroke, angle: Float, stemFrom: Float = 0.95f) {
-    val w = size.width
-    val c = Offset(w * 0.5f, w * 0.5f)
-    drawLine(color, Offset(w * 0.5f, w * stemFrom), c, strokeWidth = stroke.width, cap = StrokeCap.Round)
-    rotate(angle, pivot = c) {
-        drawLine(color, c, Offset(w * 0.5f, w * 0.12f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-        drawPath(Path().apply {
-            moveTo(w * 0.32f, w * 0.3f)
-            lineTo(w * 0.5f, w * 0.1f)
-            lineTo(w * 0.68f, w * 0.3f)
-        }, color, style = stroke)
     }
 }
 

@@ -104,11 +104,7 @@ class TurnCues(
     private class Distances(val early: Double, val near: Double, val at: Double)
 
     private fun distances(speed: Double?): Distances {
-        val (early, near, atFloor) = when (mode) {
-            "car", "overland" -> Triple(Band(500.0, 2000.0), Band(100.0, 300.0), 30.0)
-            "cycling", "mtb" -> Triple(Band(250.0, 1000.0), Band(40.0, 150.0), 15.0)
-            else -> Triple(Band(200.0, 500.0), Band(25.0, 50.0), 10.0)
-        }
+        val (early, near, atFloor) = bands(mode)
         // Unknown speed: the long end, so nothing is said too late.
         fun Band.at(seconds: Double) = if (speed == null) hi else (speed * seconds).coerceIn(lo, hi)
         return Distances(early.at(EARLY_S), near.at(NEAR_S), max(atFloor, (speed ?: 0.0) * AT_S))
@@ -117,6 +113,20 @@ class TurnCues(
     private data class Band(val lo: Double, val hi: Double)
 
     companion object {
+        private fun bands(mode: String): Triple<Band, Band, Double> = when (mode) {
+            "car", "overland" -> Triple(Band(500.0, 2000.0), Band(100.0, 300.0), 30.0)
+            "cycling", "mtb" -> Triple(Band(250.0, 1000.0), Band(40.0, 150.0), 15.0)
+            else -> Triple(Band(200.0, 500.0), Band(25.0, 50.0), 10.0)
+        }
+
+        /**
+         * How close behind a turn the next one must come to be given with
+         * it: the longest near distance for [mode]. The car's turn card
+         * shows the next turn as a "then" from this distance, the screen's
+         * version of the spoken "…, then …".
+         */
+        fun thenWithinM(mode: String): Double = bands(mode).second.hi
+
         /** How long before a turn each cue comes, at the current speed. */
         const val EARLY_S = 75.0
         const val NEAR_S = 15.0
