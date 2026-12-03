@@ -1469,8 +1469,8 @@ class TracksClient(
                 ?: return@mapNotNull null
             PoiHit(
                 name = name,
-                description = (properties?.get("place_name") ?: obj["place_name"])
-                    ?.jsonPrimitive?.contentOrNull.orEmpty(),
+                description = hitDetail(name, (properties?.get("place_name") ?: obj["place_name"])
+                    ?.jsonPrimitive?.contentOrNull.orEmpty()),
                 lat = latitude,
                 lng = lng,
             )
@@ -2007,3 +2007,11 @@ data class BoundingBox(
  */
 internal suspend fun HttpResponse.isSessionExpired(): Boolean =
     status == HttpStatusCode.Unauthorized && bodyAsText().contains("session_expired")
+
+/**
+ * The line under a search hit. The server's place_name is the geocoder's
+ * "<name>, <what it is> · <town>", and under the name, the name again was half
+ * of what the line said.
+ */
+internal fun hitDetail(name: String, placeName: String): String =
+    placeName.removePrefix("$name, ")
