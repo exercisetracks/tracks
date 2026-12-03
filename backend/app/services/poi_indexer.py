@@ -25,6 +25,7 @@ from typing import Generator
 
 from mapbox_vector_tile.Mapbox import vector_tile_pb2
 from pmtiles.reader import Reader, MmapSource
+from pmtiles.tile import deserialize_directory, find_tile, zxy_to_tileid
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -143,6 +144,40 @@ def _tile_xy(z: int, lng: float, lat: float) -> tuple[int, int]:
     return min(max(x, 0), n - 1), min(max(y, 0), n - 1)
 
 
+def _tiles_in_order(get_bytes, header, z: int, xs: range, ys: range):
+    """(x, y, bytes) for every tile of zoom `z` in the ranges, in the
+    archive's own order.
+
+    pmtiles' `Reader.get` reads and decodes the root and leaf directories
+    again on every call — about 5 ms a tile on a state's master, which made
+    one area's places a half-hour job. Asked in tile-id order, neighbouring
+    tiles share a leaf, so the last few decoded directories are kept and
+    each is decoded about once.
+    """
+    ids = sorted((zxy_to_tileid(z, x, y), x, y) for x in xs for y in ys)
+    cache: dict[int, list] = {}
+
+    def directory(offset: int, length: int):
+        d = cache.get(offset)
+        if d is None:
+            if len(cache) >= 8:
+                cache.pop(next(iter(cache)))
+            d = cache[offset] = deserialize_directory(get_bytes(offset, length))
+        return d
+
+    for tile_id, x, y in ids:
+        offset, length = header["root_offset"], header["root_length"]
+        for _depth in range(4):
+            entry = find_tile(directory(offset, length), tile_id)
+            if entry is None:
+                break
+            if entry.run_length == 0:
+                offset, length = header["leaf_directory_offset"] + entry.offset, entry.length
+                continue
+            yield x, y, get_bytes(header["tile_data_offset"] + entry.offset, entry.length)
+            break
+
+
 def index_area(bbox, cancel=None) -> int | None:
     """The basemap's named places inside one area's box, from the master.
 
@@ -169,26 +204,25 @@ def index_area(bbox, cancel=None) -> int | None:
     seen: set[int] = set()
     with open(path, "rb") as f:
         source = MmapSource(f)
-        reader = Reader(source)
-        z = reader.header()["max_zoom"]
+        header = Reader(source).header()
+        z = header["max_zoom"]
         x0, y0 = _tile_xy(z, w, n)
         x1, y1 = _tile_xy(z, e, s)
-        for x in range(x0, x1 + 1):
-            if cancel is not None:
+        for k, (x, y, data) in enumerate(_tiles_in_order(source, header, z, range(x0, x1 + 1),
+                                                         range(y0, y1 + 1))):
+            if cancel is not None and k % 1000 == 0:
                 cancel.raise_if_cancelled()
-            for y in range(y0, y1 + 1):
-                data = reader.get(z, x, y)
-                if not data:
+            if not data:
+                continue
+            for feature in _extract_features(z, x, y, data):
+                if not (w <= feature["lng"] <= e and s <= feature["lat"] <= n):
                     continue
-                for feature in _extract_features(z, x, y, data):
-                    if not (w <= feature["lng"] <= e and s <= feature["lat"] <= n):
+                osm_id = feature["osm_id"]
+                if osm_id is not None:
+                    if osm_id in seen:
                         continue
-                    osm_id = feature["osm_id"]
-                    if osm_id is not None:
-                        if osm_id in seen:
-                            continue
-                        seen.add(osm_id)
-                    rows.append(feature)
+                    seen.add(osm_id)
+                rows.append(feature)
 
     db = SessionLocal()
     try:
