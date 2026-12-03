@@ -28,6 +28,8 @@ internal class CarNavigation(
     carContext: CarContext,
     private val navigator: Navigator,
     private val guidance: CarGuidance,
+    /** The host asked for its test drive ([CarAutoDrive]). */
+    private val onAutoDrive: () -> Unit,
 ) : DefaultLifecycleObserver {
 
     private val manager = carContext.getCarService(NavigationManager::class.java)
@@ -43,9 +45,7 @@ internal class CarNavigation(
                     navigator.end()
                 }
 
-                // A host's test drive asks the app to simulate the trip;
-                // Tracks guides real fixes only.
-                override fun onAutoDriveEnabled() = Unit
+                override fun onAutoDriveEnabled() = onAutoDrive()
             },
         )
         job = owner.lifecycleScope.launch {

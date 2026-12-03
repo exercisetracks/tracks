@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.tracks.app.car
 
+import android.Manifest
 import androidx.annotation.DrawableRes
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
@@ -10,11 +11,14 @@ import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.lifecycleScope
 import com.tracks.app.R
 import com.tracks.app.nav.Navigator
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -30,6 +34,13 @@ import kotlinx.coroutines.launch
  * The template is rebuilt only when something it shows changes
  * ([CarGuidance.shownOf]), not on every fix: hosts limit how often a
  * template may change, and the map moves by itself between rebuilds.
+ *
+ * With no trip, the space the turn card would take holds one line when
+ * there is something to say: that location is needed, or what became of a
+ * destination asked for by voice ([say]). Location is asked for from the
+ * car with the host's own flow, which opens the request on the phone; the
+ * line says to look at the phone only when it is safe, as Google's review
+ * requires (VI-1).
  */
 internal class CarMapScreen(
     carContext: CarContext,
@@ -39,6 +50,8 @@ internal class CarMapScreen(
 ) : Screen(carContext) {
 
     private var shown: Any? = null
+    private var message: String? = null
+    private var clearing: Job? = null
 
     init {
         lifecycleScope.launch {
@@ -57,18 +70,57 @@ internal class CarMapScreen(
         val builder = NavigationTemplate.Builder()
             .setActionStrip(actionStrip(st))
             .setMapActionStrip(mapActionStrip())
-            // The host draws its own pan controls; the map hears the drags
-            // through the renderer either way.
-            .setPanModeListener { }
+            // The host draws its own pan controls and sends the drags to the
+            // renderer; entering pan mode means the driver wants to look
+            // around, so the map stops following at once.
+            .setPanModeListener { on -> renderer.onPanMode(on) }
         if (st != null) {
             builder.setNavigationInfo(guidance.navigationInfo(st))
             if (!st.arrived) guidance.destinationEstimate(st)?.let(builder::setDestinationTravelEstimate)
+        } else if (!renderer.permitted()) {
+            builder.setNavigationInfo(MessageInfo.Builder(NEED_LOCATION).setText(LOOK_WHEN_SAFE).build())
+        } else {
+            message?.let { builder.setNavigationInfo(MessageInfo.Builder(it).build()) }
         }
         return builder.build()
     }
 
+    /**
+     * A line for the driver, or null to clear it. Over a trip the turn card
+     * has the space, so the trip's voice says it instead: the request was
+     * spoken, and an answer heard keeps the driver's eyes on the road. (Not
+     * the host's toast: the app has one way of reporting, docs/mobile-status-ui.md,
+     * and a toast over the turn card would be a second.)
+     */
+    fun say(text: String?) {
+        clearing?.cancel()
+        if (text != null && navigator.state.value != null) {
+            navigator.voice?.say(text, false)
+            return
+        }
+        if (message == text) return
+        message = text
+        invalidate()
+        // A result stays a while and then goes; the map is the point.
+        if (text != null) clearing = lifecycleScope.launch {
+            delay(MESSAGE_MS)
+            message = null
+            invalidate()
+        }
+    }
+
+    private fun askForLocation() {
+        carContext.requestPermissions(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) { granted, _ ->
+            if (Manifest.permission.ACCESS_FINE_LOCATION in granted) renderer.onPermissionGranted()
+            invalidate()
+        }
+    }
+
     /** The view switch, and End while there is a trip ("Done" once arrived). */
     private fun actionStrip(st: Navigator.State?): ActionStrip = ActionStrip.Builder().apply {
+        if (st == null && !renderer.permitted()) {
+            addAction(Action.Builder().setTitle("Allow").setOnClickListener { askForLocation() }.build())
+        }
         // The button shows what a tap turns to, as the phone's map button
         // does: the compass returns north up, the arrow turns heading up.
         addAction(
@@ -103,4 +155,10 @@ internal class CarMapScreen(
             )
             .setOnClickListener(onClick)
             .build()
+
+    private companion object {
+        const val MESSAGE_MS = 8_000L
+        const val NEED_LOCATION = "Tracks needs your location"
+        const val LOOK_WHEN_SAFE = "Allow it on your phone, when it is safe to look"
+    }
 }

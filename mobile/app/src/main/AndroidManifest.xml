@@ -453,6 +453,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+              Declares Tracks a navigation app the car's assistant can hand a
+              destination to ("navigate to …", Google's NF-6). The car host
+              finds apps by this filter and delivers the geo: link to the car
+              session (car/TracksCarSession, car/GeoRequest), where it is
+              acted on. Opened on the phone, the link only opens the app:
+              MainActivity reads no intent data, so another app on the phone
+              cannot start a trip through it.
+            -->
+            <intent-filter>
+                <action android:name="androidx.car.app.action.NAVIGATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

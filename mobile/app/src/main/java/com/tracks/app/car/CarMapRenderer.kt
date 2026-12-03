@@ -6,6 +6,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Presentation
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -15,6 +16,11 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Looper
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
@@ -25,9 +31,15 @@ import com.tracks.app.ui.map.drawDirections
 import com.tracks.core.nav.DirectionsDoc
 import com.tracks.core.nav.Geo
 import com.tracks.core.nav.NavigationSession
+import com.tracks.core.nav.NightStyle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -48,21 +60,46 @@ import kotlin.math.ln
  * driver's gestures. MapLibre has no renderer that draws straight into a
  * bare surface, so the surface becomes a private [VirtualDisplay] and a
  * [Presentation] on it holds an ordinary [MapView]. That is the phone's map:
- * the same style, the same route layers ([drawDirections]) and the same
- * location puck, at the car screen's size and density. The view sees no
- * touches; the host's gestures arrive here and are applied to the camera.
+ * the same style, the same route layers ([drawDirections]), the same
+ * location puck and the same offline packs (they come through MapLibre's
+ * shared HTTP client), at the car screen's size and density. The view sees
+ * no touches; the host's gestures arrive here and are applied to the camera.
+ *
+ * **What the host says, and what is done with it:**
+ *
+ * - *The stable area* is the part of the screen nothing will cover: not the
+ *   turn card, not the arrival strip, not a media card beside the map in a
+ *   split screen. The puck is kept centred in it, so when the host says
+ *   "the left third is now the music player", the map slides right and the
+ *   car stays in view.
+ * - *The visible area* is larger: it grows when the map buttons fade out
+ *   after a few seconds. Centring on it would make the map lurch every time
+ *   the buttons came and went, so it places only the map's attribution,
+ *   which may sit wherever is uncovered right now.
+ * - *A new surface* (the car's layout changed, or the app came back to the
+ *   front) moves the same map onto it rather than building a new one: the
+ *   style, the tiles and the camera survive, and there is no blank screen
+ *   while they reload. Only a change of density, which would size every
+ *   line wrongly, starts again. A map left without a surface is parked, and
+ *   let go after a while so a car app nobody returns to holds no memory.
+ * - *Day or night* ([night]) swaps between the day style and the night one
+ *   derived from it ([NightStyle]).
+ * - *Gestures*: drag, fling and pinch, the host's double tap (a pinch by 2)
+ *   and the rotary controller's nudges in pan mode, which arrive as drags.
  *
  * The camera follows the puck in one of two views, as Google Maps does:
  * north up and flat, or heading up, tilted, with the puck low on the screen
- * so the road ahead has the room. Panning lets go of the puck until
- * recentred. While following, the zoom closes in at town speeds and opens
- * out on a highway; the zoom buttons shift it, until the next recentre.
+ * so the road ahead has the room. The choice is kept between drives.
+ * Panning lets go of the puck until recentred. While following, the zoom
+ * closes in at town speeds and opens out on a highway; the zoom buttons
+ * shift it, until the next recentre.
  *
  * Location is the phone's GPS, asked for only while the car screen has a
- * map (the surface exists). While a trip is guided along its line the puck
- * is drawn at the matched point on the line, pointing along it, so the
- * arrow keeps to the road between fixes as drivers expect; off the line it
- * is the raw fix again, since that is where the car is.
+ * map. While a trip is guided along its line the puck is drawn at the
+ * matched point on the line, pointing along it, so the arrow keeps to the
+ * road between fixes as drivers expect; off the line it is the raw fix
+ * again, since that is where the car is. During the host's test drive
+ * ([CarAutoDrive]) the invented fixes stand in for the GPS.
  */
 internal class CarMapRenderer(
     private val carContext: CarContext,
@@ -76,21 +113,41 @@ internal class CarMapRenderer(
 
     enum class View { NorthUp, HeadingUp }
 
-    var view: View = View.HeadingUp
+    private val prefs = carContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+
+    var view: View = runCatching { View.valueOf(prefs.getString(KEY_VIEW, null) ?: "") }.getOrDefault(View.HeadingUp)
         private set
 
     /** The camera keeps to the puck; false once the map is panned. */
     var following: Boolean = true
         private set
 
+    /** The host's dark mode: the night style. */
+    var night: Boolean = carContext.isDarkMode
+        private set
+
     private var display: VirtualDisplay? = null
+    private var dpi = 0
+    private var surfaceH = 0
     private var presentation: Presentation? = null
+    private var root: FrameLayout? = null
+    private var attribution: TextView? = null
     private var mapView: MapView? = null
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var visible: Rect? = null
+    private var stable: Rect? = null
     private var styleJob: Job? = null
     private var stateJob: Job? = null
+    private var parkJob: Job? = null
+
+    /** The day style as loaded, and the night one made from it, made once. */
+    private var dayJson: String? = null
+    private var nightJson: String? = null
+    private var styleNight: Boolean? = null
+    /** The style up is the real one, not the plain ground. */
+    private var styleIsDay = false
+    private var blankNight: Boolean? = null
 
     private var zoomShift = 0.0
     private var speedMps = 0.0
@@ -106,22 +163,58 @@ internal class CarMapRenderer(
 
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
         val surface = surfaceContainer.surface ?: return
+        parkJob?.cancel()
+        val vd = display
+        val content = root
+        if (vd != null && content != null && surfaceContainer.dpi == dpi) {
+            // The same map onto the new surface: see the class notes.
+            val moved = runCatching {
+                detach()
+                vd.resize(surfaceContainer.width, surfaceContainer.height, surfaceContainer.dpi)
+                vd.surface = surface
+                surfaceH = surfaceContainer.height
+                show(vd, content)
+            }.onFailure { Log.w(TAG, "could not move the map to the new surface; building it again", it) }.isSuccess
+            if (moved) {
+                mapView?.onStart()
+                mapView?.onResume()
+                startListening()
+                return
+            }
+        }
         release()
+        build(surfaceContainer, surface)
+    }
+
+    private fun build(sc: SurfaceContainer, surface: android.view.Surface) {
         val dm = carContext.getSystemService(DisplayManager::class.java) ?: return
         val vd = dm.createVirtualDisplay(
-            "Tracks car map", surfaceContainer.width, surfaceContainer.height, surfaceContainer.dpi,
+            "Tracks car map", sc.width, sc.height, sc.dpi,
             surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
         ) ?: return
         display = vd
+        dpi = sc.dpi
+        surfaceH = sc.height
         MapLibre.getInstance(carContext.applicationContext)
-        val p = Presentation(carContext, vd.display)
         // The presentation's context carries the car screen's density, so
-        // text and line widths are sized for the car, not the phone.
-        val v = MapView(p.context)
+        // text and line widths are sized for the car, not the phone. A first
+        // presentation only to borrow that context; show() makes the real one.
+        val ctx = Presentation(carContext, vd.display).context
+        val v = MapView(ctx)
         v.onCreate(null)
-        p.setContentView(v)
-        runCatching { p.show() }.onFailure {
-            Log.w(TAG, "could not show the map on the car's display", it)
+        // A car screen is a video stream, at 30 frames a second on most head
+        // units: drawing the map faster is heat and battery nobody sees.
+        v.setMaximumFps(MAX_FPS)
+        val label = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, ATTRIBUTION_SP)
+            setPadding(dp(ctx, 4), dp(ctx, 1), dp(ctx, 4), dp(ctx, 1))
+        }
+        val frame = FrameLayout(ctx).apply {
+            addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(label, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+        }
+        val shown = runCatching { show(vd, frame) }.onFailure { Log.w(TAG, "could not show the map on the car's display", it) }.isSuccess
+        if (!shown) {
             v.onDestroy()
             vd.release()
             display = null
@@ -129,35 +222,75 @@ internal class CarMapRenderer(
         }
         v.onStart()
         v.onResume()
-        presentation = p
+        root = frame
+        attribution = label
         mapView = v
+        placeAttribution()
         v.getMapAsync { m ->
             map = m
             m.uiSettings.apply {
                 // Nothing on the car's map is touched directly; the host's
-                // buttons stand in for MapLibre's own.
+                // buttons stand in for MapLibre's own, and the attribution is
+                // drawn as plain text, since nothing on a car screen can be
+                // tapped to open it.
                 isCompassEnabled = false
                 isLogoEnabled = false
                 isAttributionEnabled = false
                 setAllGesturesEnabled(false)
             }
-            loadStyle(m)
+            loadStyle()
         }
         startListening()
         stateJob = scope.launch { navigator.state.collect { onState(it) } }
     }
 
+    private fun show(vd: VirtualDisplay, content: android.view.View) {
+        val p = Presentation(carContext, vd.display)
+        p.setContentView(content)
+        p.show()
+        presentation = p
+    }
+
+    /** Take the map off its presentation, keeping it whole. */
+    private fun detach() {
+        root?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        runCatching { presentation?.dismiss() }
+        presentation = null
+    }
+
     override fun onVisibleAreaChanged(visibleArea: Rect) {
         visible = Rect(visibleArea)
+        placeAttribution()
+    }
+
+    override fun onStableAreaChanged(stableArea: Rect) {
+        if (stable == stableArea) return
+        stable = Rect(stableArea)
         applyCamera(animate = true)
     }
 
-    override fun onStableAreaChanged(stableArea: Rect) = Unit
+    /**
+     * The surface is gone: the app left the car's screen, or the screen is
+     * being laid out again. Park the map rather than destroy it, in case a
+     * surface comes straight back, and let it go if none does.
+     */
+    override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
+        stopListening()
+        mapView?.onPause()
+        mapView?.onStop()
+        detach()
+        runCatching { display?.surface = null }
+        parkJob?.cancel()
+        parkJob = scope.launch {
+            delay(PARK_MS)
+            release()
+        }
+    }
 
-    override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) = release()
-
-    /** Tear the map down: the surface went, or the session did. */
+    /** Tear the map down: parked too long, a new density, or the session ended. */
     fun release() {
+        parkJob?.cancel()
+        parkJob = null
         stopListening()
         styleJob?.cancel()
         stateJob?.cancel()
@@ -168,27 +301,101 @@ internal class CarMapRenderer(
             it.onStop()
             it.onDestroy()
         }
-        runCatching { presentation?.dismiss() }
+        detach()
         display?.release()
         mapView = null
-        presentation = null
+        root = null
+        attribution = null
         display = null
         map = null
         style = null
+        styleNight = null
+        styleIsDay = false
+        blankNight = null
         drawn = null
     }
 
-    private fun loadStyle(m: MapLibreMap) {
+    // ── Style ────────────────────────────────────────────────────────────────
+
+    /** The car switched between day and night. */
+    fun setNight(on: Boolean) {
+        if (on == night) return
+        night = on
+        loadStyle()
+    }
+
+    private fun loadStyle() {
+        val m = map ?: return
+        styleJob?.cancel()
         styleJob = scope.launch {
-            val json = runCatching { styleJson() }.getOrNull() ?: BLANK_STYLE
-            m.setStyle(Style.Builder().fromJson(json)) { s ->
+            // A server that does not answer must not hold the car's screen
+            // blank: Google's review allows ten seconds to show content.
+            val day = dayJson ?: withTimeoutOrNull(STYLE_WAIT_MS) { runCatching { styleJson() }.getOrNull() }?.also { dayJson = it }
+            val wantNight = night
+            val json = when {
+                day == null -> if (wantNight) BLANK_NIGHT else BLANK_DAY
+                !wantNight -> day
+                else -> nightJson ?: withContext(Dispatchers.Default) { NightStyle.from(day) }.also { nightJson = it }
+            }
+            // What is up already is what is wanted: nothing to reload.
+            val loaded = if (day != null) styleNight == wantNight && styleIsDay else blankNight == wantNight
+            if (!(loaded && style != null)) m.setStyle(Style.Builder().fromJson(json)) { s ->
                 style = s
+                styleIsDay = day != null
+                styleNight = wantNight
+                blankNight = if (day == null) wantNight else null
                 drawn = null
                 activatePuck(m, s)
                 onState(navigator.state.value)
                 applyCamera(animate = false)
             }
+            attributionText(day)?.let { attribution?.text = it }
+            styleAttribution()
+            if (day == null) {
+                // No style yet (a phone that never cached one, out of
+                // signal): the plain ground stays up, and the server is asked
+                // again now and then until it answers.
+                delay(STYLE_RETRY_MS)
+                loadStyle()
+            }
         }
+    }
+
+    /**
+     * The sources' credits, as plain text: OpenStreetMap's licence asks for
+     * its credit wherever its map is shown, a car's screen included.
+     */
+    private fun attributionText(style: String?): String? {
+        style ?: return null
+        val sources = runCatching { JSONObject(style).optJSONObject("sources") }.getOrNull() ?: return null
+        val credits = LinkedHashSet<String>()
+        for (key in sources.keys()) {
+            val raw = sources.optJSONObject(key)?.optString("attribution").orEmpty()
+            val plain = android.text.Html.fromHtml(raw, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim()
+            if (plain.isNotEmpty()) credits += plain
+        }
+        return credits.joinToString(" · ").takeIf { it.isNotEmpty() }
+    }
+
+    private fun styleAttribution() {
+        attribution?.apply {
+            setTextColor(if (night) ATTRIBUTION_NIGHT else ATTRIBUTION_DAY)
+            setBackgroundColor(if (night) ATTRIBUTION_NIGHT_BG else ATTRIBUTION_DAY_BG)
+        }
+    }
+
+    /** In the bottom corner of whatever is uncovered right now. */
+    private fun placeAttribution() {
+        val label = attribution ?: return
+        val area = visible ?: return
+        val lp = label.layoutParams as? FrameLayout.LayoutParams ?: return
+        val inset = dp(label.context, 4)
+        val left = area.left + inset
+        val bottom = (surfaceH - area.bottom).coerceAtLeast(0) + inset
+        if (lp.leftMargin == left && lp.bottomMargin == bottom) return
+        lp.leftMargin = left
+        lp.bottomMargin = bottom
+        label.layoutParams = lp
     }
 
     // ── Gestures, from the host ──────────────────────────────────────────────
@@ -213,10 +420,12 @@ internal class CarMapRenderer(
         if (following) {
             // A pinch while following zooms about the puck and keeps
             // following, as on the phone.
-            zoomShift += delta
+            zoomShift = (zoomShift + delta).coerceIn(ZOOM_SHIFT_MIN, ZOOM_SHIFT_MAX)
             applyCamera(animate = false)
         } else {
-            map?.moveCamera(CameraUpdateFactory.zoomBy(delta, Point(focusX.toInt(), focusY.toInt())))
+            // The host sends a double tap at (-1, -1): about the centre.
+            val about = if (focusX < 0 || focusY < 0) null else Point(focusX.toInt(), focusY.toInt())
+            map?.moveCamera(if (about != null) CameraUpdateFactory.zoomBy(delta, about) else CameraUpdateFactory.zoomBy(delta))
         }
     }
 
@@ -225,7 +434,7 @@ internal class CarMapRenderer(
     fun zoomBy(levels: Double) {
         val m = map ?: return
         if (following) {
-            zoomShift = (zoomShift + levels).coerceIn(-6.0, 4.0)
+            zoomShift = (zoomShift + levels).coerceIn(ZOOM_SHIFT_MIN, ZOOM_SHIFT_MAX)
             applyCamera(animate = true)
         } else {
             m.animateCamera(CameraUpdateFactory.zoomBy(levels), BUTTON_MS)
@@ -234,6 +443,7 @@ internal class CarMapRenderer(
 
     fun toggleView() {
         view = if (view == View.HeadingUp) View.NorthUp else View.HeadingUp
+        prefs.edit().putString(KEY_VIEW, view.name).apply()
         applyCamera(animate = true)
         onCameraChanged()
     }
@@ -243,6 +453,11 @@ internal class CarMapRenderer(
         zoomShift = 0.0
         applyCamera(animate = true)
         onCameraChanged()
+    }
+
+    /** The host's pan mode: the driver is about to move the map, so stop following it. */
+    fun onPanMode(on: Boolean) {
+        if (on) letGo()
     }
 
     private fun letGo() {
@@ -258,33 +473,34 @@ internal class CarMapRenderer(
         val m = map ?: return
         val lc = m.locationComponent.takeIf { it.isLocationComponentActivated }
         val ms = if (animate) BUTTON_MS.toLong() else 0L
+        val pad = padding()
         if (following && lc != null) {
             lc.cameraMode = if (view == View.HeadingUp) CameraMode.TRACKING_GPS else CameraMode.TRACKING_GPS_NORTH
-            lc.paddingWhileTracking(padding(), ms)
+            lc.paddingWhileTracking(pad, ms)
             lc.tiltWhileTracking(if (view == View.HeadingUp) HEADING_TILT else 0.0, ms)
             lc.zoomWhileTracking(targetZoom(), ms)
-        } else if (view == View.NorthUp) {
+        } else {
+            // Not following: the same point stays in the middle of what can
+            // be seen, so a split screen does not hide what was panned to.
             val at = m.cameraPosition
-            if (at.bearing != 0.0 || at.tilt != 0.0) {
-                m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(at).bearing(0.0).tilt(0.0).build()), BUTTON_MS)
-            }
+            val target = CameraPosition.Builder(at).padding(pad).apply {
+                if (view == View.NorthUp) bearing(0.0).tilt(0.0)
+            }.build()
+            if (animate) m.animateCamera(CameraUpdateFactory.newCameraPosition(target), BUTTON_MS)
+            else m.moveCamera(CameraUpdateFactory.newCameraPosition(target))
         }
     }
 
     /**
-     * Keep the puck inside the area the host leaves uncovered. Heading up,
-     * the top of that area is padded out too, which puts the puck about
-     * three quarters of the way down: the road ahead is what matters.
+     * Keep the puck inside the area nothing covers. Heading up, the top of
+     * that area is padded out too, which puts the puck about three quarters
+     * of the way down: the road ahead is what matters.
      */
     private fun padding(): DoubleArray {
-        val v = mapView ?: return DoubleArray(4)
-        val area = visible ?: Rect(0, 0, v.width, v.height)
-        val left = area.left.toDouble()
-        val right = (v.width - area.right).coerceAtLeast(0).toDouble()
-        val bottom = (v.height - area.bottom).coerceAtLeast(0).toDouble()
-        var top = area.top.toDouble()
-        if (view == View.HeadingUp) top += area.height() * HEADING_PUCK_SHIFT
-        return doubleArrayOf(left, top, right, bottom)
+        val v = root ?: return DoubleArray(4)
+        val w = v.width.takeIf { it > 0 } ?: return DoubleArray(4)
+        val h = v.height.takeIf { it > 0 } ?: return DoubleArray(4)
+        return padding(stable ?: visible, w, h, view)
     }
 
     /** Closer at walking and town speeds, wider on a highway, plus the driver's shift. */
@@ -292,12 +508,20 @@ internal class CarMapRenderer(
 
     // ── Location ─────────────────────────────────────────────────────────────
 
-    private fun permitted(): Boolean =
+    fun permitted(): Boolean =
         ContextCompat.checkSelfPermission(carContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** Location was just allowed, from the car's prompt. */
+    fun onPermissionGranted() {
+        val m = map ?: return
+        style?.let { activatePuck(m, it) }
+        startListening()
+        applyCamera(animate = false)
+    }
 
     @SuppressLint("MissingPermission") // checked in permitted()
     private fun startListening() {
-        if (listening || !permitted()) return
+        if (listening || !permitted() || mapView == null) return
         val lm = locationManager ?: return
         runCatching {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, FIX_MS, 0f, listener, Looper.getMainLooper())
@@ -315,24 +539,40 @@ internal class CarMapRenderer(
     @SuppressLint("MissingPermission") // activated only when permitted()
     private fun activatePuck(m: MapLibreMap, s: Style) {
         if (!permitted()) return
-        val ctx = mapView?.context ?: return
         val lc = m.locationComponent
+        // Once activated, the component follows style changes by itself.
+        if (lc.isLocationComponentActivated) return
+        val ctx = mapView?.context ?: return
         lc.activateLocationComponent(
             LocationComponentActivationOptions.builder(ctx, s)
                 // Fixes are pushed in (onFix, onState), so the guided puck
                 // can sit on the line; MapLibre's own engine would not know.
                 .useDefaultLocationEngine(false)
-                .locationComponentOptions(LocationComponentOptions.builder(ctx).trackingGesturesManagement(false).build())
+                // No pulsing ring: Google's review allows no animation on a
+                // car screen but the map's own movement (SA-1).
+                .locationComponentOptions(LocationComponentOptions.builder(ctx).trackingGesturesManagement(false).pulseEnabled(false).build())
                 .build(),
         )
         lc.isLocationComponentEnabled = true
         lc.renderMode = RenderMode.GPS
-        // A car screen is a video stream at 30 frames a second at most;
-        // drawing the puck's animation faster is work nobody sees.
         lc.setMaxAnimationFps(MAX_FPS)
     }
 
     private fun onFix(fix: Location) {
+        // The test drive is in charge; the phone on the desk is not moving.
+        if (navigator.simulated) return
+        take(fix)
+    }
+
+    /** A fix from the host's test drive ([CarAutoDrive]). */
+    fun onSimulatedFix(fix: Location) = take(fix)
+
+    /** The last fix, real or from the test drive: where a spoken destination is routed from. */
+    var lastFix: Location? = null
+        private set
+
+    private fun take(fix: Location) {
+        lastFix = fix
         if (fix.hasSpeed()) speedMps = fix.speed.toDouble()
         if (!startedOnLine()) push(fix)
         if (following) {
@@ -350,11 +590,15 @@ internal class CarMapRenderer(
 
     private fun onState(st: Navigator.State?) {
         val s = style ?: return
-        val key = st?.doc to st?.stops
-        if (drawn != key) {
+        // By identity: a new route is a new document, and comparing two
+        // routes' geometry point by point every second is work for nothing.
+        val doc = st?.doc
+        val key = doc to st?.stops
+        val last = drawn
+        if (last == null || last.first !== doc || last.second != key.second) {
             drawn = key
             drawDirections(
-                s, st?.doc,
+                s, doc,
                 // The first stop is where the route began, under the puck.
                 st?.stops?.drop(1)?.let { rest -> listOf(null) + rest.map { DirectionsViewModel.Stop(it.lng, it.lat, it.name.orEmpty()) } }
                     ?: emptyList(),
@@ -386,18 +630,17 @@ internal class CarMapRenderer(
      */
     private fun lineBearing(doc: DirectionsDoc, alongM: Double): Double {
         val coords = doc.geometry.coordinates
+        if (coords.size < 2) return 0.0
         val along = docAlong?.takeIf { it.first === doc }?.second
             ?: Geo.along(coords).also { docAlong = doc to it }
-        if (coords.size < 2) return 0.0
-        val ahead = along.indexOfFirst { it > alongM + BEARING_LOOKAHEAD_M }.let { if (it < 0) coords.lastIndex else it }
-        val behind = (along.indexOfLast { it <= alongM }).coerceIn(0, coords.lastIndex - 1)
-        val to = coords[if (ahead > behind) ahead else behind + 1]
-        val from = coords[behind]
-        return NavigationSession.bearing(from[0], from[1], to[0], to[1])
+        val (from, to) = bearingSpan(along, alongM, BEARING_LOOKAHEAD_M)
+        return NavigationSession.bearing(coords[from][0], coords[from][1], coords[to][0], coords[to][1])
     }
 
     companion object {
         private const val TAG = "CarMap"
+        private const val PREFS = "car_map"
+        private const val KEY_VIEW = "view"
         private const val FIX_MS = 1000L
         private const val BUTTON_MS = 300
         private const val ZOOM_MS = 1500L
@@ -405,15 +648,30 @@ internal class CarMapRenderer(
         private const val FLING_S = 0.15f
         private const val MAX_FPS = 30
         private const val HEADING_TILT = 55.0
-        /** Heading up, this share of the visible height is padded off the top. */
+        /** Heading up, this share of the stable height is padded off the top. */
         private const val HEADING_PUCK_SHIFT = 0.45
         /** Speed zoom is re-applied only past this many levels' difference. */
         private const val ZOOM_SLACK = 0.3
+        private const val ZOOM_SHIFT_MIN = -6.0
+        private const val ZOOM_SHIFT_MAX = 4.0
         private const val BEARING_LOOKAHEAD_M = 15.0
+        /** A parked map is let go after this long without a surface. */
+        private const val PARK_MS = 120_000L
+        private const val STYLE_WAIT_MS = 8_000L
+        private const val STYLE_RETRY_MS = 30_000L
+        private const val ATTRIBUTION_SP = 9f
+        private val ATTRIBUTION_DAY = Color.argb(200, 40, 40, 40)
+        private val ATTRIBUTION_DAY_BG = Color.argb(110, 255, 255, 255)
+        private val ATTRIBUTION_NIGHT = Color.argb(200, 200, 200, 200)
+        private val ATTRIBUTION_NIGHT_BG = Color.argb(110, 0, 0, 0)
 
         /** A plain ground, for a phone that has never had a style to cache. */
-        private const val BLANK_STYLE =
+        private const val BLANK_DAY =
             """{"version":8,"sources":{},"layers":[{"id":"ground","type":"background","paint":{"background-color":"#ece8df"}}]}"""
+        private const val BLANK_NIGHT =
+            """{"version":8,"sources":{},"layers":[{"id":"ground","type":"background","paint":{"background-color":"#15171a"}}]}"""
+
+        private fun dp(ctx: android.content.Context, v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
         /**
          * The following zoom for a speed: 17.5 up to town speeds
@@ -424,6 +682,45 @@ internal class CarMapRenderer(
             val fast = 30.5
             val t = ((mps - slow) / (fast - slow)).coerceIn(0.0, 1.0)
             return 17.5 - t * 2.5
+        }
+
+        /**
+         * Camera padding (left, top, right, bottom) that centres the puck in
+         * [area] of a [width] × [height] surface: the stable area, so a media
+         * card beside the map moves the car out from under it. Heading up,
+         * the puck sits low in that area.
+         */
+        fun padding(area: Rect?, width: Int, height: Int, view: View): DoubleArray {
+            val a = area ?: Rect(0, 0, width, height)
+            val left = a.left.coerceIn(0, width).toDouble()
+            val right = (width - a.right).coerceIn(0, width).toDouble()
+            val bottom = (height - a.bottom).coerceIn(0, height).toDouble()
+            var top = a.top.coerceIn(0, height).toDouble()
+            if (view == View.HeadingUp) top += a.height().coerceAtLeast(0) * HEADING_PUCK_SHIFT
+            return doubleArrayOf(left, top, right, bottom)
+        }
+
+        /**
+         * The two line vertices to take a bearing between at [alongM]: the
+         * last one at or behind it, and the first past [lookahead] metres
+         * ahead. By binary search, as this runs on every fix along routes of
+         * thousands of points.
+         */
+        fun bearingSpan(along: DoubleArray, alongM: Double, lookahead: Double): Pair<Int, Int> {
+            val last = along.lastIndex
+            if (last < 1) return 0 to 0
+            fun firstAbove(x: Double): Int {
+                var lo = 0
+                var hi = along.size
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (along[mid] > x) hi = mid else lo = mid + 1
+                }
+                return lo
+            }
+            val behind = (firstAbove(alongM) - 1).coerceIn(0, last - 1)
+            val ahead = firstAbove(alongM + lookahead).coerceAtMost(last)
+            return behind to if (ahead > behind) ahead else behind + 1
         }
     }
 }

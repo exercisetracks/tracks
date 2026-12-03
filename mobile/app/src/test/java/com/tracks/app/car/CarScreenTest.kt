@@ -3,6 +3,7 @@
 package com.tracks.app.car
 
 import androidx.car.app.model.Action
+import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.testing.TestCarContext
@@ -47,7 +48,11 @@ import org.robolectric.annotation.Config
 @Config(application = android.app.Application::class)
 class CarScreenTest {
 
-    private val carContext = TestCarContext.createCarContext(ApplicationProvider.getApplicationContext())
+    private val app: android.app.Application = ApplicationProvider.getApplicationContext()
+    private val carContext = TestCarContext.createCarContext(app).also {
+        // A driver who has already allowed location; the prompt has its own test.
+        shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+    }
     private val dLat = 1.0 / 111_194.9
     private fun north(m: Double) = 46.0 + m * dLat
 
@@ -121,7 +126,7 @@ class CarScreenTest {
     @Test
     fun the_host_is_told_navigation_started_and_given_the_trip_once_per_visible_change() {
         val owner = Owner()
-        CarNavigation(carContext, navigator, guidance).also { owner.lifecycle.addObserver(it) }
+        CarNavigation(carContext, navigator, guidance) {}.also { owner.lifecycle.addObserver(it) }
         owner.registry.currentState = Lifecycle.State.CREATED
         val host = carContext.getCarService(TestNavigationManager::class.java)
 
@@ -142,12 +147,66 @@ class CarScreenTest {
     @Test
     fun the_host_stopping_navigation_ends_the_trip_on_the_phone() {
         val owner = Owner()
-        CarNavigation(carContext, navigator, guidance).also { owner.lifecycle.addObserver(it) }
+        CarNavigation(carContext, navigator, guidance) {}.also { owner.lifecycle.addObserver(it) }
         owner.registry.currentState = Lifecycle.State.CREATED
         startTrip()
         shadowOf(Looper.getMainLooper()).idle()
         carContext.getCarService(TestNavigationManager::class.java).navigationManagerCallback!!.onStopNavigation()
         assertNull(navigator.state.value)
+    }
+
+    @Test
+    fun without_location_the_car_asks_for_it_and_says_to_look_at_the_phone_only_when_safe() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val t = template()
+        val info = assertIs<MessageInfo>(t.navigationInfo)
+        assertTrue(info.text.toString().contains("when it is safe"), info.text.toString())
+        assertTrue(t.actionStrip!!.actions.any { it.title?.toString() == "Allow" })
+    }
+
+    @Test
+    fun a_line_for_the_driver_is_shown_where_the_turn_card_goes_and_cleared() {
+        screen.say("No places found for unobtainium")
+        assertEquals("No places found for unobtainium", assertIs<MessageInfo>(template().navigationInfo).title.toString())
+        screen.say(null)
+        assertNull(template().navigationInfo)
+    }
+
+    @Test
+    fun the_chosen_view_is_kept_for_the_next_drive() {
+        renderer.toggleView()
+        val next = CarMapRenderer(carContext, navigator, { null }, TestScope(), {})
+        assertEquals(CarMapRenderer.View.NorthUp, next.view)
+    }
+
+    @Test
+    fun entering_pan_mode_lets_go_of_the_car() {
+        // No map is drawn here, so letting go is all that can be seen.
+        assertTrue(renderer.following)
+        renderer.onPanMode(true)
+        assertFalse(renderer.following)
+        assertEquals(4, template().mapActionStrip!!.actions.size, "recentre appears")
+    }
+
+    @Test
+    fun the_hosts_test_drive_guides_the_trip_and_the_phones_gps_is_ignored_meanwhile() {
+        val drive = CarAutoDrive(navigator, { null }, TestScope(UnconfinedTestDispatcher()))
+        val owner = Owner()
+        CarNavigation(carContext, navigator, guidance) { drive.enable() }.also { owner.lifecycle.addObserver(it) }
+        owner.registry.currentState = Lifecycle.State.CREATED
+        carContext.getCarService(TestNavigationManager::class.java).navigationManagerCallback!!.onAutoDriveEnabled()
+
+        startTrip()
+        assertTrue(navigator.simulated)
+        val first = navigator.state.value!!.guidance!!
+        assertEquals(0.0, first.alongM, 1.0)
+        // The phone on the desk, a kilometre on: not where the test car is.
+        fixAt(1000.0)
+        assertEquals(first, navigator.state.value!!.guidance)
+
+        navigator.end()
+        assertFalse(navigator.simulated, "the phone's GPS takes over again")
+        drive.stop()
     }
 
     private class Owner : LifecycleOwner {
