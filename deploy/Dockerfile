@@ -42,7 +42,19 @@ FROM ${REGISTRY}/tracks-backend:${VERSION}
 # libmtp9 and usbutils are the USB watch bridge's (garmin-sync/sync.py loads
 # libmtp through ctypes and checks the bus with lsusb). tini is PID 1, so
 # signals reach the supervisor and orphaned processes are reaped.
+#
+# The postgres user is made first, as uid 101 / gid 103, because it owns every
+# installed database in /data/postgres and a different id locks the server out
+# of its own data. Those are the ids Debian's package happened to pick until
+# 1.9.4; in 1.10.0-experimental.1 newer base packages took the low ids first,
+# postgres became 997, and every updated install's database refused to start
+# ("could not access the server configuration file ... Permission denied").
+# The package keeps a user that already exists. tracks-init also re-owns the
+# cluster at start, which repairs installs created by that one image.
 RUN set -e; \
+    groupadd --system --gid 103 postgres; \
+    useradd --system --uid 101 --gid 103 --home-dir /var/lib/postgresql --shell /bin/bash \
+        --comment "PostgreSQL administrator" postgres; \
     . /etc/os-release; \
     curl -fsSL -o /usr/share/keyrings/postgresql.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc; \
     echo "deb [signed-by=/usr/share/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
@@ -66,6 +78,7 @@ RUN set -e; \
     for bin in postgres initdb pg_ctl pg_dump psql pg_isready createdb; do \
         ! ldd "/usr/lib/postgresql/16/bin/$bin" | grep -q "not found"; \
     done; \
+    [ "$(id -u postgres):$(id -g postgres)" = 101:103 ]; \
     pip install --no-cache-dir supervisor==4.3.0
 
 COPY --from=web /usr/bin/caddy /usr/bin/caddy

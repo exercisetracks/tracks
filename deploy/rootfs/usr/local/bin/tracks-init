@@ -71,6 +71,14 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
     gosu postgres "$PGBIN/createdb" -U tracks tracks
     gosu postgres "$PGBIN/pg_ctl" -D "$PGDATA" -m fast -w -s stop
 fi
+# The cluster must belong to this image's postgres user, or PostgreSQL cannot
+# read its own files and nothing starts. The image pins that user to 101:103
+# (deploy/Dockerfile), but 1.10.0-experimental.1 did not, and created its
+# clusters as 997; a volume moved between machines can carry other ids too.
+if [ "$(stat -c %u:%g "$PGDATA")" != "$(id -u postgres):$(id -g postgres)" ]; then
+    echo "[tracks-init] /data/postgres belongs to $(stat -c %u:%g "$PGDATA"); giving it to postgres ($(id -u postgres):$(id -g postgres))"
+    chown -R postgres:postgres "$PGDATA"
+fi
 if [ "$(cat "$PGDATA/PG_VERSION")" != 16 ]; then
     echo "[tracks-init] /data/postgres was made by PostgreSQL $(cat "$PGDATA/PG_VERSION"), this image runs 16." >&2
     echo "[tracks-init] Restore a tracks-backup into a fresh volume instead (see the README)." >&2

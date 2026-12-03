@@ -330,6 +330,13 @@ Images are built with Docker's legacy builder, for amd64 only (there is no
      port and volume names**, create an admin through `/api/auth/setup`, and
      check `/api/capabilities` reports the new version. Leave maps off: nothing
      downloads until `map_enabled` is set, and setup alone does not set it.
+   - An update works: start the **previous** release the same way on fresh
+     test volumes, create an admin, then start the new image on those
+     volumes and check it comes up with the new version and the admin can
+     log in. A fresh install alone does not catch what only existing data
+     meets: 1.10.0-experimental.1 started clean but locked every updated
+     install out of its database, because the image's postgres user id
+     changed.
 
 ### When something goes wrong
 
