@@ -39,12 +39,16 @@ object DirectionsWords {
         "off_ramp_left" to "Take the exit on the left", "off_ramp_right" to "Take the exit on the right",
     )
 
-    /** A road as read out: "High Street (B1234)", "A1", "the track", or "". */
-    fun roadLabel(road: Road?): String {
+    /**
+     * A road as shown: "High Street (B1234)", "A1", "the track", or "".
+     * [spoken] drops the reference beside a name: read aloud, a bracket is
+     * either silence or the word "bracket", and the name is what the sign says.
+     */
+    fun roadLabel(road: Road?, spoken: Boolean = false): String {
         if (road == null) return ""
         val name = road.name
         val ref = road.ref
-        if (name != null && ref != null && !name.contains(ref)) return "$name ($ref)"
+        if (name != null && ref != null && !name.contains(ref)) return if (spoken) name else "$name ($ref)"
         return name ?: ref ?: UNNAMED[road.roadClass] ?: ""
     }
 
@@ -54,9 +58,9 @@ object DirectionsWords {
         return "$n$suffix"
     }
 
-    /** One step as a sentence; [arriveAt] names the last stop. */
-    fun stepText(step: RouteStep, arriveAt: String = ""): String {
-        val road = roadLabel(step.road)
+    /** One step as a sentence; [arriveAt] names the last stop. [spoken]: see [roadLabel]. */
+    fun stepText(step: RouteStep, arriveAt: String = "", spoken: Boolean = false): String {
+        val road = roadLabel(step.road, spoken)
         return when (step.maneuver.type) {
             "depart" -> if (road.isNotEmpty()) "Start on $road" else "Start"
             "arrive" -> if (arriveAt.isNotEmpty()) "Arrive at $arriveAt" else "Arrive"
