@@ -145,6 +145,8 @@ fun PointSheet(
     weatherLoading: Boolean = false,
     /** Saves this spot as a waypoint under the given name. */
     onSaveWaypoint: ((SavedSpot) -> Unit)? = null,
+    /** Opens directions to this spot. */
+    onDirections: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -180,6 +182,9 @@ fun PointSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (onDirections != null && !saving) {
+                    TonalButton("Directions", onClick = onDirections)
+                }
                 if (onSaveWaypoint != null && !saving) {
                     PrimaryButton("Save this spot", onClick = { saving = true })
                 }

@@ -55,3 +55,20 @@ object Navigation {
         }
     }
 }
+
+/**
+ * The synced setting `phone_route`: a route the web's "Open on phone" sent
+ * (schemas.user_settings.PhoneRoute). Stops rather than a line, so the phone
+ * routes it itself and its re-routing continues the same route. Offered
+ * once, then cleared; `at` makes a second send of the same stops new.
+ */
+@kotlinx.serialization.Serializable
+data class PhoneRoute(
+    val stops: List<PhoneRouteStop>,
+    val mode: String,
+    @kotlinx.serialization.SerialName("allow_4x4") val allow4x4: Boolean = false,
+    val at: Long = 0,
+)
+
+@kotlinx.serialization.Serializable
+data class PhoneRouteStop(val lng: Double, val lat: Double, val name: String? = null)

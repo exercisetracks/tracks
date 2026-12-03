@@ -357,6 +357,17 @@ class LocalSources(
         })
     }
 
+    /**
+     * The route the web sent with "Open on phone", or null: none, cleared,
+     * or one this version cannot read (a mode it does not know).
+     */
+    suspend fun phoneRoute(): com.tracks.core.nav.PhoneRoute? = io {
+        val v = replica.rows("settings").firstOrNull()?.fields?.get("phone_route") as? kotlinx.serialization.json.JsonObject
+            ?: return@io null
+        runCatching { TracksJson.decodeFromJsonElement(com.tracks.core.nav.PhoneRoute.serializer(), v) }.getOrNull()
+            ?.takeIf { it.mode in com.tracks.core.nav.Navigation.MODES && it.stops.size >= 2 }
+    }
+
     /** Write one field of the account's settings row, which exists once per account. */
     suspend fun writeSetting(field: String, value: Any?): Unit = io {
         replica.create("settings", mapOf(field to LocalJson.of(value)))

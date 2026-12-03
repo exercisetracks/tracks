@@ -107,6 +107,8 @@ fun MapScreen(
     vm: MapViewModel,
     regionsVm: RegionsViewModel,
     toolsVm: MapToolsViewModel,
+    /** The directions card: stops, modes and the route preview. */
+    dirVm: DirectionsViewModel,
     /**
      * Opens the navigation sidebar. The map has no app bar to put the button in
      * — it is the one screen whose content is meant to reach every edge — so it
@@ -120,6 +122,7 @@ fun MapScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val regions by regionsVm.state.collectAsStateWithLifecycle()
     val tools by toolsVm.state.collectAsStateWithLifecycle()
+    val directions by dirVm.state.collectAsStateWithLifecycle()
 
     var map by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
     var style by remember { mutableStateOf<org.maplibre.android.maps.Style?>(null) }
@@ -409,6 +412,7 @@ fun MapScreen(
                 // than a pair of effects that have to stay balanced.)
                 val currentTool = rememberUpdatedState(tools.tool)
                 val boxUp = rememberUpdatedState(choosingArea)
+                val directionsOpen = rememberUpdatedState(directions.open)
                 val chromeSnapshot = rememberUpdatedState(chrome.toList())
                 // The map hears a tap on a handle as well as the overlay does —
                 // an embedded view gets its own dispatch — so it has to know
@@ -460,6 +464,19 @@ fun MapScreen(
                             !chromeSnapshot.value.covers(ready, tapped)
                         ) tapScope.launch {
                             val point = ready.groundAt(tapped, toolsVm::groundElevation)
+                            // While the directions card is open a tap fills its
+                            // next stop, a searched place's pin by its name,
+                            // instead of opening the place card over it.
+                            if (directionsOpen.value) {
+                                val pin = ready.searchMarkAt(tapped)
+                                dirVm.tapped(
+                                    if (pin != null) DirectionsViewModel.Stop(pin.lng, pin.lat, pin.name)
+                                    else DirectionsViewModel.Stop(
+                                        point.longitude, point.latitude, coordinateLabel(point.latitude, point.longitude),
+                                    ),
+                                )
+                                return@launch
+                            }
                             when (currentTool.value) {
                                 // A saved thing under the finger wins over the
                                 // ground under it. Tapping your own track used
@@ -516,6 +533,28 @@ fun MapScreen(
                 // follow the view as a map search's do.
                 val pickedMark = tools.point?.nearestPoi?.takeIf { poi ->
                     tools.marked?.hits?.any { it.lat == poi.lat && it.lng == poi.lng } == true
+                }
+                // The directions card's line and stops, and the step or the
+                // height marked on it.
+                val dirDoc = directions.answer?.doc?.takeIf { directions.open }
+                val dirMark = directions.cursor ?: directions.focus?.let { k ->
+                    dirDoc?.let { d -> d.steps.getOrNull(k)?.let { d.geometry.coordinates.getOrNull(it.at) } }
+                }
+                LaunchedEffect(style, dirDoc, directions.stops, directions.open, dirMark) {
+                    val loaded = style ?: return@LaunchedEffect
+                    drawDirections(loaded, dirDoc, if (directions.open) directions.stops else emptyList(), dirMark)
+                }
+                // Framed once per route, above the card, which covers the
+                // lower half: a mode switched to shows its whole line.
+                LaunchedEffect(dirDoc) {
+                    val ready = map ?: return@LaunchedEffect
+                    val doc = dirDoc ?: return@LaunchedEffect
+                    frameCamera(
+                        ready,
+                        doc.geometry.coordinates.map { LatLng(it[1], it[0]) },
+                        paddingPx = 64,
+                        bottomPx = (context.resources.displayMetrics.heightPixels * 0.55).toInt(),
+                    )
                 }
                 LaunchedEffect(style, tools.marked, pickedMark) {
                     val loaded = style ?: return@LaunchedEffect
@@ -945,6 +984,19 @@ fun MapScreen(
             Modifier.align(Alignment.TopCenter).belowStatusBar().padding(top = pillHeight),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // A route sent from the web, offered once.
+            directions.offer?.takeIf { !directions.open }?.let { offer ->
+                PhoneRouteOffer(
+                    offer,
+                    onShow = {
+                        toolsVm.dismissPoint()
+                        toolsVm.clearSelection()
+                        dirVm.takeOffer()
+                    },
+                    onDismiss = dirVm::dismissOffer,
+                    modifier = Modifier.padding(top = 6.dp, start = 16.dp, end = 16.dp),
+                )
+            }
             // What is marked, and the way to unmark it.
             tools.marked?.let { marked ->
                 Surface(
@@ -990,7 +1042,30 @@ fun MapScreen(
                 onSaveWaypoint = { spot ->
                     toolsVm.saveWaypoint(spot, point.lat, point.lon, point.elevationMetres)
                 },
+                onDirections = {
+                    val name = point.nearestPoi?.name ?: tools.surroundings.landName
+                        ?: coordinateLabel(point.lat, point.lon)
+                    toolsVm.dismissPoint()
+                    dirVm.open(DirectionsViewModel.Stop(point.lon, point.lat, name), hereOf(map))
+                },
                 onDismiss = toolsVm::dismissPoint,
+            )
+        }
+
+        if (directions.open) {
+            DirectionsSheet(
+                state = directions,
+                vm = dirVm,
+                // Navigation itself comes with NavigationSession.
+                onStart = null,
+                onFocusStep = { k ->
+                    dirVm.focus(k)
+                    val doc = directions.answer?.doc ?: return@DirectionsSheet
+                    val at = doc.geometry.coordinates.getOrNull(doc.steps[k].at) ?: return@DirectionsSheet
+                    map?.animateCamera(
+                        CameraUpdateFactory.newLatLngZoom(LatLng(at[1], at[0]), maxOf(map?.cameraPosition?.zoom ?: 0.0, 15.0)),
+                    )
+                },
             )
         }
 
@@ -1004,6 +1079,14 @@ fun MapScreen(
                 // Its sheet reads the ground there from the drawn tiles, so it
                 // opens once the camera has arrived. A category's pins stay.
                 onPick = { hit ->
+                    if (directions.open) {
+                        // The card's next stop, as a tap on its pin would be.
+                        showSearch = false
+                        toolsVm.clearSearch()
+                        dirVm.tapped(DirectionsViewModel.Stop(hit.lng, hit.lat, hit.name))
+                        map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(hit.lat, hit.lng)))
+                        return@SearchSheet
+                    }
                     showSearch = false
                     toolsVm.clearSearch()
                     val ready = map ?: return@SearchSheet
@@ -1593,7 +1676,7 @@ private val HAS_SYMBOL: Expression =
  * the placement runs, and nothing appears. This was why segment distances drew
  * nothing at all — and why saved places have been quietly nameless.
  */
-private val LABEL_FONT = arrayOf("Noto Sans Regular")
+internal val LABEL_FONT = arrayOf("Noto Sans Regular")
 
 private const val TAP_SOURCE = "tracks_tapped_point"
 private const val TAP_LAYER = "tracks_tapped_point_ring"
@@ -2442,3 +2525,14 @@ private suspend fun MapLibreMap.groundAt(point: LatLng, elevation: suspend (Doub
     val camera = TerrainTap.camera(this) ?: return point
     return TerrainTap.ground(point, camera) { elevation(it.latitude, it.longitude) }
 }
+
+/**
+ * Where the phone is, as the map's location dot last knew it: the start
+ * the directions card offers. Null when the dot is off, so the start is
+ * then the first tap; the card never turns location on by itself.
+ */
+private fun hereOf(map: MapLibreMap?): DirectionsViewModel.Stop? = runCatching {
+    val component = map?.locationComponent ?: return@runCatching null
+    if (!component.isLocationComponentActivated || !component.isLocationComponentEnabled) return@runCatching null
+    component.lastKnownLocation?.let { DirectionsViewModel.Stop(it.longitude, it.latitude, "Your location", here = true) }
+}.getOrNull()

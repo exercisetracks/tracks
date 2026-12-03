@@ -77,6 +77,7 @@ import com.tracks.app.ui.health.HealthRangeActions
 import com.tracks.app.ui.health.HealthScreen
 import com.tracks.app.ui.health.HealthViewModel
 import com.tracks.app.ui.map.MapScreen
+import com.tracks.app.ui.map.DirectionsViewModel
 import com.tracks.app.ui.map.MapToolsViewModel
 import com.tracks.app.ui.map.MapViewModel
 import com.tracks.app.ui.map.RegionsViewModel
@@ -616,10 +617,19 @@ fun TracksNavHost(
                             MapToolsViewModel(container) as T
                     },
                 )
+                val dirVm: DirectionsViewModel = viewModel(
+                    key = "directions",
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                            DirectionsViewModel(container) as T
+                    },
+                )
                 MapScreen(
                     vm = mapVm,
                     regionsVm = regionsVm,
                     toolsVm = toolsVm,
+                    dirVm = dirVm,
                     onOpenDrawer = { scope.launch { drawer.open() } },
                     onOpenActivity = { id -> navController.navigate("activity/$id") },
                 )
