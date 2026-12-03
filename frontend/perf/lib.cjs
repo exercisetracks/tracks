@@ -14,7 +14,16 @@ const { RESULTS } = require("./config.cjs");
 // Headless, but on the real GPU. Without these flags headless Chromium draws in
 // software (SwiftShader) and every frame time means nothing.
 const GPU = ["--use-gl=angle", "--use-angle=gl-egl", "--ignore-gpu-blocklist", "--enable-gpu"];
-const VIEWPORT = { width: 1600, height: 1000 };
+// The machine being imitated. By default the dev machine's own browser at
+// 1600x1000. TRACKS_PERF_VP=3840x2160 and TRACKS_PERF_DPR set the screen
+// (a 4K monitor is usually 1 or 1.5); TRACKS_PERF_CPU=4 slows the page and its
+// workers fourfold through Chrome's own throttling, for a low-power laptop.
+// The GPU cannot be slowed this way: fill cost shows as frame time at higher
+// pixel counts instead.
+const [vw, vh] = (process.env.TRACKS_PERF_VP || "1600x1000").split("x").map(Number);
+const VIEWPORT = { width: vw, height: vh };
+const DPR = +(process.env.TRACKS_PERF_DPR || 1);
+const CPU = +(process.env.TRACKS_PERF_CPU || 1);
 
 // GET on the proxy's own endpoints.
 const get = (p) =>
@@ -31,8 +40,9 @@ const get = (p) =>
 // A new profile, so every run starts with an empty HTTP cache.
 async function openPage(qs = "", regions = [], { args = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tracks-perf-"));
-  const ctx = await chromium.launchPersistentContext(dir, { headless: true, args: [...GPU, ...args], viewport: VIEWPORT });
+  const ctx = await chromium.launchPersistentContext(dir, { headless: true, args: [...GPU, ...args], viewport: VIEWPORT, deviceScaleFactor: DPR });
   const page = ctx.pages()[0] || (await ctx.newPage());
+  if (CPU > 1) await (await ctx.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: CPU });
   const errs = [];
   page.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
   // The page runs signed out; it is handed the installed areas (perf.jsx).
@@ -133,4 +143,4 @@ function save(name, data) {
   return file;
 }
 
-module.exports = { GPU, RESULTS, get, openPage, summarize, save };
+module.exports = { GPU, VIEWPORT, DPR, CPU, RESULTS, get, openPage, summarize, save };

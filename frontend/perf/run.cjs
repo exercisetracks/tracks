@@ -22,6 +22,11 @@ const VARIANTS = {
   noov: ["without basemap_overview", "overview=0"],
   // What the idle prefetch costs the steps after it (useTilePrefetch).
   noprefetch: ["without the idle prefetch", "prefetch=0"],
+  // Plan phase 7: each of the big-screen measures left out (README).
+  noahead: ["without zoom-ahead", "ahead=0"],
+  nodynres: ["without dynamic resolution", "dynres=0"],
+  noempty: ["with empty overlays drawn", "empty=0"],
+  before7: ["as before phase 7", "ahead=0&dynres=0&empty=0"],
   // Overrides of the shipped worker count and cache depth, for re-running the
   // sweeps of sections 3.3 and 3.5 (another machine, a MapLibre upgrade).
   ...Object.fromEntries([1, 2, 4, 6, 8].map((n) => [`w${n}`, [`${n} workers`, `workers=${n}`]])),

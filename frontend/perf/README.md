@@ -20,13 +20,16 @@ vitest collects `*.test.*` files only (there are none here), and both
 
 - **`perf.html` / `perf.jsx`**, the page. It mounts the planning map's hooks
   (`useMapInit`, `useLayerToggles` with `applyInitial`, `useRegionDownload`,
-  `use3D`, `useTilePrefetch`) the way `MapView` wires them, imported
+  `use3D`, `useTilePrefetch`, `useZoomAhead`, `useDynamicResolution`,
+  `useEmptyOverlays`) the way `MapView` wires them, imported
   from `src/`, so it measures the map as shipped. It wraps four MapLibre
   internals on every tile manager to count source reloads, out-of-view cache
   resets (and the tiles each one drops), tiles taken back from that cache, and
   tile jobs with their durations; and `Style._updateLayer`, to name the layer
-  behind a reload. These are internals of MapLibre 6.12: after an upgrade,
-  check that the counters still move before trusting a zero.
+  behind a reload. These are internals of MapLibre (6.20 at the last check):
+  after an upgrade, check that the counters still move before trusting a zero.
+  Zoom-ahead loads its tiles outside the tile manager, so its work is not in
+  these counters; `jobs.cjs` waits for it separately.
 - **`proxy.cjs`**, a logging proxy on port 4090 in front of the dev stack. Every
   request the browser does not answer from its own cache is logged with its
   status, time and size. After a warm-up it answers repeated tile URLs from
@@ -40,6 +43,14 @@ vitest collects `*.test.*` files only (there are none here), and both
   any tile was requested twice and how often the first screen was parsed.
 - **`frames.cjs`**: frame times during three tilted drags (section 3.4), and
   whole-browser memory by tile-cache depth (section 3.5).
+- **`jobs.cjs`**: one zoom in from z10 (to z12, or `to=11`), with the tile
+  jobs it ran and their latency per source, the time until the screen was
+  complete, and how long zoom-ahead took to fill beforehand. Where the tile
+  work of a zoom goes, and what zoom-ahead saves it (plan, phase 7).
+- **`trace.cjs`**: busy time by thread for a z10→z12 zoom, from a Chrome
+  trace, and the main thread's top functions by self time. Whether a change
+  should aim at drawing (the main thread, the GPU) or at parsing (the
+  workers).
 - **`cold.cjs`**: zooming in on ground nothing has fetched, with the proxy
   passing everything through, so the server's time per merged tile shows
   (section 3.6).
@@ -93,6 +104,20 @@ cannot.
 `TRACKS_PERF_APP` points the harness at another stack than
 `http://localhost:4080`, and `TRACKS_PERF_PORT` moves the proxy off 4090.
 
+## Another machine than this one
+
+Three knobs, for every script, stand in for a weaker or bigger machine:
+
+- `TRACKS_PERF_VP=3840x2160`: the browser window (1600x1000 by default). A
+  4K window holds about 2.5 times the tiles.
+- `TRACKS_PERF_DPR=2`: the device pixel ratio (1 by default).
+- `TRACKS_PERF_CPU=4`: the CPU slowed this many times, through DevTools'
+  throttling. A low-power laptop is somewhere around 4.
+
+None of them slows the GPU, which on the development machine fills 4K with
+ease: what a weak GPU does to frame times, and so what dynamic resolution buys
+it, has to be seen on such a machine.
+
 ## Running it
 
 From `frontend/perf/`:
@@ -124,6 +149,10 @@ Variants, all off by default; `shipped` is the map exactly as built:
 | `shipped` | Nothing. |
 | `noov` | `basemap_overview` and its layer removed (audit F9, not acted on). |
 | `noprefetch` | `useTilePrefetch` not mounted: no idle fetches around the view, to see whether they contend with the next step's own tiles. |
+| `noahead` | `useZoomAhead` not mounted, and the prefetch fetches the zoom in again. |
+| `nodynres` | `useDynamicResolution` not mounted: full resolution while moving. |
+| `noempty` | `useEmptyOverlays` not mounted: empty GeoJSON overlays draw tiles. |
+| `before7` | All three left out: the map as it was before plan phase 7. |
 | `w1` … `w8` | `setWorkerCount(N)` in place of `lib/maplibre.js`'s choice, for the worker sweep of section 3.3. |
 | `c5` … `c40` | `maxTileCacheZoomLevels` N in place of `useMapInit`'s choice by `deviceMemory`, for section 3.5. |
 

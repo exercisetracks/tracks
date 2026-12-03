@@ -11,7 +11,7 @@
 // public-land label source, the render-only 3D gate, the worker count, the
 // cache depth, the versioned first style, DEM maxzoom 12) are the real code
 // now, and the public-land names are ranked into the tiles when they are
-// built, so nothing ranks them in the page to leave out. Four knobs remain,
+// built, so nothing ranks them in the page to leave out. Seven knobs remain,
 // all off by default:
 //   workers=N      setWorkerCount(N) in place of lib/maplibre's choice, for a
 //                  worker sweep (audit section 3.3) on another machine;
@@ -21,6 +21,10 @@
 //   prefetch=0     useTilePrefetch not mounted, so no idle fetches of the
 //                  ground around the view: what the prefetch costs or saves
 //                  the steps after it, whose tile work it may contend with.
+//   ahead=0        useZoomAhead not mounted (and the prefetch fetches the
+//                  zoom in again, as it did before it);
+//   dynres=0       useDynamicResolution not mounted: full resolution always;
+//   empty=0        useEmptyOverlays not mounted: empty overlays draw tiles.
 import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import maplibregl from "../src/lib/maplibre";
@@ -30,6 +34,9 @@ import { useLayerToggles } from "../src/pages/maps/hooks/useLayerToggles";
 import { useRegionDownload } from "../src/pages/maps/hooks/useRegionDownload";
 import { use3D } from "../src/pages/maps/hooks/use3D";
 import { useTilePrefetch } from "../src/pages/maps/hooks/useTilePrefetch";
+import { useZoomAhead } from "../src/pages/maps/hooks/useZoomAhead";
+import { useDynamicResolution } from "../src/pages/maps/hooks/useDynamicResolution";
+import { useEmptyOverlays } from "../src/pages/maps/hooks/useEmptyOverlays";
 
 const q = new URLSearchParams(location.search);
 const opt = {
@@ -37,6 +44,9 @@ const opt = {
   cacheLevels: +(q.get("cacheLevels") || 0),
   overview: q.get("overview") !== "0",
   prefetch: q.get("prefetch") !== "0",
+  ahead: q.get("ahead") !== "0",
+  dynres: q.get("dynres") !== "0",
+  empty: q.get("empty") !== "0",
 };
 // Before the first Map: the worker pool is made on first use, and a count set
 // after that is ignored. lib/maplibre has already set its own at import.
@@ -113,7 +123,7 @@ function instrument(map) {
 
 // A component of its own so the knob can leave the hook out entirely.
 function Prefetch({ map, ready }) {
-  useTilePrefetch(map, ready);
+  useTilePrefetch(map, ready, { zoomAhead: opt.ahead });
   return null;
 }
 
@@ -123,6 +133,9 @@ function Harness() {
   const { applyInitial } = useLayerToggles(map);
   useRegionDownload(map);
   use3D(map, ready);
+  useZoomAhead(map, ready, opt.ahead);
+  useDynamicResolution(map, ready, opt.dynres);
+  useEmptyOverlays(map, ready, opt.empty);
   useEffect(() => {
     if (ready && map) applyInitial(map);
   }, [ready, map, applyInitial]);

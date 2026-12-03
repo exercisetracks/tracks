@@ -7,9 +7,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > Plan written 2026-11-28, to carry out [map-performance-audit.md](map-performance-audit.md). The finding numbers (F1–F10) and option numbers (§4.x item n) below refer to the audit. The phone gets its own pass after this one.
 
-## Status, 2026-11-29
+## Status, 2026-12-03
 
-Phases 1–4 are built and committed. Phase 6 is partly done: the harness is in `frontend/perf/`. Phase 5 is not started; it begins with a design for the maintainer to review.
+Phases 1–4 are built and committed. Phase 6 is partly done: the harness is in `frontend/perf/`. Phase 5 is not started; it begins with a design for the maintainer to review. Phase 7 (a weak laptop on a 4K screen) is built; see its section for the numbers.
+
+## Status, 2026-11-29
 
 Measured with `frontend/perf/`: the 31-step scenario, medians of 3, on the dev machine.
 
@@ -127,3 +129,44 @@ Cold and warm runs now take the same time on a LAN, so the server is no longer w
 - Add the harness to the repository as a development tool (`frontend/perf/`), with a README of how to run it.
 - Update the audit with the numbers after the work. Re-measure the whole scenario.
 - Hand over to the phone pass: audit §5.
+
+## Phase 7: a weak laptop on a 4K screen
+
+Added 2026-12-03, from a user's report: a low-power laptop driving a 4K screen. The server is not the limit there; the laptop is.
+
+**What was measured** (`frontend/perf/`, with `TRACKS_PERF_VP=3840x2160` and `TRACKS_PERF_CPU=4`, the CPU slowed fourfold through DevTools; the harness's README has the knobs):
+- The 31-step scenario's tile work grows from 10.7 s at 1600×1000 to 28.0 s at 4K, and to 86.6 s at 4K with the slow CPU. Tile jobs grow from 2217 to 4882, because a 4K view holds about 2.5 times the tiles.
+- The main thread, not the workers, is the bottleneck: about 2 s of main-thread work for every 1 s of worker work (`trace.cjs`). Most of it is taking parsed tiles from the workers (`receive` and the deserializer), and it scales with the number of tile jobs.
+- Of the 360 tile jobs in a z10→z11 zoom at 4K, 160 were for the empty GeoJSON overlays (your tracks, saved places, activities, the hover preview). Each was answered with an empty tile, but each still sat in a worker's queue ahead of the map tiles (`jobs.cjs`).
+- The dev machine's GPU fills 4K easily, so the harness cannot show fill-rate costs. A weak integrated GPU can't, which is what dynamic resolution is for.
+
+**The user's choices:**
+- Zoom-ahead goes one level ahead, for the whole view.
+- On big screens, only the resolution changes. A coarser tile zoom (less detail) was offered and turned down.
+
+**What was built:**
+- **7A. Zoom-ahead** (`useZoomAhead.js`). While the map rests at z8–11, the next zoom in is parsed for the whole view, nearest the centre first, for every vector, GeoJSON and relief source in use.
+  - Each tile is loaded with the source's own `loadTile()` and put in its tile manager's out-of-view cache. MapLibre's `_addTile` takes it from there on the zoom in.
+  - It stops the moment the map moves. It fills at most half of a source's cache. It is off under 4 GB of device memory, with Save-Data, and in a hidden tab.
+  - Relief tiles loaded ahead are stitched to each other, as MapLibre does for tiles loaded into view.
+  - In the same band the idle prefetch no longer fetches the zoom in, which zoom-ahead now fetches itself.
+- **7B. Dynamic resolution** (`useDynamicResolution.js`). While the map moves and frames average over 22 ms (under 45 a second), the canvas is drawn at 0.75 of the screen's pixel ratio, then 0.5 (never below a ratio of 0.5). It goes back to full 200 ms after the map stops.
+  - Each step down is a trial. If frames are not at least 15% faster, the step is undone and the map stays sharp for a minute. That is the case on a machine limited by its main thread, or on a screen held to 30 Hz.
+  - It uses MapLibre's internal `_resizeInternal`, because the public `setPixelRatio` fires camera events on every change.
+- **7C. Empty overlays cost nothing** (`useEmptyOverlays.js`). A GeoJSON source with no features has its layers hidden through the render gate. The source is then unused and loads no tiles. Its layers come back when data starts loading. The layer toggles' `visibility` is not touched.
+
+**Results:** z10→z11 at 4K (`jobs.cjs to=11`; "screen" is the time until every tile in view is drawn):
+
+| | Before | After | Zoom-ahead's fill, at rest |
+|---|---|---|---|
+| 4K, CPU ×4 | 7.7 s, 360 tile jobs | 1.3 s, 0 jobs | 10.5 s |
+| 4K | 2.6 s, 360 jobs | 0.45 s, 0 jobs | 4.8 s |
+| 1600×1000 | 0.68 s, 108 jobs | 0.12 s, 0 jobs | 0.5 s |
+
+Zooming in before the fill is done still gains: the tiles nearest the centre are parsed first. A jump of two levels gains nothing, but a scroll or a double-click zoom passes through the next level, and that level draws from the cache.
+
+The whole 31-step scenario at 4K (`run.cjs shipped before7`, medians of 2) is unchanged: 20.5 s against 20.4 s. It jumps z10→z12, which zoom-ahead does not cover, so this shows its work at rest does not slow the steps after it. GeoJSON tile jobs fell from 240 to 80 a zoom. Requests rose 14% (1157 against 1015): tiles fetched ahead that the scenario never used, which is what zoom-ahead costs on a metered link.
+
+In the harness the governor stepped down during a 4K pan running at 11 fps, saw no gain (the pan is limited by loading tiles) and went back to full resolution within the gesture, as it should. Frames more than 250 ms apart are treated as a pause in the drag and not judged.
+
+**Not verified here:** the governor on a real weak GPU, where it should keep its steps. The dev machine never has slow frames from fill. A laptop on a 4K screen is the test.
