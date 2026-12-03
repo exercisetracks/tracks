@@ -3,6 +3,7 @@
 // Chart utilities and helpers - moved from chartComponents.jsx
 
 import React, { createContext, useContext } from "react";
+import { useXAxisScale, useYAxisScale } from "recharts";
 import { fmtElapsed } from "../../../utils/formatUtils";
 import { HR_MODELS } from "../../../spec/zones";
 
@@ -32,17 +33,19 @@ export function hrZoneColor(hr, maxHR) {
  * colour changes exactly where the value crosses from one zone to the next.
  * The phone draws its HR stream the same way (DetailCards.kt rememberZoneLine).
  */
-export const HRColorLine = React.memo(function HRColorLine({ xAxisMap, yAxisMap, formData, maxHR: activityMax }) {
+export const HRColorLine = React.memo(function HRColorLine({ formData, maxHR: activityMax }) {
   const maxHR = useZoneMaxHR(activityMax);
-  if (!formData?.length || !xAxisMap || !yAxisMap) return null;
-  const xAxis = Object.values(xAxisMap)[0], yAxis = Object.values(yAxisMap)[0];
-  if (!xAxis?.scale || !yAxis?.scale) return null;
-  const bw = xAxis.scale.bandwidth?.() ?? 0;
+  // Rendered as a child of the chart: Recharts 3 hands the axes to hooks,
+  // not to a <Customized> component's props as Recharts 2 did.
+  const xScale = useXAxisScale();
+  const yScale = useYAxisScale();
+  if (!formData?.length || !xScale || !yScale) return null;
 
   function px(d) {
-    const x = xAxis.scale(d.elapsed), y = d.hr == null ? null : yAxis.scale(d.hr);
+    // The middle of a band on a category axis, the value itself on a number one.
+    const x = xScale(d.elapsed, { position: "middle" }), y = d.hr == null ? null : yScale(d.hr);
     if (x == null || y == null) return null;
-    return [x + bw / 2, y];
+    return [x, y];
   }
 
   const lines = [];

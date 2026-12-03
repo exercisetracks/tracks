@@ -33,7 +33,7 @@ export default defineConfig({
     allowedHosts: true,
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         manualChunks(id) {
           if (id.includes("node_modules/react-dom") || id.includes("node_modules/react/")) {
@@ -50,6 +50,9 @@ export default defineConfig({
         },
       },
     },
-    chunkSizeWarningLimit: 1000,
+    // MapLibre alone is 1.1 MB minified (305 KB gzipped), in a chunk of its
+    // own on purpose: only the map pages load it, and it caches across
+    // releases that do not touch it.
+    chunkSizeWarningLimit: 1200,
   },
 });

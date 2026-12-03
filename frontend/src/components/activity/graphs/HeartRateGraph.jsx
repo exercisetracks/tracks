@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import React, { useMemo, useCallback } from "react";
-import { ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Customized, ReferenceLine } from "recharts";
+import React, { useMemo } from "react";
+import { ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { HRColorLine, xAxisProps, yAxisProps, TimeTooltip } from "../utils/chartHelpers.jsx";
 import { CHART_GRID } from "../../../design/chartGrid";
 
@@ -27,10 +27,6 @@ export const HeartRateGraph = React.memo(function HeartRateGraph({
       )),
     [lapTimes, maxElapsed]);
 
-  const hrLineRender = useCallback(
-    (chartProps) => <HRColorLine {...chartProps} formData={data} maxHR={maxHR} />,
-    [data, maxHR]);
-
   if (!data?.length) return null;
 
   return (
@@ -48,7 +44,7 @@ export const HeartRateGraph = React.memo(function HeartRateGraph({
             content={<TimeTooltip format={(v) => v != null ? `${Math.round(v)} bpm` : "—"} />} />
           {lapLines}
           <Line dataKey="hr" stroke="transparent" strokeWidth={0} dot={false} isAnimationActive={false} />
-          <Customized component={hrLineRender} />
+          <HRColorLine formData={data} maxHR={maxHR} />
           {children}
         </ComposedChart>
       </ResponsiveContainer>

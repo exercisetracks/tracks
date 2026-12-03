@@ -8,6 +8,10 @@
 // pulling them out here introduces no prop-drilling and keeps the main file
 // focused on data prep + render wiring.
 //
+// The two drawn layers are rendered as children of the chart and read its axes
+// through Recharts 3's hooks (useXAxisScale, useYAxisScale, usePlotArea);
+// Recharts 2 handed them the axis maps through <Customized> instead.
+//
 //   • ZoneBackgrounds  — Form-zone tint rects drawn as raw SVG (no domain impact)
 //   • ZoneColoredLine  — the TSB line, split + recoloured at zone boundaries
 //   • InfoTooltip      — the little "?" hover popover used in each chart header
@@ -16,30 +20,27 @@
 // Behaviour is a verbatim lift-out from FitnessChart.jsx.
 // ───────────────────────────────────────────────────────────────────────────
 
+import { usePlotArea, useXAxisScale, useYAxisScale } from "recharts";
 import { ZONES, BOUNDARIES, zoneFor, fmt, fmtTooltipDate } from "../fitnessChartData";
 
 // Renders zone background rectangles as raw SVG using the live axis scale.
-// Drawing via Customized (instead of ReferenceArea) means these rects can NEVER
-// influence the YAxis domain — only the data does.
-export function ZoneBackgrounds({ xAxisMap, yAxisMap }) {
-  if (!xAxisMap || !yAxisMap) return null;
-  const xAxis = Object.values(xAxisMap)[0];
-  const yAxis = Object.values(yAxisMap)[0];
-  if (!xAxis?.scale || !yAxis?.scale) return null;
+// Drawing them as raw SVG (instead of ReferenceArea) means these rects can
+// NEVER influence the YAxis domain — only the data does.
+export function ZoneBackgrounds() {
+  const area = usePlotArea();
+  const yScale = useYAxisScale();
+  if (!area || !yScale) return null;
 
-  const xRange  = xAxis.scale.range();
-  const xLeft   = Math.min(...xRange);
-  const plotW   = Math.abs(xRange[1] - xRange[0]);
-
-  const yRange  = yAxis.scale.range();
-  const yTop    = Math.min(...yRange);
-  const yBottom = Math.max(...yRange);
+  const xLeft   = area.x;
+  const plotW   = area.width;
+  const yTop    = area.y;
+  const yBottom = area.y + area.height;
 
   return (
     <g>
       {ZONES.map(z => {
-        const rawTop = isFinite(z.y2) ? yAxis.scale(z.y2) : yTop;
-        const rawBot = isFinite(z.y1) ? yAxis.scale(z.y1) : yBottom;
+        const rawTop = isFinite(z.y2) ? yScale(z.y2) ?? yTop : yTop;
+        const rawBot = isFinite(z.y1) ? yScale(z.y1) ?? yBottom : yBottom;
         const top = Math.max(yTop, Math.min(yBottom, Math.min(rawTop, rawBot)));
         const bot = Math.max(yTop, Math.min(yBottom, Math.max(rawTop, rawBot)));
         if (bot <= top) return null;
@@ -53,17 +54,15 @@ export function ZoneBackgrounds({ xAxisMap, yAxisMap }) {
 
 // Draws the TSB line as raw SVG <line> elements, splitting each day-to-day
 // segment at zone boundaries so each sub-segment is coloured by its own zone.
-export function ZoneColoredLine({ xAxisMap, yAxisMap, formData }) {
-  if (!formData?.length || !xAxisMap || !yAxisMap) return null;
-
-  const xAxis = Object.values(xAxisMap)[0];
-  const yAxis = Object.values(yAxisMap)[0];
-  if (!xAxis?.scale || !yAxis?.scale) return null;
+export function ZoneColoredLine({ formData }) {
+  const xScale = useXAxisScale();
+  const yScale = useYAxisScale();
+  if (!formData?.length || !xScale || !yScale) return null;
 
   function px(d) {
     if (d.tsb == null) return null;
-    const x = xAxis.scale(d.dateMs);
-    const y = yAxis.scale(d.tsb);
+    const x = xScale(d.dateMs);
+    const y = yScale(d.tsb);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
     return { x, y, tsb: d.tsb };
   }

@@ -186,7 +186,9 @@ export default function ElevationChart({ coursePath, laps, sport, metric: forced
               if (i != null) setDrag({ i, m: shown[i] });
             }}
             onMouseMove={(s) => {
-              const p = s?.activePayload?.[0]?.payload;
+              // Recharts 3 sends the hovered row's index, not its payload.
+              const k = s?.activeTooltipIndex;
+              const p = k != null && k !== "" ? rows[Number(k)] : null;
               if (p?.lat != null) onHover?.([p.lat, p.lon]);
               if (drag && s?.activeLabel != null) {
                 // T1 stays before T2, and both on the course.

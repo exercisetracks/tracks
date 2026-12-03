@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import React from "react";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Customized } from "recharts";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { HRColorLine, xAxisProps, yAxisProps, TimeTooltip } from "../utils/chartHelpers.jsx";
 import { CHART_GRID } from "../../../design/chartGrid";
 
@@ -10,8 +10,6 @@ import { CHART_GRID } from "../../../design/chartGrid";
  */
 export function StrengthHRGraph({ data, maxHR = 200, onHover, onLeave, lapTimes = [] }) {
   if (!data?.length) return null;
-
-  const hrLineRender = (chartProps) => <HRColorLine {...chartProps} formData={data} maxHR={maxHR} />;
 
   const maxElapsed = data.length > 0 ? Math.max(...data.map(d => d.elapsed || 0)) : 0;
   const lapLines = lapTimes
@@ -33,7 +31,7 @@ export function StrengthHRGraph({ data, maxHR = 200, onHover, onLeave, lapTimes 
           <Tooltip cursor={{ stroke: "#3b82f6", strokeWidth: 1, strokeDasharray: "3 3" }} content={<TimeTooltip format={(v) => v != null ? `${Math.round(v)} bpm` : "—" } />} />
           {lapLines}
           <Line dataKey="heart_rate" stroke="transparent" strokeWidth={0} dot={false} />
-          <Customized component={hrLineRender} />
+          <HRColorLine formData={data} maxHR={maxHR} />
         </LineChart>
       </ResponsiveContainer>
     </div>

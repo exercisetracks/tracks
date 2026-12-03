@@ -31,7 +31,6 @@ import {
   Tooltip,
   ReferenceLine,
   ResponsiveContainer,
-  Customized,
 } from "recharts";
 
 import {
@@ -111,16 +110,6 @@ export default function FitnessChart({ data, xAxis, sport = null }) {
     return niceYTicks(0, Math.max(max, 50));
   }, [chartData]);
 
-  const ZoneBgs = useCallback(
-    (props) => <ZoneBackgrounds {...props} />,
-    [],
-  );
-  // Faded behind a picked sport's form line; Recharts renders only its own
-  // children, so the fade goes inside the renderer, not around it.
-  const ZoneLine = useCallback(
-    (props) => <g opacity={fade}><ZoneColoredLine {...props} formData={chartData} /></g>,
-    [chartData, fade],
-  );
 
   // When the user scrubs WeeklyVolumeChart (weekly data), it broadcasts a
   // week-start timestamp. snapToNearestDay snaps to the closest daily point
@@ -256,7 +245,7 @@ export default function FitnessChart({ data, xAxis, sport = null }) {
             <ReferenceLine y={0} stroke="#64748b50" />
 
             {/* Zone backgrounds drawn as SVG rects — no domain side-effects */}
-            <Customized component={ZoneBgs} />
+            <ZoneBackgrounds />
 
             {/* Invisible line so Recharts tracks hover position for the activeDot */}
             <Line
@@ -281,7 +270,8 @@ export default function FitnessChart({ data, xAxis, sport = null }) {
             />
 
             {/* Zone-coloured TSB line */}
-            <Customized component={ZoneLine} />
+            {/* Faded behind a picked sport's form line. */}
+            <g opacity={fade}><ZoneColoredLine formData={chartData} /></g>
             {showSport && (
               <Line type="monotone" dataKey="stsb" stroke={sport.color} strokeWidth={2}
                 strokeDasharray="2 3" dot={false} isAnimationActive={false} connectNulls />

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PieChart, Pie, Cell, Sector, ResponsiveContainer } from "recharts";
 
 /** The colour a sport's slice is drawn in, so other charts can match it. */
@@ -60,12 +60,15 @@ export default function SportBreakdown({ data = [], selectedSport = "", onSportS
     [selectedSport, data],
   );
 
-  const effectiveActiveIndices = useMemo(() => {
-    const indices = [];
-    if (activeIndex >= 0) indices.push(activeIndex);
-    if (hoveredIndex >= 0 && hoveredIndex !== activeIndex) indices.push(hoveredIndex);
-    return indices.length > 0 ? indices : undefined;
-  }, [activeIndex, hoveredIndex]);
+  // The selected sport and the hovered one both stand out. Recharts 3 has
+  // no activeIndex on a Pie (its "active" sector is the tooltip's, one at a
+  // time), so each sector's shape decides for itself.
+  const sectorShape = useCallback(
+    (props) => (props.index === activeIndex || props.index === hoveredIndex
+      ? <ActiveShape {...props} />
+      : <Sector {...props} />),
+    [activeIndex, hoveredIndex],
+  );
 
   // Scroll legend page to show the active sport
   useEffect(() => {
@@ -105,8 +108,7 @@ export default function SportBreakdown({ data = [], selectedSport = "", onSportS
               label={OuterLabel}
               labelLine={{ stroke: "#64748b", strokeWidth: 1 }}
               isAnimationActive={false}
-              activeIndex={effectiveActiveIndices}
-              activeShape={ActiveShape}
+              shape={sectorShape}
               onClick={(entry) => handleClick(entry)}
               onMouseEnter={(_, index) => setHoveredIndex(index)}
               onMouseLeave={() => setHoveredIndex(-1)}

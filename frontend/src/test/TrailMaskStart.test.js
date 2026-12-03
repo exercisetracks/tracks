@@ -84,9 +84,10 @@ describe('the trail mask on a fresh map', () => {
   it('masks the trails when the areas differ from those the map was made with', async () => {
     const map = mapFrom(firstStyle('http://localhost', null, null, []));
     const { unmount } = renderHook(() => useRegionDownload(map));
-    await waitFor(() => expect(map.addSource).toHaveBeenCalledWith('regions', expect.anything()));
+    // Waited for, not read once the outlines are drawn: React 19 runs the
+    // drawing effect before the list arrives, and masks on the next run.
+    await waitFor(() => expect(filteredMergedLayers(map).length).toBeGreaterThan(0));
     const masked = filteredMergedLayers(map);
-    expect(masked.length).toBeGreaterThan(0);
     expect(masked.every((id) => id.startsWith('trails_'))).toBe(true);
     unmount();
   });
