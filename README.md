@@ -4,13 +4,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 # Tracks
 
-**Your own private Garmin Connect and Strava, on your own server.**
+**Your training, health and maps, private, on your own server.**
 
 Tracks takes your activities, sleep and health data straight off your Garmin
 watch. It analyses your training, builds a plan that adapts as you go, and
 shows everything on maps you host yourself. Nothing goes to Garmin or anyone
 else. It is for you or your household, on a home server, a NAS or any Linux
-box. The Android app works on its own for days with no server in reach.
+box.
+
+**The Android app needs no server at all.** On its own it does everything
+except maps: it syncs your watch, analyses your training, builds your plan
+and race plans, and sends workouts and courses to the watch. Add a server
+whenever you like for maps, the web app and a second copy of your data.
 
 [![Release](https://img.shields.io/github/v/release/exercisetracks/tracks)](https://github.com/exercisetracks/tracks/releases/latest)
 [![Docker pulls](https://img.shields.io/docker/pulls/exercisetracks/tracks)](https://hub.docker.com/r/exercisetracks/tracks)
@@ -43,7 +48,9 @@ in a folder and run `docker compose up -d`. Settings are optional, in
 open it on your phone (Android 8.0 or newer). Add
 `https://github.com/exercisetracks/tracks` to
 [Obtainium](https://obtainium.imranr.dev) to get each update automatically.
-Sign in to your server, or start without one and connect it later.
+Sign in to your server, or choose *Use on this phone* and run without one:
+everything but maps works, your data stays on the phone (back it up to an
+encrypted file from Settings), and a server added later merges with it.
 
 **3. Pair your watch** in the app's Settings. The app takes over from Garmin
 Connect: activities, sleep and health come off the watch; workouts, your
@@ -53,6 +60,21 @@ training calendar and courses go onto it.
 a watch by USB, updating, and backups.
 
 ## A look around
+
+**Fitness, fatigue and form.** Every activity gets a training load: the
+watch's own where it records one, otherwise worked out from power or heart
+rate against your thresholds, or from sport, distance and climb when there
+is neither. Fitness is your load averaged over six weeks, fatigue over one,
+and form is the difference: whether you are fresh, building well or
+overdoing it. See it for all your sports at once or one at a time. Your
+training plan sizes each week from the same numbers.
+
+<img src="docs/images/fitness.webp" width="72%" alt="The fitness chart: fitness and fatigue over four months above a form line coloured by zone">
+
+**A heat map of everywhere you train**, coloured by how often you go there,
+your pace, your heart rate or the gradient, for any sport and any period.
+
+<img src="docs/images/heatmap.webp" width="72%" alt="The training heat map: every route glowing over the map, brighter where it is used most">
 
 **Every activity**, with heart rate, pace, power and the route on your own
 maps.
@@ -104,15 +126,20 @@ stretching.
   <img src="docs/images/strength.webp" width="49%" alt="Strength: a front and back body map beside the exercise library">
 </p>
 
+**Light and dark**, on the web and the phone: follow your system's setting or
+pick one, with an accent colour of your choice.
+
+<p>
+  <img src="docs/images/dark.webp" width="72%" alt="The dashboard on the web in dark mode">
+  <img src="docs/images/dark-phone.webp" width="24%" alt="Fitness, form and weekly volume on the phone in dark mode">
+</p>
+
 Also included:
 - **Tracks Music**: a watch app that keeps playlists from your own
   [Navidrome](https://www.navidrome.org) server on the watch
   ([more](docs/music.md)).
 - **Optional AI coaching** through Ollama, Anthropic or OpenAI.
 - **Several accounts** in one household, each sealed under its own key.
-
-The screenshots are of a demo account with made-up data. Map data ©
-[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 ## Watches
 
@@ -162,4 +189,6 @@ use, you must offer them your modified source.
 
 The Android app's Garmin support builds on
 [Gadgetbridge](https://gadgetbridge.org). See [NOTICE](NOTICE) for
-third-party attribution.
+third-party attribution. Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+Garmin and other product names are trademarks of their owners; Tracks is not
+affiliated with or endorsed by them.
