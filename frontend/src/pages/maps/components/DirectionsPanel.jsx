@@ -12,6 +12,7 @@ import ElevationProfileCard from "./ElevationProfileCard";
 import { profileOf } from "../utils/mapItems";
 import { MODES, arrivalText, fmtLeg, fmtTravel, fmtTravelShort, refusalText, stepText, timeSource } from "../utils/directions";
 import { stopLetter } from "../hooks/useDirections";
+import StopField from "./StopField";
 
 // The turn arrow's rotation per maneuver, from straight up.
 const TURN_DEG = {
@@ -48,13 +49,14 @@ function ManeuverIcon({ type }) {
   );
 }
 
-const coords = (s) => `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`;
-
-function placeholder(i, n) {
-  if (i === 0) return "Click the map for the start";
-  if (i === n - 1) return "Click the map for the destination";
-  return `Click the map for stop ${stopLetter(i)}`;
+function stopLabel(i, n) {
+  if (i === 0) return "Start";
+  if (i === n - 1) return "Destination";
+  return `Stop ${stopLetter(i)}`;
 }
+
+// The letter beside the field already says which stop it is.
+const PLACEHOLDER = "Search, or click the map";
 
 export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack }) {
   const { stops, doc, error, loading, results, mode } = dir;
@@ -93,14 +95,14 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
         <div className="flex gap-1.5">
           <ol className="flex-1 min-w-0 space-y-1">
             {stops.map((s, i) => (
-              <li key={i} className="flex items-center gap-1.5">
-                <span className="directions-stop directions-stop-inline">{stopLetter(i)}</span>
-                <span className={`flex-1 min-w-0 truncate text-[12px] ${s ? "text-slate-700 dark:text-slate-200" : "text-slate-400 italic"}`}
-                      title={s ? coords(s) : undefined}>
-                  {s ? (s.name || coords(s)) : placeholder(i, stops.length)}
-                </span>
+              <li key={i} className="flex items-start gap-1.5">
+                <span className="directions-stop directions-stop-inline mt-1">{stopLetter(i)}</span>
+                <StopField
+                  stop={s} placeholder={PLACEHOLDER} label={stopLabel(i, stops.length)}
+                  search={dir.searchStops} onPick={(stop) => dir.pickStop(i, stop)} onClear={() => dir.setStop(i, null)}
+                />
                 {(s || stops.length > 2) && (
-                  <button className="icon-btn icon-btn-sm" title="Remove" onClick={() => dir.removeStop(i)}>
+                  <button className="icon-btn icon-btn-sm mt-0.5" title="Remove" onClick={() => dir.removeStop(i)}>
                     <svg fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                     </svg>

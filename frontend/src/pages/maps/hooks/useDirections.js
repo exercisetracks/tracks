@@ -7,7 +7,8 @@
 //
 // While the panel is open a map click fills the first empty stop (point info
 // is off then: the two would share one click), and a searched place does the
-// same. Stops are draggable letters. Each change of stops asks for the chosen
+// same. Each stop is also a search field (StopField) that finds what the
+// search box finds, near the view. Stops are draggable letters. Each change of stops asks for the chosen
 // mode first, so its line draws as soon as it can, then the others for their
 // chips one at a time: five routes at once would queue behind each other in
 // the one routing engine anyway. An answer for stops since moved is dropped.
@@ -16,6 +17,7 @@ import maplibregl from "../../../lib/maplibre";
 import { api } from "../../../api/client";
 import { MODES, phoneRouteOf } from "../utils/directions";
 import { pointAlong } from "../utils/mapItems";
+import { searchBbox } from "./usePoiSearch";
 
 const SRC = "directions-route";
 const STEP_SRC = "directions-step";
@@ -73,6 +75,22 @@ export function useDirections(map, ready) {
   const removeStop = useCallback((i) => setStops((cur) => (cur.length > 2
     ? cur.filter((_, k) => k !== i) : cur.map((s, k) => (k === i ? null : s)))), []);
   const reverse = useCallback(() => setStops((cur) => [...cur].reverse()), []);
+
+  /** A stop's field: what the map's search finds for `q` near the view. */
+  const searchStops = useCallback(async (q) => {
+    if (!map) return [];
+    const data = await api.searchPoi(q, 6, searchBbox(map));
+    return Array.isArray(data?.features) ? data.features : [];
+  }, [map]);
+  /** A stop picked from its field. One off screen is brought into view: the
+   *  route is fitted only once every stop is filled, and until then a typed
+   *  stop would land somewhere nobody can see it. */
+  const pickStop = useCallback((i, stop) => {
+    setStop(i, stop);
+    if (map && !map.getBounds().contains([stop.lng, stop.lat])) {
+      map.easeTo({ center: [stop.lng, stop.lat], zoom: Math.max(map.getZoom(), 13), duration: 600 });
+    }
+  }, [map, setStop]);
 
   // Map clicks fill stops while the panel is open.
   useEffect(() => {
@@ -210,7 +228,7 @@ export function useDirections(map, ready) {
   }, [doc]);
 
   return {
-    active, open, close, stops, fillNext, setStop, addStop, removeStop, reverse,
+    active, open, close, stops, fillNext, setStop, pickStop, searchStops, addStop, removeStop, reverse,
     mode, setMode, allow4x4, setAllow4x4, results, doc, error: chosen?.error || null,
     loading: !!chosen?.loading, ready: ready2, stepAt, showStep, scrub, sent, sendToPhone,
   };
