@@ -85,6 +85,10 @@ fun MapLibreView(
     }
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    // 60 fps on battery, the screen's own rate plugged in: see [MapFrameRate].
+    val pluggedIn = rememberPluggedIn(context).value
+    androidx.compose.runtime.LaunchedEffect(mapView, pluggedIn) { MapFrameRate.apply(mapView, pluggedIn) }
+
     // onCreate exactly once, here rather than in the observer below.
     //
     // `addObserver` replays the owner's current state, so a composable created
