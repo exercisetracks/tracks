@@ -121,7 +121,9 @@ function fakeMap() {
     handlers,
     _overridePixelRatio: null,
     resized: 0,
-    _resizeInternal() { this.resized++; },
+    _resizeInternal() { this.resized++; this.log.push("resize"); },
+    redraw() { this.log.push("redraw"); },
+    log: [],
     triggerRepaint: vi.fn(),
     setPixelRatio: vi.fn(),
     on(t, f) { (handlers[t] ||= []).push(f); },
@@ -135,21 +137,31 @@ describe("dynamic resolution on a map", () => {
     const map = fakeMap();
     let t = 0;
     const timers = [];
+    const rafs = [];
     const detach = attachDynamicResolution(map, {
       governor: new ResolutionGovernor({ now: () => t }),
       now: () => t,
       dpr: () => 1,
       setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h; },
       clearTimer: (h) => { const i = timers.indexOf(h); if (i >= 0) timers.splice(i, 1); },
+      nextFrame: (fn) => { const h = { fn }; rafs.push(h); return h; },
+      cancelFrame: (h) => { const i = rafs.indexOf(h); if (i >= 0) rafs.splice(i, 1); },
     });
-    const frames = (ms, n) => { for (let i = 0; i < n; i++) { t += ms; map.fire("render"); } };
-    return { map, frames, timers, detach };
+    // A frame of the browser's: what was queued for it runs, then MapLibre draws.
+    const frames = (ms, n) => {
+      for (let i = 0; i < n; i++) {
+        t += ms;
+        for (const h of rafs.splice(0)) h.fn();
+        map.fire("render");
+      }
+    };
+    return { map, frames, timers, rafs, detach };
   }
 
   it("draws fewer pixels during a slow pan and all of them once it rests", () => {
     const { map, frames, timers } = setup();
     map.fire("movestart");
-    frames(35, WINDOW + 2);
+    frames(35, WINDOW + 3);
     expect(map._overridePixelRatio).toBe(0.75);
     map.fire("moveend");
     expect(timers).toHaveLength(1);
@@ -160,12 +172,44 @@ describe("dynamic resolution on a map", () => {
     expect(map.setPixelRatio).not.toHaveBeenCalled();
   });
 
+  it("never resizes the canvas from inside a render event", () => {
+    // A redraw started there would begin before MapLibre's own frame ended.
+    const { map, frames, rafs } = setup();
+    map.fire("movestart");
+    frames(35, WINDOW + 2);
+    expect(map.resized).toBe(0);
+    expect(rafs).toHaveLength(1);
+    frames(35, 1);
+    expect(map._overridePixelRatio).toBe(0.75);
+  });
+
+  it("draws the resized canvas before the browser can show it wiped", () => {
+    // A resize clears the canvas; the frame shown between it and the next
+    // draw was a black flash on every change of resolution during a pan.
+    const { map, frames, timers } = setup();
+    map.fire("movestart");
+    frames(35, WINDOW + 3);
+    expect(map.log).toEqual(["resize", "redraw"]);
+    map.fire("moveend");
+    timers[0].fn();
+    expect(map.log).toEqual(["resize", "redraw", "resize", "redraw"]);
+  });
+
+  it("drops a pending change when detached", () => {
+    const { map, frames, rafs, detach } = setup();
+    map.fire("movestart");
+    frames(35, WINDOW + 2);
+    detach();
+    expect(rafs).toHaveLength(0);
+    expect(map._overridePixelRatio).toBeNull();
+  });
+
   it("keeps the low resolution through a quick second move", () => {
     // A flick of the wheel ends one move and starts the next; resizing the
     // canvas twice in between would cost more than it saves.
     const { map, frames, timers } = setup();
     map.fire("movestart");
-    frames(35, WINDOW + 2);
+    frames(35, WINDOW + 3);
     map.fire("moveend");
     map.fire("movestart");
     expect(timers).toHaveLength(0);
@@ -182,7 +226,7 @@ describe("dynamic resolution on a map", () => {
   it("puts full resolution back when detached", () => {
     const { map, frames, detach } = setup();
     map.fire("movestart");
-    frames(35, WINDOW + 2);
+    frames(35, WINDOW + 3);
     detach();
     expect(map._overridePixelRatio).toBeNull();
     expect(map.handlers.render).toEqual([]);
@@ -217,6 +261,14 @@ describe("dynamic resolution against the real maplibre-gl", () => {
     expect(MapLibreMap.prototype.getPixelRatio.call(fake)).toBe(0.5);
     fake._overridePixelRatio = null;
     expect(MapLibreMap.prototype.getPixelRatio.call(fake)).toBe(globalThis.devicePixelRatio);
+  });
+
+  it("has a redraw that draws at once, replacing a queued frame", () => {
+    const abort = vi.fn();
+    const fake = { style: {}, _frameRequest: { abort }, _render: vi.fn() };
+    MapLibreMap.prototype.redraw.call(fake);
+    expect(fake._render).toHaveBeenCalledTimes(1);
+    expect(abort).toHaveBeenCalled();
   });
 
   it("has a resize that fires no camera events", () => {

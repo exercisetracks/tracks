@@ -28,6 +28,14 @@ import { useEffect } from "react";
 // _resizeInternal() is what resize() calls to apply it without the events
 // (MapLibre 6.20); setPixelRatio is the fallback if either goes away.
 // src/test/DynamicResolution.test.js checks both against the real package.
+//
+// Resizing a canvas wipes it. If the browser shows a frame between the resize
+// and the next draw, that frame is the empty canvas: a black flash, at every
+// change of resolution, which is to say during every fast pan. So the resize
+// is always followed by a draw in the same task (map.redraw(), synchronous),
+// and never made from inside MapLibre's own render event, where a draw would
+// start while the last one is still finishing: a change decided there waits
+// for the start of the next animation frame.
 
 // The resolutions tried while moving, as fractions of the screen's own pixel
 // ratio. Below a half, roads blur into each other even in motion.
@@ -133,14 +141,17 @@ export function ratioFor(scale, devicePixelRatio) {
 
 /**
  * Draw the canvas at `ratio` (null: the screen's own) without the camera
- * events a public resize fires. Returns whether anything changed.
+ * events a public resize fires, and draw it again before returning, so the
+ * wiped canvas is never what the screen shows. Not to be called from inside
+ * a render event. Returns whether anything changed.
  */
 export function applyPixelRatio(map, ratio) {
   if ((map._overridePixelRatio ?? null) === ratio) return false;
   if (typeof map._resizeInternal === "function" && "_overridePixelRatio" in map) {
     map._overridePixelRatio = ratio;
     map._resizeInternal();
-    map.triggerRepaint?.();
+    if (typeof map.redraw === "function") map.redraw();
+    else map.triggerRepaint?.();
   } else {
     map.setPixelRatio?.(ratio ?? globalThis.devicePixelRatio ?? 1);
   }
@@ -157,14 +168,37 @@ export function attachDynamicResolution(map, {
   dpr = () => globalThis.devicePixelRatio || 1,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (t) => clearTimeout(t),
+  nextFrame = (fn) => requestAnimationFrame(fn),
+  cancelFrame = (h) => cancelAnimationFrame(h),
 } = {}) {
   // A ratio someone set on purpose (a print view, a test) is theirs to keep.
   if (map._overridePixelRatio != null) return () => {};
   let moving = false;
   let last = 0;
   let restTimer = null;
+  let frame = null;
+  let pending = null; // the scale a render event decided on, for the next frame
 
-  const set = (scale) => applyPixelRatio(map, ratioFor(scale, dpr()));
+  const cancelPending = () => {
+    if (frame != null) cancelFrame(frame);
+    frame = null;
+    pending = null;
+  };
+  const set = (scale) => {
+    cancelPending();
+    applyPixelRatio(map, ratioFor(scale, dpr()));
+  };
+  // From a render event: the latest decision wins if two land in one frame.
+  const setNextFrame = (scale) => {
+    pending = scale;
+    if (frame != null) return;
+    frame = nextFrame(() => {
+      frame = null;
+      const s = pending;
+      pending = null;
+      if (s != null) applyPixelRatio(map, ratioFor(s, dpr()));
+    });
+  };
 
   const onMoveStart = () => {
     clearTimer(restTimer);
@@ -180,7 +214,7 @@ export function attachDynamicResolution(map, {
     const dt = last ? t - last : 0;
     last = t;
     const scale = governor.frame(dt);
-    if (scale != null) set(scale);
+    if (scale != null) setNextFrame(scale);
   };
   const onMoveEnd = () => {
     clearTimer(restTimer);
@@ -200,6 +234,7 @@ export function attachDynamicResolution(map, {
     map.off("render", onRender);
     map.off("moveend", onMoveEnd);
     clearTimer(restTimer);
+    cancelPending();
     applyPixelRatio(map, null);
   };
 }
