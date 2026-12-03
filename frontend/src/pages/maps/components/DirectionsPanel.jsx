@@ -5,9 +5,12 @@
 // point-info card uses; the two never show together. "Save as track" hands
 // the line to the track editor, which is how a planned route reaches the
 // watch and the phone.
+import { useMemo } from "react";
 import Tabs from "../../../components/ui/Tabs";
 import Switch from "../../../components/ui/Switch";
-import { MODES, fmtLeg, fmtTravel, fmtTravelShort, refusalText, stepText, timeSource } from "../utils/directions";
+import ElevationProfileCard from "./ElevationProfileCard";
+import { profileOf } from "../utils/mapItems";
+import { MODES, arrivalText, fmtLeg, fmtTravel, fmtTravelShort, refusalText, stepText, timeSource } from "../utils/directions";
 import { stopLetter } from "../hooks/useDirections";
 
 // The turn arrow's rotation per maneuver, from straight up.
@@ -56,6 +59,7 @@ function placeholder(i, n) {
 export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack }) {
   const { stops, doc, error, loading, results, mode } = dir;
   const lastName = stops[stops.length - 1]?.name || "";
+  const profile = useMemo(() => (doc ? profileOf(doc.geometry.coordinates) : null), [doc]);
 
   const modeTabs = MODES.map((m) => {
     const r = results[m.key];
@@ -131,12 +135,16 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
               <div className="flex items-baseline gap-2">
                 <span className="text-lg font-semibold text-slate-800 dark:text-slate-100">{fmtTravel(doc.summary.duration_s)}</span>
                 <span className="text-slate-500 dark:text-slate-400">{fmtLeg(doc.summary.distance_m, imperial)}</span>
+                <span className="ml-auto text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  {arrivalText(doc.summary.duration_s)}
+                </span>
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 ↑ {fmtLeg(doc.summary.ascent_m, imperial)} · ↓ {fmtLeg(doc.summary.descent_m, imperial)}
                 {" · "}{timeSource(doc.summary.duration_source, doc.mode)}
               </div>
             </div>
+            <ElevationProfileCard profile={profile} imperial={imperial} grade height={110} onScrub={dir.scrub} />
             <button className="btn btn-tonal btn-sm w-full" onClick={() => onSaveTrack(doc)}>Save as track</button>
 
             <ol className="divide-y divide-slate-100 dark:divide-slate-800 -mx-2.5">

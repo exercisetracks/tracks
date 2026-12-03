@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import maplibregl from "../../../lib/maplibre";
 import { api } from "../../../api/client";
 import { MODES } from "../utils/directions";
+import { pointAlong } from "../utils/mapItems";
 
 const SRC = "directions-route";
 const STEP_SRC = "directions-step";
@@ -35,6 +36,7 @@ export function useDirections(map, ready) {
   const [allow4x4, setAllow4x4] = useState(false);
   const [results, setResults] = useState({});         // mode → {doc} | {error} | {loading}
   const [stepAt, setStepAt] = useState(null);         // index into the chosen route's steps
+  const [scrubAt, setScrubAt] = useState(null);       // [lng, lat] under the height profile's pointer
   const markers = useRef([]);
   const reqKey = useRef("");
 
@@ -137,7 +139,9 @@ export function useDirections(map, ready) {
   useEffect(() => {
     if (!ready || !map) return undefined;
     const route = active && doc ? { type: "Feature", geometry: doc.geometry, properties: {} } : EMPTY;
-    const at = active && doc && stepAt != null ? doc.geometry.coordinates[doc.steps[stepAt]?.at] : null;
+    // The profile's pointer wins over a picked turn while it is on the chart.
+    const at = !active || !doc ? null
+      : scrubAt || (stepAt != null ? doc.geometry.coordinates[doc.steps[stepAt]?.at] : null);
     const dot = at ? { type: "Feature", geometry: { type: "Point", coordinates: at.slice(0, 2) }, properties: {} } : EMPTY;
     const ensure = () => {
       try {
@@ -164,7 +168,7 @@ export function useDirections(map, ready) {
     ensure();
     map.on("styledata", ensure);
     return () => map.off("styledata", ensure);
-  }, [ready, map, active, doc, stepAt]);
+  }, [ready, map, active, doc, stepAt, scrubAt]);
 
   // A new route is fitted to the view, once.
   const fitted = useRef(null);
@@ -182,9 +186,14 @@ export function useDirections(map, ready) {
     if (map && c) map.flyTo({ center: [c[0], c[1]], zoom: Math.max(map.getZoom(), 16) });
   }, [map, doc]);
 
+  /** The height profile's pointer, `km` along the route, or null when it leaves. */
+  const scrub = useCallback((km) => {
+    setScrubAt(km == null || !doc ? null : pointAlong(doc.geometry.coordinates, km));
+  }, [doc]);
+
   return {
     active, open, close, stops, fillNext, setStop, addStop, removeStop, reverse,
     mode, setMode, allow4x4, setAllow4x4, results, doc, error: chosen?.error || null,
-    loading: !!chosen?.loading, ready: ready2, stepAt, showStep,
+    loading: !!chosen?.loading, ready: ready2, stepAt, showStep, scrub,
   };
 }

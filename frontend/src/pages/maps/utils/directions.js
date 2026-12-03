@@ -108,6 +108,19 @@ export function fmtTravelShort(seconds) {
   return minutes % 60 ? `${h}h ${minutes % 60}m` : `${h}h`;
 }
 
+/**
+ * When the trip ends if it starts now: "Arrive 2:35 PM", with the weekday
+ * when that is not today, since a long drive or a multi-day hike crosses
+ * midnight and a bare clock time would then read as this evening.
+ */
+export function arrivalText(seconds, now = new Date(), locale = undefined) {
+  if (seconds == null || !Number.isFinite(seconds)) return "";
+  const at = new Date(now.getTime() + seconds * 1000);
+  const clock = at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const sameDay = at.toDateString() === now.toDateString();
+  return sameDay ? `Arrive ${clock}` : `Arrive ${at.toLocaleDateString(locale, { weekday: "short" })} ${clock}`;
+}
+
 /** A leg's length: metres up to a kilometre, then km (or feet, then miles). */
 export function fmtLeg(metres, imperial = false) {
   if (metres == null) return "";

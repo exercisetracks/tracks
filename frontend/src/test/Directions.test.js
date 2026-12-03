@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  arrivalText,
   fmtLeg, fmtTravel, fmtTravelShort, ordinal, refusalText, roadLabel, stepText, timeSource,
 } from "../pages/maps/utils/directions";
 
@@ -102,5 +103,23 @@ describe("refusals", () => {
     const err = Object.assign(new Error("Directions are only available inside downloaded areas"),
       { code: "outside_areas" });
     expect(refusalText(err)).toMatch(/Download the area/);
+  });
+});
+
+describe("arrival", () => {
+  // A fixed clock, built in local time, so the case holds on any day and in
+  // any zone the suite runs in.
+  const morning = new Date(2030, 0, 7, 9, 0);
+
+  it("says the clock time when the trip ends today", () => {
+    expect(arrivalText(95 * 60, morning, "en-US")).toBe("Arrive 10:35 AM");
+  });
+
+  it("names the day when the trip ends after midnight", () => {
+    expect(arrivalText(20 * 3600, morning, "en-US")).toBe("Arrive Tue 5:00 AM");
+  });
+
+  it("says nothing without a time", () => {
+    expect(arrivalText(null, morning)).toBe("");
   });
 });
