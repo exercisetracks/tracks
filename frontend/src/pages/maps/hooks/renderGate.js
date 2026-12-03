@@ -35,6 +35,14 @@
 // Style.update marks it unused and its tiles move to the out-of-view cache;
 // they come back from there, unparsed, on restore. That happened with
 // visibility "none" too, so it is not new.
+//
+// Which sources are in use is worked out only in Style.update, and the map
+// runs that only on a frame with the style marked dirty: a zoom, a style
+// edit, never a pan or a plain repaint. So a gate change asks for exactly
+// that (map._update(true), what MapLibre's own zoom handler calls). With only
+// a repaint, a source whose last layer came back stayed "unused" and loaded no
+// tiles until the next zoom: the directions line, set onto an overlay the
+// empty-overlay gate had hidden (useEmptyOverlays), was invisible.
 
 // Above any zoom the map can reach (maxZoom tops out at 24), so isHidden()
 // is true for the gated layer at every camera position.
@@ -61,7 +69,7 @@ export function applyRenderGate(map, ids, saved) {
   }
   // The renderer only re-reads minzoom when it draws a frame, and nothing
   // about a field write schedules one.
-  if (changed) map.triggerRepaint?.();
+  if (changed) redrawStyle(map);
 }
 
 // Put back every zoom floor held in `saved` and empty it. A layer is left
@@ -81,5 +89,12 @@ export function restoreRenderGate(map, saved) {
     live.minzoom = entry.minzoom;
     changed = true;
   }
-  if (changed) map.triggerRepaint?.();
+  if (changed) redrawStyle(map);
+}
+
+// A frame that re-evaluates the style, so each source's "used" follows its
+// layers (see the top of this file); a plain repaint where that is missing.
+function redrawStyle(map) {
+  if (typeof map._update === "function") map._update(true);
+  else map.triggerRepaint?.();
 }

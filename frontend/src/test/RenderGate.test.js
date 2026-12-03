@@ -50,6 +50,17 @@ describe("render gate bookkeeping", () => {
     expect(map.triggerRepaint).toHaveBeenCalledTimes(2);
   });
 
+  it("asks for a style update, so the source's use follows its layers", () => {
+    // A repaint alone left a source whose layer came back marked unused, and
+    // it loaded no tiles until the next zoom: the invisible directions line.
+    const map = { ...fakeMap({ line: {} }), _update: vi.fn() };
+    const saved = {};
+    applyRenderGate(map, ["line"], saved);
+    restoreRenderGate(map, saved);
+    expect(map._update.mock.calls).toEqual([[true], [true]]);
+    expect(map.triggerRepaint).not.toHaveBeenCalled();
+  });
+
   it("keeps the real floor when one gesture gates twice", () => {
     // A second gate saving the already-raised 99 would "restore" the layer to
     // 99, and its labels would never come back.
@@ -188,6 +199,15 @@ describe("render gate against the real maplibre-gl", () => {
     restoreRenderGate(map, saved);
     expect(layer.isHidden(14)).toBe(false);
     expect(layer.isHidden(4)).toBe(true);
+  });
+
+  it("has an _update(true) that marks the style dirty and asks for a frame", () => {
+    // Style.update, the only place a source's `used` is worked out, runs only
+    // on a frame with the style dirty.
+    const fake = { style: { _loaded: true }, triggerRepaint: vi.fn() };
+    MapLibreMap.prototype._update.call(fake, true);
+    expect(fake._styleDirty).toBe(true);
+    expect(fake.triggerRepaint).toHaveBeenCalled();
   });
 
   it("queues no reload of the layer's source, where visibility does", () => {
