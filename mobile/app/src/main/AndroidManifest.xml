@@ -80,10 +80,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <!--
-      Recording a run with the screen off. This is the one place in Tracks that
-      follows the user when they are not looking at it, and Android's price for
-      that is exactly right: a typed foreground service and a notification that
-      cannot be dismissed while it runs. See RunService.
+      Recording a run, or guiding a trip, with the screen off. These are the two
+      places in Tracks that follow the user when they are not looking at it, and
+      Android's price for that is exactly right: a typed foreground service and a
+      notification that cannot be dismissed while it runs. See RunService and
+      nav/NavigationService.
 
       Note what is still absent: ACCESS_BACKGROUND_LOCATION. A foreground service
       of this type may receive location while the app is backgrounded without it
@@ -358,6 +359,12 @@
         -->
         <service
             android:name=".run.RunService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- See nav/NavigationService: turn-by-turn guidance with the screen off. -->
+        <service
+            android:name=".nav.NavigationService"
             android:exported="false"
             android:foregroundServiceType="location" />
 

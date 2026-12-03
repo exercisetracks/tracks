@@ -39,9 +39,10 @@ import kotlinx.coroutines.launch
  * That is not a technicality to work around — it is the deal: an app that
  * follows someone for an hour has to say so, visibly and continuously, in a
  * notification the user cannot swipe away. `FOREGROUND_SERVICE_TYPE_LOCATION` is
- * the declaration of exactly that, and this is the only place in Tracks that
- * asks for it. The map does not: it shows where you are while you are looking at
- * it, and stops when you are not.
+ * the declaration of exactly that, and only this and
+ * [com.tracks.app.nav.NavigationService] (turn-by-turn guidance) ask for it.
+ * The map does not: it shows where you are while you are looking at it, and
+ * stops when you are not.
  *
  * ## The location request, and what it costs
  *

@@ -46,4 +46,12 @@ class DirectionsSheetTest {
         assertEquals(46.005, mid[1], 1e-6)
         assertEquals(listOf(11.0, 46.0), pointAlong(doc, -5.0))
     }
+
+    @Test
+    fun the_way_back_is_said_as_a_compass_word() {
+        assertEquals("north", compassWord(359.0))
+        assertEquals("northeast", compassWord(50.0))
+        assertEquals("west", compassWord(270.0))
+        assertEquals("northwest", compassWord(-45.0))
+    }
 }

@@ -115,6 +115,7 @@ which turned it white in dark mode.
 | `Watch` | `WatchSyncRunner.progress`, and messages about the watch |
 | `Maps` | area downloads (`downloadJob`), only while the map is open, and the map tools' notices about its own tracks and places (`mapNoticeSource`) |
 | `Backup` | the backup writer |
+| `Directions` | navigation (`nav/Navigator`): finding a new route after leaving one, and a failure to find one |
 | `App` | edits and imports on this phone: results only |
 
 Each source has **one running slot**. That slot is what stops the same

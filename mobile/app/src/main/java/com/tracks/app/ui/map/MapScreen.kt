@@ -123,6 +123,8 @@ fun MapScreen(
     val regions by regionsVm.state.collectAsStateWithLifecycle()
     val tools by toolsVm.state.collectAsStateWithLifecycle()
     val directions by dirVm.state.collectAsStateWithLifecycle()
+    val navigator = toolsVm.container.navigator
+    val nav by navigator.state.collectAsStateWithLifecycle()
 
     var map by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
     var style by remember { mutableStateOf<org.maplibre.android.maps.Style?>(null) }
@@ -191,9 +193,26 @@ fun MapScreen(
     // covering half the screen would defeat.
     var choosingArea by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
-    var follow by remember { mutableStateOf(FollowMode.Off) }
+    // Coming back to the tab mid-trip finds it following, heading up, as it
+    // was left: a guided trip is the case following exists for.
+    var follow by remember { mutableStateOf(if (navigator.active) FollowMode.FollowWithHeading else FollowMode.Off) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Start on the directions card: guidance from the route on it. Precise
+    // location only, since a coarse fix cannot tell one street from the next;
+    // without it, Start asks, and starts once it is given.
+    var startWhenAllowed by remember { mutableStateOf(false) }
+    val beginNavigation: () -> Unit = begin@{
+        val st = dirVm.state.value
+        val answer = st.answer ?: return@begin
+        val stops = st.stops.filterNotNull().map {
+            com.tracks.core.nav.PhoneRouteStop(it.lng, it.lat, it.name.takeIf { _ -> !it.here })
+        }
+        navigator.start(answer, stops, st.mode, st.allow4x4)
+        com.tracks.app.nav.NavigationService.start(context)
+        dirVm.close()
+        follow = FollowMode.FollowWithHeading
+    }
     // OpenDocument rather than GetContent: GPX is not a type Android's picker
     // reliably knows, and a MIME filter that excludes it leaves the file the
     // user is looking at greyed out with no explanation.
@@ -215,6 +234,8 @@ fun MapScreen(
         // Advance only on success. Cycling the mode anyway would leave the
         // button showing "following" over a map that cannot follow anything.
         if (granted.values.any { it }) follow = FollowMode.Follow
+        if (startWhenAllowed && granted[android.Manifest.permission.ACCESS_FINE_LOCATION] == true) beginNavigation()
+        startWhenAllowed = false
     }
     var selection by remember { mutableStateOf<org.maplibre.android.geometry.LatLngBounds?>(null) }
     // Where the floating controls are, in screen pixels.
@@ -540,9 +561,24 @@ fun MapScreen(
                 val dirMark = directions.cursor ?: directions.focus?.let { k ->
                     dirDoc?.let { d -> d.steps.getOrNull(k)?.let { d.geometry.coordinates.getOrNull(it.at) } }
                 }
-                LaunchedEffect(style, dirDoc, directions.stops, directions.open, dirMark) {
+                // While guiding, the trip's route instead: the card is closed.
+                val navDoc = nav?.doc
+                val navStops = nav?.stops
+                LaunchedEffect(style, dirDoc, directions.stops, directions.open, dirMark, navDoc, navStops) {
                     val loaded = style ?: return@LaunchedEffect
-                    drawDirections(loaded, dirDoc, if (directions.open) directions.stops else emptyList(), dirMark)
+                    if (navDoc != null && navStops != null) {
+                        drawDirections(
+                            loaded, navDoc,
+                            // The first stop of a new route is where the user
+                            // left the old one: the dot is there already.
+                            navStops.drop(1).let { rest ->
+                                listOf(null) + rest.map { DirectionsViewModel.Stop(it.lng, it.lat, it.name.orEmpty()) }
+                            },
+                            null,
+                        )
+                    } else {
+                        drawDirections(loaded, dirDoc, if (directions.open) directions.stops else emptyList(), dirMark)
+                    }
                 }
                 // Framed once per route, above the card, which covers the
                 // lower half: a mode switched to shows its whole line.
@@ -984,8 +1020,9 @@ fun MapScreen(
             Modifier.align(Alignment.TopCenter).belowStatusBar().padding(top = pillHeight),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            nav?.let { NavigationBanner(it, Modifier.padding(top = 6.dp, start = 12.dp, end = 12.dp)) }
             // A route sent from the web, offered once.
-            directions.offer?.takeIf { !directions.open }?.let { offer ->
+            directions.offer?.takeIf { !directions.open && nav == null }?.let { offer ->
                 PhoneRouteOffer(
                     offer,
                     onShow = {
@@ -1023,6 +1060,20 @@ fun MapScreen(
             }
         }
 
+        nav?.let { st ->
+            NavigationFooter(
+                st,
+                onEnd = {
+                    navigator.end()
+                    follow = FollowMode.Follow
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+
         tools.selected?.let { selection ->
             SelectionSheet(
                 container = toolsVm.container,
@@ -1056,8 +1107,17 @@ fun MapScreen(
             DirectionsSheet(
                 state = directions,
                 vm = dirVm,
-                // Navigation itself comes with NavigationSession.
-                onStart = null,
+                onStart = {
+                    val fine = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (fine) {
+                        beginNavigation()
+                    } else {
+                        startWhenAllowed = true
+                        askLocation.launch(MyLocation.permissions)
+                    }
+                },
                 onFocusStep = { k ->
                     dirVm.focus(k)
                     val doc = directions.answer?.doc ?: return@DirectionsSheet

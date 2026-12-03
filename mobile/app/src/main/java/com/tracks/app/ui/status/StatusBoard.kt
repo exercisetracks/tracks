@@ -169,6 +169,8 @@ enum class StatusSource(val title: String) {
     Watch("Watch"),
     Maps("Maps"),
     Backup("Backup"),
+    /** Navigation's own work: finding a new route after the user left one. */
+    Directions("Directions"),
     /** Edits and imports made on this phone: results only, nothing to supersede. */
     App("Tracks");
 

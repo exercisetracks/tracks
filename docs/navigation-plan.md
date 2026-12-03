@@ -196,7 +196,7 @@ Both producers are held to the same goldens.
   - Android Auto navigation apps use the Car App Library's `NavigationTemplate`, which takes exactly this state (maneuvers, distances, an arrival estimate). So the session is built to that shape from the start, and the car screen is a second view of it rather than a second navigator.
 - **`NavigationService`** is a foreground service with `foregroundServiceType="location"` like `RunService`.
   - It asks for 1 Hz high-accuracy locations, and stops asking on arrival or when navigation ends.
-  - A run in progress shares its location requests rather than starting a second set.
+  - A run in progress keeps its own listener. Both are served from the one GPS session the platform runs for the app, so the second costs a callback, not a receiver; one listener shared by the two services would tie their lifetimes together.
 - **Spoken turns follow `RunCues`**, with a buzz as well.
   - There are three cues, scaled by speed: early (2 km in a car, 500 m on foot), near (300 m or 50 m), and at the turn.
   - They name the road: "In 300 metres, turn left onto Monroe Avenue".
@@ -206,6 +206,15 @@ Both producers are held to the same goldens.
   - at most one new route every 10 s.
 - **Status goes through `StatusBoard`.**
 - **The Map tab in a navigation state, not a new screen.** The banner is at the top and the summary at the bottom. It follows with heading, which is already built, as is the still-phone fix.
+
+**As built, navigation** (`com.tracks.core.nav.NavigationSession` and `TurnCues`, `com.tracks.app.nav.Navigator` and `NavigationService`, `ui/map/NavigationView.kt`):
+- **Start** on the directions card asks for precise location if it is missing, then starts guidance on the route shown and turns the map heading-up.
+- **Matching** projects each fix onto the line in a window around the last match. A candidate further along costs a little, so on an out-and-back the leg being travelled wins over the one beside it.
+- **Cues** come early, near and at each turn, by mode and speed: car 500–2000 m and 100–300 m, bikes 250–1000 m and 40–150 m, on foot 200–500 m and 25–50 m. A cue reached already inside a later one's distance is skipped, never said late. The opening names the destination and the first turn. A turn close behind another is said with it ("…, then …").
+- **A new route** goes from the user's position to the stops not yet reached. It is asked for at most every 10 s, made on the phone when it can be. With no route to be had, the banner shows the way back ("The route is 120 m northwest") and one failure is posted to `StatusBoard` (source `Directions`). It clears when the user is back on the line.
+- **Arrival** is within 25 m of the end, more with a vague fix. The voice gets 8 s to say so before the service stops.
+- **The route lives only in memory.** A trip does not survive the app's process; the service stops itself when restarted with nothing to guide.
+- **No way-back arrow.** The map turns with the user's heading, so an arrow drawn to the compass would point the wrong way; the words carry the direction.
 
 **As built, the preview** (`com.tracks.app.map.PhoneDirections`, `ui/map/DirectionsViewModel.kt`, `DirectionsSheet.kt`, wording in `com.tracks.core.nav.DirectionsWords`):
 - **The phone routes first whenever it holds the data**, as route drawing does: a stop inside one of its areas, the mode's profile, the segments, and (for MTB) the public lands. Only then is the server asked. This reverses the earlier "server within 3 s, otherwise the phone": waiting on a weak signal before using what is on disk is the very case offline routing exists for, and both producers run the same engine, profiles and goldens, so the answer does not depend on which made it. The summary says "made on this phone" when it was.
@@ -283,4 +292,4 @@ Updated as each part lands.
 - [x] Phone core: steps, names, the continuation fold, pace and an MVT reader (`com.tracks.core.nav`), held to the server's goldens
 - [x] Phone preview and offline directions: routing per mode on the phone, MTB closed land from the packs, the card, and the web's Open on phone offer
 - [ ] Phone: expected times on saved tracks
-- [ ] Phone navigation
+- [x] Phone navigation: the session, cues, service, banner, re-routing, the way back and arrival (unit-tested; not yet driven on a phone)

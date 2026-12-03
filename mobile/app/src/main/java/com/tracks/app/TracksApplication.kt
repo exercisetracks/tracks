@@ -1011,6 +1011,16 @@ class AppContainer(private val context: Context) {
         )
     }
 
+    /** The trip being navigated; fed by nav/NavigationService, drawn by the Map tab. */
+    val navigator: com.tracks.app.nav.Navigator by lazy {
+        com.tracks.app.nav.Navigator(
+            directions::route, status,
+            // Main: fixes arrive on the main looper, and a new route replaces
+            // the session they are matched against.
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main),
+        )
+    }
+
     /**
      * The phone's own gazetteer, for places inside a downloaded region. Lazy
      * for the same reason [tiles]/[routingData] are: a user who never

@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 Hawk Fugagli
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.tracks.app.nav
+
+import com.tracks.app.map.PhoneDirections
+import com.tracks.app.ui.status.StatusBoard
+import com.tracks.app.ui.status.StatusSource
+import com.tracks.core.nav.DirectionsDoc
+import com.tracks.core.nav.LineGeometry
+import com.tracks.core.nav.Maneuver
+import com.tracks.core.nav.Navigation
+import com.tracks.core.nav.NavigationSession
+import com.tracks.core.nav.PhoneRouteStop
+import com.tracks.core.nav.RouteStep
+import com.tracks.core.nav.RouteSummary
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Re-routing: when a new route is asked for, where from and to, how often,
+ * and what the user is told when none can be found. On an invented 2 km
+ * line due north.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class NavigatorTest {
+
+    private val dLat = 1.0 / 111_194.9
+    private fun north(m: Double) = 46.0 + m * dLat
+    private val line = (0..20).map { listOf(11.0, north(it * 100.0)) }
+
+    private fun doc(coords: List<List<Double>> = line) = DirectionsDoc(
+        "hiking", LineGeometry(coordinates = coords), RouteSummary(2000.0, 2000.0, "tobler", 0, 0),
+        listOf(
+            RouteStep(Maneuver("depart"), 0, 2000.0, null, 2000.0),
+            RouteStep(Maneuver("arrive"), coords.lastIndex, 0.0),
+        ),
+    )
+
+    private val stops = listOf(PhoneRouteStop(11.0, north(0.0), null), PhoneRouteStop(11.0, north(2000.0), "the hut"))
+
+    private var clock = 0L
+    private val asked = mutableListOf<List<List<Double>>>()
+    private var answer: () -> PhoneDirections.Answer = { PhoneDirections.Answer(doc(), onPhone = true) }
+    private val status = StatusBoard()
+    private val said = mutableListOf<String>()
+
+    private fun navigator(): Navigator = Navigator(
+        route = { s, _, _ -> asked += s; answer() },
+        status = status,
+        scope = TestScope(UnconfinedTestDispatcher()),
+        now = { clock },
+    ).also {
+        it.voice = object : Navigator.Voice {
+            override fun say(text: String, buzz: Boolean) { said += text }
+            override fun hush() {}
+        }
+    }
+
+    private fun Navigator.at(lng: Double, lat: Double) {
+        clock += 1000
+        onFix(NavigationSession.Fix(lng, lat, accuracyM = 5.0, speedMps = 1.3))
+    }
+
+    private val east = 200.0 / 111_194.9 / kotlin.math.cos(Math.toRadians(46.0))
+
+    @Test
+    fun the_trip_opens_with_where_it_goes() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "hiking", false)
+        assertTrue(said.first().startsWith("Directions to the hut"), said.toString())
+    }
+
+    @Test
+    fun leaving_the_route_asks_once_from_here_to_the_stops_ahead() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "hiking", false)
+        n.at(11.0, north(300.0))
+        val newLine = listOf(listOf(11.0 + east, north(400.0)), listOf(11.0, north(2000.0)))
+        answer = { PhoneDirections.Answer(doc(newLine), onPhone = false) }
+        repeat(3) { n.at(11.0 + east, north(400.0)) }
+        assertEquals(1, asked.size)
+        assertEquals(listOf(11.0 + east, north(400.0)), asked[0][0])
+        assertEquals(listOf(11.0, north(2000.0)), asked[0][1])
+        val st = n.state.value!!
+        assertEquals(newLine, st.doc.geometry.coordinates)
+        assertEquals("the hut", st.destination)
+        assertEquals(false, st.rerouting)
+    }
+
+    @Test
+    fun a_new_route_is_asked_for_at_most_every_ten_seconds() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "hiking", false)
+        answer = { throw Navigation.Refused("outside_areas", "Offline, directions are only available inside areas downloaded to this phone") }
+        repeat(9) { n.at(11.0 + east, north(400.0)) }
+        assertEquals(1, asked.size, "fixes 3 to 9 are within the gap")
+        repeat(4) { n.at(11.0 + east, north(400.0)) }
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun no_new_route_is_said_once_and_unsaid_back_on_the_line() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "hiking", false)
+        answer = { throw Navigation.Refused("outside_areas", "Offline, directions are only available inside areas downloaded to this phone") }
+        repeat(25) { n.at(11.0 + east, north(400.0)) }
+        val failures = status.notes.value.filter { it.source == StatusSource.Directions && it.failed }
+        assertEquals(1, failures.size, failures.toString())
+        assertTrue(failures[0].text.startsWith("Could not find a new route."))
+        assertTrue(n.state.value!!.guidance!!.wayBack != null)
+        n.at(11.0, north(450.0))
+        assertTrue(status.notes.value.none { it.source == StatusSource.Directions })
+    }
+
+    @Test
+    fun ending_forgets_the_trip() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "hiking", false)
+        n.end()
+        assertNull(n.state.value)
+        n.at(11.0, north(100.0))
+        assertNull(n.state.value)
+    }
+}
