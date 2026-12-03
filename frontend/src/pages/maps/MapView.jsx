@@ -531,9 +531,10 @@ export default function MapView() {
           more than are drawn, that zooming in shows the rest. */}
       {search.marked && (
         <div className="absolute top-[0.9rem] left-156 z-10 px-2.5 py-1 rounded-full bg-white/95 dark:bg-slate-900/95 shadow-sm border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
-          {search.marked.count === 0 ? `No ${search.marked.category} in view`
+          {/* "cafes in Fairview" is marked across Fairview, not the view. */}
+          {search.marked.count === 0 ? `No ${search.marked.category} in ${search.marked.place || "view"}`
             : search.capped ? `${search.marked.count}+ ${search.marked.category} — zoom in for the rest`
-              : `${search.marked.count} ${search.marked.category} in view`}
+              : `${search.marked.count} ${search.marked.category} in ${search.marked.place || "view"}`}
         </div>
       )}
 

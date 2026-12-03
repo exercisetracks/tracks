@@ -199,7 +199,7 @@ export function usePoiSearch(map, ready, { onTyping, onPick } = {}) {
       if (!data?.category) { clear(); return; }
       category = query;
       show({ type: "FeatureCollection", features: data.features || [] });
-      setMarked({ category: data.category, count: (data.features || []).length });
+      setMarked({ category: data.category, count: (data.features || []).length, place: data.place?.name ?? null });
     };
 
     // The list's answer says whether the query is a category; one that is gets
