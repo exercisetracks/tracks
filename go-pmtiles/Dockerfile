@@ -22,7 +22,7 @@ FROM protomaps/go-pmtiles:v1.31.2 AS upstream
 # merged/go.mod's `go` line builds it; GOTOOLCHAIN=local makes a go.mod that
 # ever asks for more fail here instead of quietly downloading another
 # toolchain mid-build.
-FROM golang:1.27.3-alpine3.24 AS merged
+FROM golang:1.27.4-alpine3.24 AS merged
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src
 # The module list first, so a source edit does not download every dependency
