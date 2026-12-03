@@ -307,12 +307,16 @@ def importance(min_zoom) -> float:
     return 0.8
 
 
-def _candidates(db, tsq: str, plain: str, raw: str, anchor_params: dict, proximity_sql: str):
+def _candidates(db, tsq: str, plain: str, raw: str, anchor_params: dict, proximity_sql: str,
+                towns: bool = False):
+    # A fixed fragment, never user input: towns only, for "cafes in <town>".
+    only = "AND kind = 'locality'" if towns else ""
     sql = f"""
-        SELECT name, kind, kind_detail, lat, lng, source, min_zoom, ele_ft
+        SELECT name, kind, kind_detail, lat, lng, source, min_zoom, ele_ft, state
         FROM poi_search
         WHERE to_tsvector('english', name) @@ to_tsquery('english', :tsq)
           AND (kind_detail IS NULL OR kind_detail NOT IN :junk)
+          {only}
         -- Rough: the name exactly, then names that begin with what was
         -- typed (someone part way through typing it), then as typed before
         -- corrected, scaled by
@@ -426,7 +430,9 @@ def rank(words: list[_Word], rows, anchor, floor: float = 0.0) -> list:
     return [row for _, row in scored]
 
 
-def name_search_rows(db, query: str, anchor, anchor_params: dict, proximity_sql: str) -> list:
+def name_search_rows(db, query: str, anchor, anchor_params: dict, proximity_sql: str,
+                     towns: bool = False) -> list:
+    """Places named like `query`, best first; with `towns`, towns only."""
     words = query_words(query)
     if not words:
         return []
@@ -435,7 +441,7 @@ def name_search_rows(db, query: str, anchor, anchor_params: dict, proximity_sql:
         return []
     correct(db, words)
     tsq, plain = tsquery(words), tsquery(words, fixes=False)
-    rows = _candidates(db, tsq, plain, query, anchor_params, proximity_sql)
+    rows = _candidates(db, tsq, plain, query, anchor_params, proximity_sql, towns)
     if rows:
         return rank(words, rows, anchor)
 
@@ -446,7 +452,7 @@ def name_search_rows(db, query: str, anchor, anchor_params: dict, proximity_sql:
     for leave in meaningful:
         for row in _candidates(db, tsquery(words, leave_out=leave),
                                tsquery(words, fixes=False, leave_out=leave),
-                               query, anchor_params, proximity_sql):
+                               query, anchor_params, proximity_sql, towns):
             m = row._mapping
             found.setdefault((m["name"], m["lat"], m["lng"]), row)
     # One word of three unmatched scores at most two thirds; under a half,

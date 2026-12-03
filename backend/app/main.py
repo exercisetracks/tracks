@@ -196,6 +196,13 @@ def _create_postgres_indexes() -> None:
         # thousand points rather than 1.4 million.
         "CREATE INDEX IF NOT EXISTS idx_poi_search_towns ON poi_search "
         "USING GIST (point(lng, lat)) WHERE kind = 'locality'",
+        # A town by its name, and a state's towns, for "cafes in Fairview,
+        # ZZ" (routes/poi/places.py, whose KEY_SQL this expression must
+        # match exactly for the planner to use it).
+        "CREATE INDEX IF NOT EXISTS idx_poi_search_town_key ON poi_search "
+        "(btrim(regexp_replace(lower(name), '[^a-z0-9]+', ' ', 'g'))) WHERE kind = 'locality'",
+        "CREATE INDEX IF NOT EXISTS idx_poi_search_town_state ON poi_search (state) "
+        "WHERE kind = 'locality'",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_poi_search_osm_id "
          "ON poi_search (osm_id) WHERE osm_id IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_poi_search_gnis_id "

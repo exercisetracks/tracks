@@ -19,7 +19,8 @@ through when one finds nothing:
 2. **An address** ("123 Maple St, Fairview") → the mapped house, else an
    estimate between its neighbours (`addresses.py`).
 3. **A street corner** ("Maple and Cedar") → where the two meet (`streets.py`).
-4. **"… near <place>"** → the place moves the anchor; the rest goes on.
+4. **"… in <place>"**, "… near <place>" → the rest is searched there, and
+   only there (`places.py`, below).
 5. **A category** ("cafe", "gas station") → the nearest of those kinds
    (`categories.py`), or all in view for the map's pins.
 6. **A name** → `name_search.py`.
@@ -64,6 +65,35 @@ Ma. Several rows with one number, street
 and town within 150 m are one address: blocks of flats are mapped as a point
 per entrance.
 
+## Somewhere else: "cafes in LA"
+
+The words after "in", "near" or "at" are read as a town or a state, from the
+gazetteer's towns: GNIS's (every US town, with its state) and Natural
+Earth's cities (no state, but ranked by size). In order:
+
+1. A nickname, the whole of the place: "la", "nyc", "sf", "dc", "philly"…
+   Read before state codes, so "LA" is Los Angeles; Louisiana is
+   "louisiana", or a town and then "LA".
+2. A trailing state, as a code or a name, with or without a comma and
+   "USA": "Los Angeles, CA", "portland maine". A state alone is the extent
+   of its towns.
+3. The town's name exactly; "st"/"saint", "mt"/"mount", "ft"/"fort" alike.
+   Of namesakes, the one near the view (within 100 km, or the view) is
+   meant; otherwise the biggest: "portland" from far away is the city.
+4. The town misspelt or half typed, then any place by name ("near mt hood").
+
+A town reaches as far as it is big, from its Natural Earth entry: 40 km for
+the largest cities, 10 km for a town with none. Results are ranked near the
+place and kept to it, so a town without cafes answers none, and the
+response's `place` says where was searched. A query that only names a
+place with "in" in it ("Hole in the Wall") is that place. Without the "in",
+"cafes fairview" is read the same way when the last words are a town
+named exactly and no place's name says the query word for word ("Cafe
+Ashby" is still Cafe Ashby).
+
+The phone and the web send the view on screen as `bbox`; the car, with only
+a GPS fix, a box a degree wide around it.
+
 ## Speed
 
 | What | How it stays fast |
@@ -71,6 +101,7 @@ per entrance.
 | Name | Full-text GIN index only; corrections from the word list, not the names |
 | Category | `idx_poi_search_kind_lower`, `idx_poi_search_kind_detail_lower` (expression indexes, in `app.main`) |
 | Town of each result | `idx_poi_search_towns`, a GiST index of the towns alone |
+| A town by name, a state's towns | `idx_poi_search_town_key`, `idx_poi_search_town_state` (partial, towns only) |
 | Word list | Rebuilt whole in about 7 s, in the map build loop, only when its sources were written |
 
 ## Measuring a change

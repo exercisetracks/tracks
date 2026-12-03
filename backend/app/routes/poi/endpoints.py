@@ -37,6 +37,7 @@ from .query_shapes import (
     parse_coordinates, split_address, split_intersection, split_near, strip_self_reference,
 )
 from .name_search import name_search_rows
+from .places import resolve_place, says
 from .search_query import _JUNK_KINDS
 from .streets import find_intersections
 
@@ -123,6 +124,7 @@ def search_poi(
       Maple and Cedar   a street corner → where those two actually cross
       coffee            a category → cafes, nearest first
       coffee near Fairview  a category somewhere else → cafes near that place
+      cafes in LA       likewise, the place a town or state however written
       Granite Peak      a name → the existing full-text/fuzzy search
 
     They are tried in that order, cheapest and most specific first, and each
@@ -146,9 +148,10 @@ def search_poi(
             number, street, locality = address
             where = anchor
             if locality:
-                town = locality.split(",")[0].strip()
-                moved = _resolve_anchor(db, town) if town and not town.isdigit() else None
-                where = moved or anchor
+                # The postcode says nothing the town does not.
+                town = " ".join(w for w in locality.replace(",", " ").split() if not w.isdigit())
+                moved = _resolve_place(db, town, anchor) if town else None
+                where = moved.anchor if moved else anchor
             found = find_address(db, number, street, locality, where, limit)
             if found:
                 return _collection(found)
@@ -164,11 +167,18 @@ def search_poi(
         #    the rest of the query run against that place instead of the map.
         subject = strip_self_reference(raw)
         near = split_near(raw)
+        place = None
         if near:
             head, tail = near
-            moved = _resolve_anchor(db, tail)
-            if moved is not None:
-                anchor = moved
+            if not match_category(head):
+                # A name with "in" or "at" in it — "Hole in the Wall", "Inn
+                # at the Lake" — is a name, when one says it word for word.
+                whole = [f for f in _name_search(db, raw, anchor, limit) if says(f["text"], raw)]
+                if whole:
+                    return _collection(add_context(db, whole))
+            place = _resolve_place(db, tail, anchor)
+            if place is not None:
+                anchor = place.anchor
             # The subject narrows either way. If the place could not be
             # resolved — a typo, or somewhere this gazetteer has never heard of
             # — "coffee near Zzyzx" is still a request for coffee, and
@@ -177,28 +187,39 @@ def search_poi(
 
         # 5. A category: what the thing *is*, rather than what it is called.
         kinds = match_category(subject)
-        if kinds and in_view and box is not None and not near:
+        if kinds and in_view and (place is not None or (box is not None and not near)):
             # "campgrounds" with the map open is a request to see them all on
-            # it, as a map search would mark them — not the nearest ten.
-            out = _collection(_category_in_view(db, kinds, box))
-            out["category"] = subject
-            return out
+            # it, as a map search would mark them — not the nearest ten; and
+            # "campgrounds in Fairview" all of Fairview's, wherever the map is.
+            found = _category_in_view(db, kinds, place.bounds if place else box)
+            return _answer(found, place, category=subject)
         if kinds:
             found = _category_search(db, kinds, anchor, limit)
             # None of that kind indexed at all (no area downloaded here yet):
             # "cafe" may still be in a name, so the name search gets its turn
             # rather than an empty list.
             if found:
-                out = _collection(add_context(db, found))
-                out["category"] = subject
-                return out
+                return _answer(add_context(db, found), place, category=subject)
+            if place is not None:
+                # Cafes in a town that has none mapped: none, not a list of
+                # names with "cafe" in them a state away.
+                return _answer([], place, category=subject)
 
         # 6. A name. An address whose house could not be placed still names
         #    a street, which is a better answer than nothing.
         found = _name_search(db, subject or raw, anchor, limit)
         if not found and address:
             found = _name_search(db, address[1], anchor, limit)
-        return _collection(add_context(db, found))
+        if not near and not any(says(f["text"], raw) for f in found):
+            # "cafes fairview": a category and a town without the "in". Only
+            # a town named exactly — "coffee creek" is a name — and only
+            # when no name says what was typed: the name search's loosest
+            # answer, names with two of the three words, is no reason to
+            # read "cafes los angeles" as anything else.
+            said = _category_then_place(db, raw, anchor, limit)
+            if said is not None:
+                return said
+        return _answer(add_context(db, found), place)
 
     except Exception as exc:
         # The cause goes to the log, not the client: it can be a database
@@ -410,19 +431,47 @@ def _intersection_search(db, first: str, second: str, anchor, limit: int) -> lis
     return features
 
 
-def _resolve_anchor(db, place: str):
-    """Where "near <place>" points, as an anchor, or None if it names nothing.
+def _resolve_place(db, typed: str, anchor, exact: bool = False):
+    """Where "in <place>" points (places.resolve_place), with the name
+    search for what is not a town named exactly: misspelt towns, and
+    places that are not towns at all — "near mt hood" resolves the way
+    typing "mt hood" would, typos and abbreviations included."""
+    def near_search(q: str, towns: bool):
+        return name_search_rows(db, q, anchor, _proximity_params(anchor), _PROXIMITY, towns=towns)[:5]
+    return resolve_place(db, typed, anchor, near_search, exact=exact)
 
-    Deliberately reuses the ordinary name search rather than a cheaper lookup:
-    "near mt hood" should resolve the same way typing "mt hood" would, typos
-    and abbreviations included. The span is a fixed 0.2° — about 20km — since a
-    named place gives a point, not a viewport.
+
+def _answer(features: list[dict], place, category: str | None = None) -> dict:
+    """The response, kept to the place asked about when there was one.
+
+    Results are ranked near the place, not limited to it, so a town with two
+    cafes would otherwise list the next eight from the towns around; "in" a
+    place means in it. The place goes back too, so a client can say where it
+    looked ("No cafes in Fairview, ZZ").
     """
-    found = _name_search(db, place, None, limit=1)
-    if not found:
-        return None
-    lng, lat = found[0]["center"]
-    return (lat, lng, 0.2)
+    if place is not None:
+        features = [f for f in features if place.holds(f["center"][1], f["center"][0])]
+    out = _collection(features)
+    if category is not None:
+        out["category"] = category
+    if place is not None:
+        out["place"] = {"name": place.name, "center": [place.lng, place.lat], "bbox": list(place.bounds)}
+    return out
+
+
+def _category_then_place(db, raw: str, anchor, limit: int):
+    """"cafes fairview" read as "cafes in fairview", or None."""
+    words = raw.split()
+    for cut in range(len(words) - 1, 0, -1):
+        kinds = match_category(" ".join(words[:cut]))
+        if not kinds:
+            continue
+        place = _resolve_place(db, " ".join(words[cut:]), anchor, exact=True)
+        if place is None:
+            continue
+        found = _category_search(db, kinds, place.anchor, limit)
+        return _answer(add_context(db, found), place, category=" ".join(words[:cut]))
+    return None
 
 
 @router.get("/features")
