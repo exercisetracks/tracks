@@ -8,6 +8,25 @@
 #   avoid_unsafe      on: a main road with no bike hint (no cycleway, no bike
 #                     route, no bicycle=designated) costs more.
 #
+# And two weights of its own, so that in a city it rides the bike network
+# rather than the suburban streets beside it, even at some cost in time:
+#
+#   A shared-use path signed for bikes (highway=path or footway with
+#   bicycle=designated) costs what a cycleway does. Trekking prices one
+#   with no surface tag, which is most of them in North America, at 5: a
+#   path it would only take as a last resort.
+#
+#   A residential street with no bike lane or route costs 1.5, where
+#   trekking has 1.1 for every residential street; with a bike hint it costs
+#   1.0, like a cycleway.
+#
+# Measured on six routes across a city (2026-12-03): before, 47.5% of the
+# distance was on bike paths, lanes or routes and 42% on minor roads, where
+# the MTB profile took 54% and 28%. With the street at 1.25 nothing moved;
+# at 1.4, 57% and 32%; at 1.5, 62% and 24% for 1.2% more riding time; at
+# 1.6, 65% and 21%. 1.5 is "a little more": past it a single street may cost
+# a detour of more than half its length.
+#
 # Lines changed from the release are marked "Tracks:". Used by the server's
 # BRouter and sent to the phone, so a route planned offline and online agree
 # (docs/navigation-plan.md).
@@ -336,7 +355,7 @@ assign costfactor
   if      ( highway=pedestrian                ) then ( if isbike then ( if hascycleway then 1.1 else 2.2 ) else 3 )
   else if ( highway=bridleway                 ) then 5
   else if ( highway=cycleway                  ) then 1
-  else if ( isresidentialorliving             ) then ( if isunpaved then 1.5 else 1.1 )
+  else if ( isresidentialorliving             ) then ( if isunpaved then 1.5 else if isbike then 1.0 else 1.5 ) # Tracks: was ( if isunpaved then 1.5 else 1.1 )
   else if ( highway=service                   ) then ( if isunpaved then 1.6 else 1.3 )
 
   #
@@ -346,7 +365,9 @@ assign costfactor
   #
   else if ( highway=track|road|path|footway ) then
   (
-    if      ( tracktype=grade1 ) then ( if probablyGood then 1.0 else 1.3 )
+    # Tracks: a path signed for bikes and not known to be unpaved is a bike path
+    if      ( and highway=path|footway and bicycle=designated not isunpaved ) then 1.0
+    else if ( tracktype=grade1 ) then ( if probablyGood then 1.0 else 1.3 )
     else if ( tracktype=grade2 ) then ( if probablyGood then 1.1 else 2.0 )
     else if ( tracktype=grade3 ) then ( if probablyGood then 1.5 else 3.0 )
     else if ( tracktype=grade4 ) then ( if probablyGood then 2.0 else 5.0 )
