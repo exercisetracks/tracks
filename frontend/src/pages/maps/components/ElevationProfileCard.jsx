@@ -18,6 +18,27 @@ import { gradeColor } from "../utils/mapItems";
 
 const AXIS_LBL = "text-[10px] tabular-nums text-slate-600 dark:text-slate-300";
 
+/** How far the chart reaches either side of the median height, at least. */
+const FLAT_MARGIN = { m: 100, ft: 330 };
+
+/**
+ * The height range drawn, in metres: at least FLAT_MARGIN either side of the
+ * median, widened to the lowest and highest points where they lie beyond it,
+ * and rounded out to tens of the unit shown. Filling the box with the route's
+ * own range made a flat ride along a river look like a mountain stage; this
+ * way a flat route is a line through the middle and only real climbing nears
+ * the edges. The phone's ElevationProfile (MapTools.kt) draws the same range.
+ */
+export function profileDomain(elevationsM, imperial) {
+  const unit = imperial ? "ft" : "m";
+  const k = imperial ? 3.28084 : 1;
+  const es = elevationsM.map((e) => e * k).sort((a, b) => a - b);
+  const median = es[Math.floor(es.length / 2)];
+  const lo = Math.floor(Math.min(es[0], median - FLAT_MARGIN[unit]) / 10) * 10;
+  const hi = Math.ceil(Math.max(es[es.length - 1], median + FLAT_MARGIN[unit]) / 10) * 10;
+  return [lo / k, hi / k];
+}
+
 /** Steepness is read over at least this much ground; GPS heights are noise over less. */
 const GRADE_RUN_KM = 0.08;
 
@@ -45,9 +66,7 @@ export default function ElevationProfileCard({ profile, imperial, grade = false,
     );
   }
   const dist = pts[pts.length - 1].d_km || 1;
-  let lo = Math.min(...pts.map((p) => p.ele_m));
-  let hi = Math.max(...pts.map((p) => p.ele_m));
-  if (hi - lo < 10) { hi += 5; lo -= 5; }
+  const [lo, hi] = profileDomain(pts.map((p) => p.ele_m), imperial);
   const sx = (d) => (d / dist) * 1000;
   const sy = (e) => 100 - ((e - lo) / (hi - lo)) * 100;
   const pathOf = (from, to) => pts.slice(from, to + 1)

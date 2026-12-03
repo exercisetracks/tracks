@@ -1083,6 +1083,7 @@ fun ElevationProfile(
     val scale = remember(points) {
         // At least 100 m either side of the median: a nearly flat track drawn
         // to fill the box looked like mountains, which it is not.
+        // The web's ElevationProfileCard draws the same range (profileDomain).
         val sorted = points.map { it.elevationMetres }.sorted()
         val median = sorted[sorted.size / 2]
         chartScale(minOf(sorted.first(), median - FLAT_MARGIN_M), maxOf(sorted.last(), median + FLAT_MARGIN_M))
