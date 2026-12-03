@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -27,7 +28,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -235,8 +242,36 @@ private fun Summary(doc: DirectionsDoc, onPhone: Boolean) {
     }
 }
 
+/**
+ * The route's turns, behind a toggle that starts closed: the summary, the
+ * profile and Start are what the sheet is for, and a long list of turns
+ * would push them out of a half-open sheet. The same as the web's card.
+ */
 @Composable
 private fun Turns(doc: DirectionsDoc, arriveAt: String, focus: Int?, onFocus: (Int) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = if (open) "Hide turns" else "Show turns") { open = !open }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp).rotate(if (open) 0f else -90f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text("Turn-by-turn", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "· ${doc.steps.size} steps",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (!open) return
     Column {
         doc.steps.forEachIndexed { k, step ->
             Row(

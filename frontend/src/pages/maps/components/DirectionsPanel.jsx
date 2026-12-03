@@ -5,7 +5,7 @@
 // point-info card uses; the two never show together. "Save as track" hands
 // the line to the track editor, which is how a planned route reaches the
 // watch. "Open on phone" sends the stops for the phone to offer and navigate.
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Tabs from "../../../components/ui/Tabs";
 import Switch from "../../../components/ui/Switch";
 import ElevationProfileCard from "./ElevationProfileCard";
@@ -60,6 +60,7 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
   const { stops, doc, error, loading, results, mode } = dir;
   const lastName = stops[stops.length - 1]?.name || "";
   const profile = useMemo(() => (doc ? profileOf(doc.geometry.coordinates) : null), [doc]);
+  const [turnsOpen, setTurnsOpen] = useState(false);
 
   const modeTabs = MODES.map((m) => {
     const r = results[m.key];
@@ -159,7 +160,23 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
             )}
             {dir.sent === "failed" && <div className="alert-error">Could not send the route. Try again.</div>}
 
-            <ol className="divide-y divide-slate-100 dark:divide-slate-800 -mx-2.5">
+            {/* Collapsed until asked for: the summary, the profile and the two
+                actions are what most people want from a route, and a long
+                list of turns pushes them off a laptop screen. */}
+            <button
+              className="-mx-2.5 px-2.5 py-1 flex items-center gap-1.5 text-left text-[12px] font-medium
+                         text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 rounded"
+              onClick={() => setTurnsOpen((o) => !o)}
+              aria-expanded={turnsOpen}
+            >
+              <svg className={`w-3.5 h-3.5 transition-transform ${turnsOpen ? "rotate-90" : ""}`} viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Turn-by-turn
+              <span className="text-slate-400 font-normal">· {doc.steps.length} steps</span>
+            </button>
+            {turnsOpen && <ol className="divide-y divide-slate-100 dark:divide-slate-800 -mx-2.5">
               {doc.steps.map((step, k) => (
                 <li key={k}>
                   <button
@@ -177,7 +194,7 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
                   </button>
                 </li>
               ))}
-            </ol>
+            </ol>}
           </>
         )}
       </div>

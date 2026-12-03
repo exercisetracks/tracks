@@ -33,7 +33,10 @@ export function useDirections(map, ready) {
   const [active, setActive] = useState(false);
   const [stops, setStops] = useState([null, null]);   // {lng, lat, name} | null
   const [mode, setMode] = useState("car");
-  const [allow4x4, setAllow4x4] = useState(false);
+  // On by default: overlanding is driving the tracks a car route avoids, and
+  // a route that refuses them is rarely the one asked for. The switch turns
+  // them off for a vehicle that should keep to graded roads.
+  const [allow4x4, setAllow4x4] = useState(true);
   const [results, setResults] = useState({});         // mode → {doc} | {error} | {loading}
   const [stepAt, setStepAt] = useState(null);         // index into the chosen route's steps
   const [scrubAt, setScrubAt] = useState(null);       // [lng, lat] under the height profile's pointer

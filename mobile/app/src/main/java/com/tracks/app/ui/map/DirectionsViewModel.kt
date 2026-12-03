@@ -43,7 +43,11 @@ class DirectionsViewModel(internal val container: AppContainer) : ViewModel() {
         /** In order; null is a slot the next map tap fills. */
         val stops: List<Stop?> = listOf(null, null),
         val mode: String = "car",
-        val allow4x4: Boolean = false,
+        /**
+         * Overland only. On by default, as on the web: overlanding is driving
+         * the tracks a car route avoids; the switch keeps to graded roads.
+         */
+        val allow4x4: Boolean = true,
         val results: Map<String, ModeResult> = emptyMap(),
         /** The step marked on the line, from a tap on the turn list. */
         val focus: Int? = null,
