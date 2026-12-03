@@ -83,7 +83,7 @@ All five modes are BRouter profiles. The same profile file is used by the server
   BRouter's data carries these tags.
 - **US designated wilderness is closed to bikes by law, and OSM rarely says so trail by trail.** Tracks already holds wilderness boundaries in its public-lands parcels. An MTB route passes them to BRouter as no-go polygons (`app/services/navigation/closed_areas.py`):
   - on the server, from the parcel files, simplified to about 20 m and clipped to the route's corridor;
-  - on the phone, from the same polygons, fetched with an area (phone stage).
+  - on the phone, from the `master_publiclands` z12 tiles already in its packs (`com.tracks.core.nav.ClosedAreas`): wilderness, and parks whose `land_type` is National Park. Two differences from the server, both erring towards a longer route rather than an illegal one: the corridor is 0.1° rather than 0.3° (BRouter on a phone checks every polygon against every way it looks at), and a `bicycle=yes` parcel is not exempt, because the tiles do not carry the tag. Offline MTB directions need the public lands to cover the stops' box; without them the server is asked.
 
   **National parks are closed whole, roads included.** A BRouter polygon bars every way inside it and cannot spare a park's roads, which bikes may ride, so the first plan (close only the trails) cannot be expressed. Closing the whole park keeps every MTB route legal at the cost of a longer way round; a ride through a park on its road is the Cycling mode's.
 
@@ -202,10 +202,17 @@ Both producers are held to the same goldens.
   - They name the road: "In 300 metres, turn left onto Monroe Avenue".
 - **Leaving the route:**
   - more than 40 m off for three fixes in a row, with a margin that grows with speed and with GPS inaccuracy;
-  - a new route from the server within 3 s, otherwise from the phone;
+  - a new route from the phone when it holds the data, otherwise from the server (see "As built" below: the phone goes first);
   - at most one new route every 10 s.
 - **Status goes through `StatusBoard`.**
 - **The Map tab in a navigation state, not a new screen.** The banner is at the top and the summary at the bottom. It follows with heading, which is already built, as is the still-phone fix.
+
+**As built, the preview** (`com.tracks.app.map.PhoneDirections`, `ui/map/DirectionsViewModel.kt`, `DirectionsSheet.kt`, wording in `com.tracks.core.nav.DirectionsWords`):
+- **The phone routes first whenever it holds the data**, as route drawing does: a stop inside one of its areas, the mode's profile, the segments, and (for MTB) the public lands. Only then is the server asked. This reverses the earlier "server within 3 s, otherwise the phone": waiting on a weak signal before using what is on disk is the very case offline routing exists for, and both producers run the same engine, profiles and goldens, so the answer does not depend on which made it. The summary says "made on this phone" when it was.
+- **The pace model** is fetched from `GET /maps/route/pace`, kept in `nav/pace.json` and refreshed at most every 6 hours. A phone that never fetched it prices hikes with Tobler and keeps BRouter's times for bikes.
+- **The card** opens from **Directions** on a point's sheet, from the phone's location when it has one; otherwise the first tap fills the start. Taps and search picks fill empty stops while it is open. The modes, the 4x4 switch, the summary with arrival, the height profile (scrubbed along the line) and the turn list are the web's.
+- **Open on phone** is offered once at the top of the Map tab ("Route from the web to …"); Show or dismiss clears the setting.
+- **Not yet on the phone:** expected times on saved tracks.
 
 ## The web
 
@@ -274,5 +281,6 @@ Updated as each part lands.
 - [x] Directions: MTB no-go areas (wilderness; national parks whole)
 - [x] Web directions: card, stops, mode times, turn list, Save as track, arrival time, height profile, Open on phone (the phone's offer comes with its preview)
 - [x] Phone core: steps, names, the continuation fold, pace and an MVT reader (`com.tracks.core.nav`), held to the server's goldens
-- [ ] Phone preview and offline directions
+- [x] Phone preview and offline directions: routing per mode on the phone, MTB closed land from the packs, the card, and the web's Open on phone offer
+- [ ] Phone: expected times on saved tracks
 - [ ] Phone navigation
