@@ -13,6 +13,7 @@ import pytest
 
 from app.models.poi_search import PoiSearch
 from app.models.streets import StreetAddress, StreetJunction
+from app.services import search_words
 
 
 @pytest.fixture
@@ -202,6 +203,58 @@ class TestNearAPlace:
 
 
 class TestAddresses:
+    def test_a_street_still_being_typed_is_found(self, client, headers, db):
+        """Typed into a search box, the street is half there when the house
+        is wanted: "123 map" is 123 Maple Street, not nothing."""
+        _address(db, "123", "Maple Street", 40.02, -150.27, city="Fairview")
+        _address(db, "123", "Cedar Street", 40.03, -150.27, city="Fairview")
+        search_words.refresh(db)
+
+        resp = client.get(f"/maps/poi/search?q=123 map&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["123 Maple Street, Fairview"]
+
+    def test_a_half_typed_word_is_not_taken_for_a_town(self, client, headers, db):
+        """"123 North Ma" is North Main being typed. Read as North in a town
+        called Ma, it found 123 North Oak, nearer the map."""
+        _address(db, "123", "North Main Street", 40.08, -150.20, city="Ashby")
+        _address(db, "123", "North Oak Street", 40.02, -150.27, city="Fairview")
+        search_words.refresh(db)
+
+        resp = client.get(f"/maps/poi/search?q=123 North Ma&{_BBOX}", headers=headers)
+
+        assert _texts(resp)[0] == "123 North Main Street, Ashby"
+
+    def test_the_town_without_a_comma_still_picks_the_street(self, client, headers, db):
+        _address(db, "12", "Main Street", 40.02, -150.27, city="Fairview")
+        _address(db, "12", "Main Street", 41.0, -151.0, city="Ashby")
+        search_words.refresh(db)
+
+        resp = client.get(f"/maps/poi/search?q=12 Main St Ashby&{_BBOX}", headers=headers)
+
+        assert _texts(resp)[0] == "12 Main Street, Ashby"
+
+    def test_a_slip_in_the_street_is_found(self, client, headers, db):
+        _address(db, "123", "Maple Street", 40.02, -150.27, city="Fairview")
+        search_words.refresh(db)
+
+        resp = client.get(f"/maps/poi/search?q=123 Mpale St&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["123 Maple Street, Fairview"]
+
+    def test_a_block_of_flats_is_one_address(self, client, headers, db):
+        """A point per entrance is several rows of one number on one street;
+        the list says it once. The same number in another town is another
+        house, and stays."""
+        _address(db, "40", "Cedar Avenue", 40.02, -150.27, city="Fairview")
+        _address(db, "40", "Cedar Avenue", 40.0202, -150.2701, city="Fairview")
+        _address(db, "40", "Cedar Avenue", 40.0201, -150.2703, city="Fairview")
+        _address(db, "40", "Cedar Avenue", 40.09, -150.20, city="Ashby")
+
+        resp = client.get(f"/maps/poi/search?q=40 Cedar Ave&{_BBOX}", headers=headers)
+
+        assert sorted(_texts(resp)) == ["40 Cedar Avenue, Ashby", "40 Cedar Avenue, Fairview"]
+
     def test_a_mapped_house_is_found_by_its_number_and_street(self, client, headers, db):
         _address(db, "123", "Maple Street", 40.02, -150.27, city="Fairview")
         _address(db, "125", "Maple Street", 40.0201, -150.2702, city="Fairview")

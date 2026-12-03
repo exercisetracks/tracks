@@ -184,6 +184,18 @@ def _create_postgres_indexes() -> None:
         # POI search indexes — single authoritative location for all poi_search indexes
         "CREATE INDEX IF NOT EXISTS idx_poi_search_fts "
         "ON poi_search USING GIN (to_tsvector('english', name))",
+        # Category search ("cafe", "gas station") asks for rows whose kind or
+        # kind_detail is one of a few, case-folded. Without these that was a
+        # scan of every POI per search, a fifth of a second; with them, a
+        # bitmap of just the matching rows. Expression indexes, so declared
+        # here rather than on the model, like idx_poi_search_geo.
+        "CREATE INDEX IF NOT EXISTS idx_poi_search_kind_lower ON poi_search (LOWER(kind))",
+        "CREATE INDEX IF NOT EXISTS idx_poi_search_kind_detail_lower ON poi_search (LOWER(kind_detail))",
+        # The towns alone, for naming the town each result is in
+        # (routes/poi/context.py): a nearest-neighbour search over 190
+        # thousand points rather than 1.4 million.
+        "CREATE INDEX IF NOT EXISTS idx_poi_search_towns ON poi_search "
+        "USING GIST (point(lng, lat)) WHERE kind = 'locality'",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_poi_search_osm_id "
          "ON poi_search (osm_id) WHERE osm_id IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_poi_search_gnis_id "

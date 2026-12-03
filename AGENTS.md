@@ -218,6 +218,10 @@ worth more than the code they explain:
   step needs in memory, measured, and what keeps a build within a 4 GB
   server: builds in a process of their own, the `osmium extract` floor and
   the route taken without it. Read it before adding a step to a build.
+- [docs/search.md](docs/search.md) — how the search box answers (the
+  order of question shapes, typo correction from the words of every name,
+  the ranking), and how to benchmark a change on a seeded sample. Read it
+  before touching `backend/app/routes/poi/`.
 - [docs/map-screenshot-testing.md](docs/map-screenshot-testing.md) — driving
   the map headlessly, which is the only way to see what a tile change did.
 - [mobile/README.md](mobile/README.md) — module layout and what is verified on

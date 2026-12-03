@@ -30,12 +30,14 @@ from sqlalchemy import bindparam, text
 from app.database import SessionLocal
 
 from .categories import match_category, vocabulary
+from .context import add_context
 from .labels import ICON_ZOOM_LEAD, _SUPPRESS_CATEGORY, _kind_label
 from .addresses import find_address
 from .query_shapes import (
     parse_coordinates, split_address, split_intersection, split_near, strip_self_reference,
 )
-from .search_query import _JUNK_KINDS, _build_tsquery, _expand_plain, _search_tokens
+from .name_search import name_search_rows
+from .search_query import _JUNK_KINDS
 from .streets import find_intersections
 
 logger = logging.getLogger(__name__)
@@ -156,7 +158,7 @@ def search_poi(
         if corner:
             found = _intersection_search(db, corner[0], corner[1], anchor, limit)
             if found:
-                return _collection(found)
+                return _collection(add_context(db, found))
 
         # 4. "<something> near <somewhere>" — resolve the somewhere, then let
         #    the rest of the query run against that place instead of the map.
@@ -187,7 +189,7 @@ def search_poi(
             # "cafe" may still be in a name, so the name search gets its turn
             # rather than an empty list.
             if found:
-                out = _collection(found)
+                out = _collection(add_context(db, found))
                 out["category"] = subject
                 return out
 
@@ -196,7 +198,7 @@ def search_poi(
         found = _name_search(db, subject or raw, anchor, limit)
         if not found and address:
             found = _name_search(db, address[1], anchor, limit)
-        return _collection(found)
+        return _collection(add_context(db, found))
 
     except Exception as exc:
         # The cause goes to the log, not the client: it can be a database
@@ -207,112 +209,10 @@ def search_poi(
         db.close()
 
 
-def _name_search(db, query_param: str, anchor, limit: int) -> list[dict]:
-    """The original search: full-text, prefix and trigram, scored and ranked."""
-    # Fallback tsquery matches nothing, so a symbols-only query just falls back
-    # to the ILIKE/trigram clauses without a tsquery syntax error.
-    tsq = _build_tsquery(query_param) or "zzqnomatchzz:*"
-    eq = _expand_plain(query_param) or query_param
-
-    params: dict = {"q": query_param, "limit": limit, "tsq": tsq, "eq": eq}
-    params.update(_proximity_params(anchor))
-
-    sql = f"""
-        WITH scored AS (
-        SELECT name, kind, kind_detail, lat, lng, source, min_zoom, ele_ft,
-            GREATEST(
-                CASE WHEN LOWER(name) = LOWER(:q) THEN 10.0 ELSE 0 END,
-                CASE WHEN name ILIKE :q || '%' THEN 8.0 ELSE 0 END,
-                -- token-AND prefix match (word-order-independent, abbreviation-aware)
-                CASE WHEN to_tsvector('english', name) @@ to_tsquery('english', :tsq)
-                    THEN 6.0 + COALESCE(ts_rank(to_tsvector('english', name),
-                        to_tsquery('english', :tsq)), 0)
-                    ELSE 0 END,
-                CASE WHEN similarity(name, :eq) > :fuzz
-                    THEN similarity(name, :eq) * 4.0 ELSE 0 END,
-                CASE WHEN word_similarity(:eq, name) > :wfuzz
-                    THEN word_similarity(:eq, name) * 3.0 ELSE 0 END
-            ) AS match,
-            -- Importance, kept apart from match quality — see below.
-            CASE
-                WHEN min_zoom IS NULL THEN 1.0
-                WHEN min_zoom <= 2  THEN 4.0
-                WHEN min_zoom <= 4  THEN 3.0
-                WHEN min_zoom <= 7  THEN 2.0
-                WHEN min_zoom <= 10 THEN 1.3
-                ELSE 0.8
-              END AS importance
-        FROM poi_search
-        WHERE
-            (kind_detail IS NULL OR kind_detail NOT IN :junk)
-            AND (
-                name ILIKE :q || '%'
-                OR to_tsvector('english', name) @@ to_tsquery('english', :tsq)
-                -- The trigram *operators*, not the similarity()/word_similarity()
-                -- function calls the scoring below still uses. Postgres can only
-                -- use idx_poi_search_name_trgm's GIN index for the operator form —
-                -- see the pg_trgm.similarity_threshold SET below, which is what
-                -- makes `%`/`<%` mean the same threshold the function calls used
-                -- to check explicitly. Written as a bare function-call comparison,
-                -- this clause forced a sequential scan of the whole table on every
-                -- search that reached it (queries with no ILIKE/tsvector hit,
-                -- i.e. most of them) — 1.15M rows and 2-30s per query, found while
-                -- testing this offline-search workstream on real data.
-                OR name % :eq
-                OR :eq <% name
-            )
-        )
-        SELECT name, kind, kind_detail, lat, lng, source, min_zoom, ele_ft,
-            match
-            -- Importance scales a *strong* match and barely touches a weak
-            -- one. Applied flat, as it used to be, a big city that matched
-            -- one word by trigram outranked an exact hit on a small
-            -- feature: "crescent lake" returned Salt Lake City, and "portland
-            -- airport" put the city above the airport. Being famous is a
-            -- tie-breaker between things the user might have meant, not a
-            -- reason to answer a different question.
-            * CASE WHEN match >= 6.0 THEN importance
-                   WHEN match >= 4.0 THEN 1.0 + (importance - 1.0) * 0.3
-                   ELSE 1.0 END
-            * ({_PROXIMITY})
-            AS score
-        FROM scored
-        -- A fuzzy-only match on a multi-word query is nearly always noise:
-        -- "mount elbert" trigram-matching "Mount Isa" shares one common
-        -- word and nothing else. Below this the answer is "no results",
-        -- which is a better answer than a confident wrong one.
-        WHERE match >= :floor
-        ORDER BY score DESC
-        LIMIT :limit
-    """
-
-    # Multi-word queries are specific, so a weak partial match on one of
-    # their words means the user's place is simply not here. A single word
-    # keeps the loose floor: "hollowbrook" half-typed should still find it.
-    params["floor"] = 4.0 if len(_search_tokens(query_param)) > 1 else 1.0
-    params["fuzz"] = 0.2
-    params["wfuzz"] = 0.3
-    params["junk"] = _JUNK_KINDS
-
-    _set_trigram_thresholds(db, params["fuzz"], params["wfuzz"])
-
-    # expanding=True so the junk tuple becomes a real IN list rather than
-    # one opaque parameter.
-    statement = text(sql).bindparams(bindparam("junk", expanding=True))
-    rows = db.execute(statement, params).fetchall()
+def _name_search(db, query: str, anchor, limit: int) -> list[dict]:
+    """A place by its name, misspelt, half typed or not (name_search)."""
+    rows = name_search_rows(db, query, anchor, _proximity_params(anchor), _PROXIMITY)
     return _features_from(rows, limit)
-
-
-def _set_trigram_thresholds(db, fuzz: float, wfuzz: float) -> None:
-    """Scoped to this transaction (is_local=true, the set_config() analogue of
-    SET LOCAL) so it can never leak onto a pooled connection some other request
-    picks up next — see the WHERE clause note on why the `%`/`<%` operators
-    need these to match :fuzz/:wfuzz exactly."""
-    db.execute(
-        text("SELECT set_config('pg_trgm.similarity_threshold', :fuzz, true), "
-             "set_config('pg_trgm.word_similarity_threshold', :wfuzz, true)"),
-        {"fuzz": str(fuzz), "wfuzz": str(wfuzz)},
-    )
 
 
 # At most this many results sharing one name. A state can have dozens of Mill

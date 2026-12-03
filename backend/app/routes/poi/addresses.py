@@ -11,7 +11,11 @@ two sides alternate odd and even. The estimate says so (`approximate`), and
 the label carries a "≈" so nobody takes it for a surveyed door.
 
 The street words are matched as street corners are (streets.street_tokens),
-so "Maple St", "Maple Street" and "maple" find the same houses.
+so "Maple St", "Maple Street" and "maple" find the same houses. When they
+find no street, the words are read the way they are typed into a search box
+(_loose_words): the last as a street name still being typed ("123 map" is
+123 Maple), and a word no street has as a slip for one a street does
+("123 mpale st") — both from the street words in search_words.
 """
 
 from __future__ import annotations
@@ -111,44 +115,147 @@ def find_address(db, number: str, street: str, locality: str | None, anchor,
                  limit: int) -> list[dict]:
     """Features for "<number> <street>[, <locality>]": the mapped house(s),
     else an estimate on each street of that name, else nothing."""
-    for tokens, place in _street_variants(street, locality):
-        found = _exact(db, number, tokens, place, anchor, limit)
-        if not found:
-            found = _estimated(db, number, tokens, place, anchor, limit)
+    variants = list(_street_variants(street, locality))
+    if not variants:
+        return []
+    for words, where, in_town in _tries(db, variants):
+        found = _find(db, number, words, where, anchor, limit, in_town)
         if found:
             return found
     return []
 
 
-def _exact(db, number, tokens, place, anchor, limit) -> list[dict]:
+def _tries(db, variants):
+    """(street words, town, whether the town must match) to try, in order:
+    the words as given; trailing words as the town, if they are the town of
+    the houses found; the words as typed into a search box (half typed,
+    misspelt); trailing words as a town nobody recorded. "123 North Ma" is
+    someone typing North Main, and taking "Ma" for a town found 123 on every
+    street with North in its name first. Lazy: most addresses are found by
+    the first, and the search-box reading costs lookups of its own."""
+    (tokens, place), *cuts = variants
+    yield [[t] for t in tokens], place, False
+    for head, town in cuts:
+        yield [[t] for t in head], town, True
+    for words in _loose_words(db, tokens):
+        yield words, place, False
+    for head, town in cuts:
+        yield [[t] for t in head], town, False
+
+
+def _find(db, number, words, place, anchor, limit, in_town=False) -> list[dict]:
+    return (_exact(db, number, words, place, anchor, limit, in_town)
+            or _estimated(db, number, words, place, anchor, limit, in_town))
+
+
+# Completions read for a street word still being typed, and corrections for
+# a misspelt one: enough that the street meant is among them.
+_COMPLETIONS = 8
+_CORRECTIONS = 4
+
+
+def _loose_words(db, tokens: list[str]):
+    """The street's words as typed into a search box, each a list of words
+    any one of which will do; nothing when they are the words as given.
+
+    The last word may be half typed: it stands for the commonest street
+    words it begins, or, when no street word begins so, for those one letter
+    from it. Any other word no street has is a slip, standing for the street
+    words one letter from it. (Half a street type, "123 maple str",
+    needs neither: _street_variants already tries "str" as the town, which
+    leaves Maple.)
+    """
+    from .name_search import _edits1, _upper
+
+    known = {w: n for w, n in db.execute(text(
+        "SELECT folded, streets FROM search_words WHERE folded = ANY(CAST(:t AS text[])) AND streets > 0"
+    ), {"t": tokens})}
+
+    def near(token):
+        if len(token) < 4:
+            return []
+        return [r[0] for r in db.execute(text(
+            "SELECT folded FROM search_words WHERE folded = ANY(CAST(:v AS text[])) "
+            "AND streets > 0 ORDER BY streets DESC LIMIT :n"
+        ), {"v": sorted(_edits1(token)), "n": _CORRECTIONS})]
+
+    words: list[list[str]] = []
+    for i, token in enumerate(tokens):
+        if i == len(tokens) - 1:
+            begun = {r[0] for r in db.execute(text(
+                "SELECT folded FROM search_words WHERE folded ~>=~ :lo AND folded ~<~ :hi "
+                "AND streets > 0 ORDER BY streets DESC LIMIT :n"
+            ), {"lo": token, "hi": _upper(token), "n": _COMPLETIONS})}
+            # Nothing begins so: typed whole, and misspelt.
+            words.append(sorted(begun or near(token)))
+        elif token in known:
+            words.append([token])
+        else:
+            words.append(near(token) or [token])
+    if all(words) and words != [[t] for t in tokens]:
+        yield words
+
+
+def _where(words: list[list[str]]) -> tuple[str, dict, list]:
+    """The WHERE fragment for a street of these words: each word one of its
+    list. Parameter names are generated here, never taken from the query."""
+    sure = [w[0] for w in words if len(w) == 1]
+    clauses, params, binds = [], {}, []
+    if sure:
+        clauses.append("tokens @> :sure")
+        params["sure"] = sure
+        binds.append(bindparam("sure", type_=_TEXT_ARRAY))
+    for i, options in enumerate(w for w in words if len(w) > 1):
+        clauses.append(f"tokens && :any{i}")
+        params[f"any{i}"] = options
+        binds.append(bindparam(f"any{i}", type_=_TEXT_ARRAY))
+    return " AND ".join(clauses), params, binds
+
+
+# Two houses of one number, street and town nearer than this are one
+# address: a block of flats mapped as a point per entrance, or a building
+# both as its outline and as a point. One answer, not five of the same.
+_SAME_HOUSE_M = 150
+
+
+def _exact(db, number, words, place, anchor, limit, in_town=False) -> list[dict]:
     order, params = _order(anchor)
+    where, more, binds = _where(words)
     rows = db.execute(text(f"""
         SELECT id, number, street, city, postcode, lat, lng
         FROM street_addresses
-        WHERE tokens @> :t AND lower(number) = lower(:n)
+        WHERE {where} AND lower(number) = lower(:n)
         ORDER BY {order}
         LIMIT 50
-    """).bindparams(bindparam("t", type_=_TEXT_ARRAY)), {"t": tokens, "n": number, **params}).fetchall()
-    rows = [r._mapping for r in rows]
+    """).bindparams(*binds), {"n": number, **more, **params}).fetchall()
+    rows = [r._mapping for r in rows if not in_town or _matches_place(r._mapping, place)]
     # The named town first; the query's order (nearest the map) after that.
     rows.sort(key=lambda r: not _matches_place(r, place))
+    kept: list = []
+    for r in rows:
+        if not any(k["street"] == r["street"] and k["city"] == r["city"]
+                   and k["number"].lower() == r["number"].lower()
+                   and _metres((k["lat"], k["lng"]), (r["lat"], r["lng"])) < _SAME_HOUSE_M
+                   for k in kept):
+            kept.append(r)
     return [_feature(f"address.{r['id']}", r["number"], r["street"], r["city"], r["lat"], r["lng"], False)
-            for r in rows[:limit]]
+            for r in kept[:limit]]
 
 
-def _estimated(db, number, tokens, place, anchor, limit) -> list[dict]:
+def _estimated(db, number, words, place, anchor, limit, in_town=False) -> list[dict]:
     value = number_value(number)
     if value is None:
         return []
     order, params = _order(anchor)
+    where, more, binds = _where(words)
     rows = db.execute(text(f"""
         SELECT number_value, street, city, postcode, lat, lng
         FROM street_addresses
-        WHERE tokens @> :t AND number_value BETWEEN :lo AND :hi
+        WHERE {where} AND number_value BETWEEN :lo AND :hi
         ORDER BY {order}
         LIMIT 4000
-    """).bindparams(bindparam("t", type_=_TEXT_ARRAY)),
-        {"t": tokens, "lo": max(value - 2000, 0), "hi": value + 2000, **params}).fetchall()
+    """).bindparams(*binds),
+        {"lo": max(value - 2000, 0), "hi": value + 2000, **more, **params}).fetchall()
 
     # One street per (name, town): Maple Street in two towns is two streets.
     streets: dict[tuple, list] = {}
@@ -158,6 +265,8 @@ def _estimated(db, number, tokens, place, anchor, limit) -> list[dict]:
 
     found = []
     for (name, city), houses in streets.items():
+        if in_town and not any(_matches_place(h, place) for h in houses):
+            continue
         point = _between(value, houses)
         if point is None:
             continue

@@ -15,6 +15,7 @@ what gets excluded as basemap furniture.
 import pytest
 
 from app.models.poi_search import PoiSearch
+from app.services import search_words
 
 
 @pytest.fixture
@@ -147,10 +148,12 @@ class TestSearch:
         assert [f["text"] for f in resp.json()["features"]] == ["Granite Peak"]
 
     def test_finds_despite_a_typo(self, client, headers, db):
-        """The trigram half of the scoring — this is the clause that cannot run
-        anywhere but Postgres, and the reason this file needed a real one."""
+        """The correction is looked up in the words of every name by trigram
+        and in Postgres's full-text index — neither runs anywhere but
+        Postgres, which is why this file needs a real one."""
         _poi(db, name="Hollowbrook Park", lat=40.0, lng=-150.28)
         db.commit()
+        search_words.refresh(db)
 
         resp = client.get("/maps/poi/search?q=Holowbrook", headers=headers)
 

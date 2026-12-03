@@ -315,3 +315,4 @@ Updated as each part lands.
 - [x] Address search, online and offline, with estimates between mapped houses
 - [x] Stop fields on both cards: typed stops with suggestions; on the phone also Your location and Choose on map (web driven headlessly; phone not yet on a device)
 - [x] Places in search survive a restart (per-area index from the master; `AREA_INDEXES`)
+- [x] Search corrects slips and half-typed words, names each result's town, and answers in tens of milliseconds ([search.md](search.md))

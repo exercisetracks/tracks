@@ -160,6 +160,7 @@ def drain() -> bool:
                     break
                 run(job)
             backfill_area_indexes()
+            refresh_search_words()
         finally:
             conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
     return True
@@ -846,6 +847,22 @@ def backfill_area_indexes() -> None:
             if not ok:
                 _index_failed.add((name, rid))
             return
+
+
+def refresh_search_words() -> None:
+    """Rebuild the words search corrects typing against, when the places or
+    streets have changed (search_words). Best effort, like the indexes it
+    follows: without it, search still finds names typed right."""
+    from app.database import SessionLocal
+    from app.services import search_words
+    db = SessionLocal()
+    try:
+        search_words.refresh_if_changed(db)
+    except Exception:
+        db.rollback()
+        logger.exception("Rebuilding the search words failed")
+    finally:
+        db.close()
 
 
 def recover_missing_masters() -> None:

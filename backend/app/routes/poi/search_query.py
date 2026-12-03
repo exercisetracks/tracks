@@ -1,31 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Hawk Fugagli
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Search-query building for POI text search.
+"""Word lists shared by the POI searches.
 
-Pure, side-effect-free helpers that turn a raw user query into the bound
-parameters the search SQL needs:
-
-  _build_tsquery  → a Postgres ``to_tsquery`` string (token-AND, expansion-OR,
-                    prefix-matched), abbreviation-aware so word order and partial
-                    words still match.
-  _expand_plain   → a plain expanded string for trigram / word-similarity typo
-                    tolerance (first expansion per token).
-
-All tokens are split on non-alphanumerics (``_search_tokens``), so the strings
-produced here only ever contain ``[a-z0-9]`` plus the tsquery operators we add —
-they are always passed to SQL as *bound* params, never interpolated.
+  _POI_ABBREV  abbreviations and the words they stand for, so "mt hood" finds
+               Mount Hood (name_search), and "st" both Saint and Street.
+  _JUNK_KINDS  named things nobody searches for, left out of every list.
 """
 
 from __future__ import annotations
 
-import re
-
 # Common geographic abbreviations → their full forms, so "mt hood" finds
-# "Mount Hood", "ft worth" → "Fort Worth", "st marys" → "Saint Marys".
-# Each token is matched as an OR-group of (original + expansions), all as prefix,
-# and all the query's tokens are AND-ed — so word order doesn't matter and partial
-# words still match. The trigram fallback uses the first expansion for typo
-# tolerance.
+# "Mount Hood", "ft worth" → "Fort Worth", "st marys" → "Saint Marys". A typed
+# word matches as itself or any of its expansions (name_search._group).
 _POI_ABBREV: dict[str, list[str]] = {
     "mt": ["mount"], "mtn": ["mountain"], "mtns": ["mountains"],
     "mts": ["mountains"], "mont": ["mount"],
@@ -40,28 +26,6 @@ _POI_ABBREV: dict[str, list[str]] = {
     "ne": ["northeast"], "nw": ["northwest"], "se": ["southeast"], "sw": ["southwest"],
     "natl": ["national"], "nat": ["national"], "monu": ["monument"],
 }
-
-
-def _search_tokens(q: str) -> list[str]:
-    return [t for t in re.split(r"[^a-z0-9]+", q.lower()) if t]
-
-
-def _build_tsquery(q: str) -> str | None:
-    """Build a to_tsquery string: every token AND-ed, each an OR of its expansions,
-    all prefix-matched. e.g. 'mt hood' → '(mount:* | mt:*) & (hood:*)'."""
-    tokens = _search_tokens(q)
-    if not tokens:
-        return None
-    groups = []
-    for t in tokens:
-        alts = sorted({t, *_POI_ABBREV.get(t, [])})
-        groups.append("(" + " | ".join(f"{a}:*" for a in alts) + ")")
-    return " & ".join(groups)
-
-
-def _expand_plain(q: str) -> str:
-    """Plain expanded query for trigram similarity (first expansion per token)."""
-    return " ".join(_POI_ABBREV.get(t, [t])[0] for t in _search_tokens(q))
 
 
 # ── things nobody searches for ───────────────────────────────────────────────

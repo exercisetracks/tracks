@@ -42,3 +42,34 @@ class PoiSearch(Base):
     # expressible as a declarative Index. Left declared here as well, every
     # autogenerate would propose recreating them and every startup would drop
     # them again.
+
+
+class SearchWord(Base):
+    """Every word in a place's or a street's name, for correcting a search.
+
+    A typed word is checked against this list rather than against the names
+    themselves: "starbcks" is one letter from a word here, and finding that
+    word in 160 thousand is a few milliseconds, where comparing the whole
+    query to 1.4 million names by trigram took a third of a second and still
+    missed a typo in any name of two words or more. The corrected words then
+    go to the names' full-text index, which is fast.
+
+    `folded` is the word without accents ("pinon" for "piñon"), which is what
+    a query is matched on, since nobody types the accent. Rebuilt whole by
+    app.services.search_words when the places or streets change.
+    """
+    __tablename__ = "search_words"
+
+    word    = Column(Text, primary_key=True)
+    folded  = Column(Text, nullable=False)
+    # How many place names, and how many streets, carry the word: among
+    # corrections equally close, the common word is the likelier meant.
+    places  = Column(Integer, nullable=False, default=0)
+    streets = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        Index("idx_search_words_folded_trgm", "folded", postgresql_using="gin",
+              postgresql_ops={"folded": "gin_trgm_ops"}),
+        # Completing a half-typed word is a prefix match on `folded`.
+        Index("idx_search_words_folded_prefix", "folded", postgresql_ops={"folded": "text_pattern_ops"}),
+    )
