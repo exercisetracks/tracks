@@ -35,6 +35,12 @@ export function stopOf(feature) {
   return { lng, lat, name: p.name || feature.text || feature.place_name || "" };
 }
 
+/** The line under a suggestion: what it is, and the town it is in. */
+export function detail(feature) {
+  const p = feature?.properties || {};
+  return [p.category, p.context].filter(Boolean).join(" · ");
+}
+
 export default function StopField({ stop, placeholder, label, search, onPick, onClear }) {
   const [draft, setDraft] = useState(null);       // text being typed, or null when showing the stop
   const [hits, setHits] = useState([]);
@@ -104,8 +110,8 @@ export default function StopField({ stop, placeholder, label, search, onPick, on
                 onMouseEnter={() => setAt(k)}
                 className={`px-2 py-1 cursor-pointer ${k === at ? "bg-accent-50 dark:bg-accent-900/30" : ""}`}>
               <div className="text-[12px] text-slate-700 dark:text-slate-200 truncate">{h.stop.name || coords(h.stop)}</div>
-              {h.f.properties?.category && (
-                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">{h.f.properties.category}</div>
+              {detail(h.f) && (
+                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">{detail(h.f)}</div>
               )}
             </li>
           ))}

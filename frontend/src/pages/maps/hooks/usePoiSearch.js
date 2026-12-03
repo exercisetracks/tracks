@@ -37,6 +37,21 @@ export async function fetchMarks(map, query) {
   return api.searchPoi(query, IN_VIEW_LIMIT, searchBbox(map), { inView: true });
 }
 
+/**
+ * `ask`, but an answer overtaken by a newer question resolves to the newer
+ * answer instead. The geocoder shows answers in the order they arrive, so a
+ * slow answer for "sta" landing after the one for "starbucks" put the older
+ * list back under the newer text.
+ */
+export function newestOnly(ask) {
+  let newest = null;
+  return (...args) => {
+    const out = ask(...args).then((value) => (out === newest ? value : newest));
+    newest = out;
+    return out;
+  };
+}
+
 async function searchPoi(map, query, limit) {
   try {
     const bbox = getBbox(map);
@@ -195,12 +210,18 @@ export function usePoiSearch(map, ready, { onTyping, onPick } = {}) {
       return data;
     };
 
+    const ask = newestOnly((query, limit) => searchPoi(map, query, limit).then((data) => ({ query, data })));
+    const answer = async (query, limit) => {
+      const got = await ask(query, limit);
+      return listed(got.query.trim(), got.data);
+    };
+
     const geocoder = new MaplibreGeocoder(
       {
         // Suggestions: lightweight, small limit
-        getSuggestions: async (config) => listed(config.query.trim(), await searchPoi(map, config.query, 5)),
+        getSuggestions: (config) => answer(config.query, 5),
         // Forward geocode: full result, larger limit
-        forwardGeocode: async (config) => listed(config.query.trim(), await searchPoi(map, config.query, 10)),
+        forwardGeocode: (config) => answer(config.query, 10),
       },
       {
         maplibregl,

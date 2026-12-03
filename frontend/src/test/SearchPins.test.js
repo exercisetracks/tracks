@@ -7,7 +7,7 @@ vi.mock("@maplibre/maplibre-gl-geocoder/dist/maplibre-gl-geocoder.css", () => ({
 vi.mock("../api/client", () => ({ api: { searchPoi: vi.fn(() => Promise.resolve({ category: "cafes", features: [] })) } }));
 
 import { api } from "../api/client";
-import { fetchMarks, searchBbox } from "../pages/maps/hooks/usePoiSearch";
+import { fetchMarks, newestOnly, searchBbox } from "../pages/maps/hooks/usePoiSearch";
 
 const view = (w, s, e, n) => ({
   getBounds: () => ({ getWest: () => w, getSouth: () => s, getEast: () => e, getNorth: () => n }),
@@ -30,5 +30,25 @@ describe("search pins", () => {
     expect(limit).toBeLessThanOrEqual(50);
     expect(bbox).toBe("-0.5,9.5,2.5,12.5");
     expect(opts).toEqual({ inView: true });
+  });
+});
+
+// The geocoder shows answers in the order they arrive. A slow answer for an
+// earlier, shorter query landing last put its list back under the full query.
+describe("search answers", () => {
+  it("an answer overtaken by a newer question shows the newer answer", async () => {
+    const pending = {};
+    const ask = newestOnly((q) => new Promise((resolve) => { pending[q] = resolve; }));
+    const first = ask("sta");
+    const second = ask("starbucks");
+    pending.starbucks("for starbucks");
+    pending.sta("for sta");
+    expect(await second).toBe("for starbucks");
+    expect(await first).toBe("for starbucks");
+  });
+
+  it("an answer still the newest is shown as it is", async () => {
+    const ask = newestOnly(async (q) => `for ${q}`);
+    expect(await ask("cafe")).toBe("for cafe");
   });
 });

@@ -8,7 +8,7 @@ import StopField, { stopOf } from "../pages/maps/components/StopField";
 
 const cafe = {
   id: "poi.1", text: "Bean There", geometry: { type: "Point", coordinates: [-150.27, 40.02] },
-  properties: { name: "Bean There", category: "Cafe" },
+  properties: { name: "Bean There", category: "Cafe", context: "Fairview, ZZ" },
 };
 const house = {
   id: "address.2", geometry: { type: "Point", coordinates: [-150.26, 40.01] },
@@ -39,7 +39,8 @@ describe("a directions stop's field", () => {
     await type(input, "cafe");
     expect(search).toHaveBeenCalledWith("cafe");
     expect(screen.getByText("Bean There")).toBeTruthy();
-    expect(screen.getByText("Cafe")).toBeTruthy();
+    // What it is and the town it is in: two cafes of one name read differently.
+    expect(screen.getByText("Cafe · Fairview, ZZ")).toBeTruthy();
     expect(screen.getByText("123 Maple Street")).toBeTruthy();
   });
 
