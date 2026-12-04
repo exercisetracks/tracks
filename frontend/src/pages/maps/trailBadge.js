@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Canvas trail-emblem badge rendering + the MapLibre `styleimagemissing` handler.
-// The registry + icon/colour expressions live in trailLogos.js.
+// The icon/colour expressions live in trailLogos.js.
 
-import { byId, PREFIX, BADGE_PREFIX } from "./trailLogos";
+import { PREFIX, BADGE_PREFIX } from "./trailLogos";
 
 const IMG_PX = 96;
 export const ICON_PIXEL_RATIO = 3;
@@ -91,33 +91,37 @@ function _addImage(map, id, data) {
   try { map.addImage(id, data, { pixelRatio: ICON_PIXEL_RATIO }); } catch { /* headless */ }
 }
 
+// Which trails have a logo, asked once per page (routes/trail_logos.py).
+let _logos = null;
+function _logoIds() {
+  if (!_logos) {
+    _logos = fetch("/api/maps/trail-logos")
+      .then((r) => (r.ok ? r.json() : { ids: [] }))
+      .then((j) => new Set(j.ids || []))
+      .catch(() => new Set());
+  }
+  return _logos;
+}
+
 // Handle a `styleimagemissing` event for either id shape.
 export async function installMissingTrailLogo(map, id) {
   if (!id || map.hasImage(id)) return;
+  const curated = id.startsWith(PREFIX);
+  if (!curated && !id.startsWith(BADGE_PREFIX)) return;
 
-  // Data-driven fallback badge: tlbadge|<#color>|<ABBR>
-  if (id.startsWith(BADGE_PREFIX)) {
-    const [, color, abbr] = id.split("|");
-    _addImage(map, id, _badge(abbr || "", color || "#3f7a3f"));
-    return;
-  }
-
-  if (!id.startsWith(PREFIX)) return;
-  const slug = id.slice(PREFIX.length);
-  const t = byId[slug] || byId.generic;
-  // Add the curated canvas shield SYNCHRONOUSLY so the badge always renders on
-  // this paint pass; previously a 404'd PNG fetch made the fallback resolve too
-  // late and the major trails showed no shield at all.
-  _addImage(map, id, _badge(t.abbr, t.color));
-  // Best-effort upgrade to a real logo PNG if the backend actually has one.
-  if (t.logo) {
-    try {
-      const resp = await fetch(`/api/maps/trail-logos/${slug}.png`);
-      if (resp.ok) {
-        const bmp = await createImageBitmap(await resp.blob());
-        if (map.hasImage(id)) map.updateImage(id, bmp);
-        else map.addImage(id, bmp, { pixelRatio: ICON_PIXEL_RATIO });
-      }
-    } catch { /* keep the curated canvas badge */ }
-  }
+  // `traillogo-<id>|<#color>|<ABBR>` or `tlbadge|<#color>|<ABBR>`.
+  const [head, color, abbr] = id.split("|");
+  // The badge goes in SYNCHRONOUSLY so a shield always renders on this paint
+  // pass; waiting on a logo that 404s left the major trails with none.
+  _addImage(map, id, _badge(abbr || "", color || "#3f7a3f"));
+  if (!curated) return;
+  const slug = head.slice(PREFIX.length);
+  if (!/^[a-z0-9-]+$/.test(slug) || !(await _logoIds()).has(slug)) return;
+  try {
+    const resp = await fetch(`/api/maps/trail-logos/${slug}.png`);
+    if (!resp.ok) return;
+    const bmp = await createImageBitmap(await resp.blob());
+    if (map.hasImage(id)) map.updateImage(id, bmp);
+    else map.addImage(id, bmp, { pixelRatio: ICON_PIXEL_RATIO });
+  } catch { /* keep the badge */ }
 }

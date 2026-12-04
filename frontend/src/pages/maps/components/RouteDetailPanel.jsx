@@ -85,18 +85,55 @@ export default function RouteDetailPanel({ routeId, sectionId, imperial, onClose
           <ElevationProfileCard profile={prof} imperial={imperial} />
         )}
 
-        {/* Section chips */}
+        {/* Section chips: the official sections in trail order, a label where
+            each group (state, region) begins, then the alternates apart. A
+            section OpenStreetMap does not have yet is listed so the trail reads
+            whole, but cannot be opened: there is no line to profile. */}
         {sections.length > 1 && (
-          <div className="mt-1.5 flex gap-1 overflow-x-auto pb-1 -mx-1 px-1">
-            {sections.map((s) => (
-              <button key={s.id} type="button" aria-pressed={s.id === activeSection}
-                onClick={() => setActiveSection(s.id)} className="bar-pill shrink-0">
-                {s.name} <span className="opacity-60">{km(s.distance_m)}</span>
-              </button>
-            ))}
-          </div>
+          <>
+            <SectionRow items={sections.filter((s) => !s.alternate)} activeSection={activeSection}
+              onPick={setActiveSection} km={km} />
+            {sections.some((s) => s.alternate) && (
+              <SectionRow label="Alternates" items={sections.filter((s) => s.alternate)}
+                activeSection={activeSection} onPick={setActiveSection} km={km} />
+            )}
+          </>
         )}
       </div>
+    </div>
+  );
+}
+
+// One scrolling row of section pills, with a small label wherever the group
+// changes. The length shown is the mapped one; when the trail's own figure
+// differs by more than a tenth, both are given, so a gap in the map reads as a
+// gap rather than as a short section.
+export function SectionRow({ label, items, activeSection, onPick, km }) {
+  return (
+    <div className="mt-1.5 flex items-center gap-1 overflow-x-auto pb-1 -mx-1 px-1">
+      {label && <span className="field-label shrink-0 mr-1">{label}</span>}
+      {items.map((s, i) => {
+        const groupStart = s.group && s.group !== items[i - 1]?.group;
+        const off = s.official_m && s.distance_m
+          && Math.abs(s.distance_m - s.official_m) > 0.1 * s.official_m;
+        return (
+          <span key={s.id} className="contents">
+            {groupStart && <span className="field-label shrink-0 ml-1 mr-0.5">{s.group}</span>}
+            {s.mapped === false ? (
+              <button type="button" disabled className="bar-pill shrink-0 opacity-50"
+                title="Not in OpenStreetMap yet">
+                {s.name} <span className="opacity-60">{s.official_m ? km(s.official_m) : "unmapped"}</span>
+              </button>
+            ) : (
+              <button type="button" aria-pressed={s.id === activeSection}
+                onClick={() => onPick(s.id)} className="bar-pill shrink-0"
+                title={off ? `${km(s.distance_m)} mapped of ${km(s.official_m)}` : undefined}>
+                {s.name} <span className="opacity-60">{km(s.distance_m)}</span>
+              </button>
+            )}
+          </span>
+        );
+      })}
     </div>
   );
 }

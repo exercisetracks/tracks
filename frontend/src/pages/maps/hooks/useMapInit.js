@@ -324,7 +324,7 @@ export function useMapInit(containerRef) {
       }
 
       // Generate long-trail emblem badges on demand the first time the route-icon
-      // layer asks for them (keyed off the trail name; see trailLogos.js).
+      // layer asks for them (keyed off the trail the tiles say; see trailLogos.js).
       instance.on("styleimagemissing", (e) => installMissingTrailLogo(instance, e.id));
 
       instance.on("load", () => {
