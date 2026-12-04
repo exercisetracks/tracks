@@ -36,12 +36,13 @@ def fetch_trail_ways(bbox: tuple[float, float, float, float], timeout: int = 180
 
 
 def fetch_routes(bbox: tuple[float, float, float, float], timeout: int = 180,
-                 networks: str | None = None) -> list[dict]:
+                 networks: str | None = None, run=None) -> list[dict]:
     """Fetch hiking/foot route relations (with member geometry) in bbox.
 
     `networks` is an optional Overpass regex (e.g. "iwn|nwn|rwn") restricting to
     importance classes — used by the global build to skip the huge `lwn` set.
     None keeps the per-region behaviour (local extract, any network).
+    `run(query, timeout)` asks one mirror (overpass_client.spread).
     """
     if networks is None:
         reg = osm_source.region_elements(bbox)
@@ -53,7 +54,7 @@ def fetch_routes(bbox: tuple[float, float, float, float], timeout: int = 180,
     # `out geom;` (NOT `out geom tags;` — that suppresses member geometry).
     q = (f'[out:json][timeout:160];'
          f'(relation["route"~"^(hiking|foot)$"]{net}({s},{w},{n},{e}););out geom;')
-    return _overpass(q, timeout)
+    return (run or _overpass)(q, timeout)
 
 
 def fetch_trail_ways_chunked(bbox) -> list[dict]:

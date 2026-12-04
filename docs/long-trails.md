@@ -24,11 +24,24 @@ into the sections hikers know, and how both clients draw a trail's emblem.
 ## How a build runs
 
 `build_global_routes` fetches every registry trail from Overpass by its
-`regex` inside its `bbox`, merges what matched into one trail, and cuts it
-into sections. Then it sweeps the rest of the US for long national and
-regional routes, which keep their OSM names and get no logo. Each step's
-fetch is kept in `.routes-build/`, so a restarted server resumes where it
-stopped rather than starting the hour-long crawl again.
+`regex` inside its `bbox`, then sweeps the rest of the US for long national
+and regional routes, which keep their OSM names and get no logo. Each trail
+is merged into one and cut into sections.
+
+The fetches are spread over the Overpass mirrors (`overpass_client.spread`),
+one query at a time on each. A fetch that fails goes to another mirror, and
+one left waiting on a slow mirror for 90 s is sent to an idle one too. The
+first crawl takes half an hour to an hour, depending on how many mirrors are
+healthy.
+
+Each fetch is kept, gzipped, in `.routes-build/` on the map volume, and
+reused by any build in the next 30 days. So a build after a code change or
+a `ROUTES_FORMAT` bump re-cuts and re-tiles in a minute or two, and a trail
+added to the registry is the only one fetched. A fetch older than that is
+made again. If it fails, the old copy is used rather than losing the trail.
+Changing a trail's `regex` or `bbox` fetches it again, and copies no build
+used are dropped. A map-data reset forgets them all. Elevation profiles are
+carried over for sections whose line did not change.
 
 The result is `master_routes.pmtiles`, plus one JSON file per trail in
 `map-data/routes/` holding its sections for the detail sheet. Those files are

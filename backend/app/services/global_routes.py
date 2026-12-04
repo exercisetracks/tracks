@@ -12,6 +12,8 @@ regions. Each route's per-section geometry is persisted for click-to-detail.
 from __future__ import annotations
 
 import fcntl
+import gzip
+import hashlib
 import json
 import logging
 import os
@@ -25,7 +27,7 @@ from pathlib import Path
 
 
 from app.config import settings
-from app.services.overpass_client import POLITE_DELAY_S, _split_bbox
+from app.services.overpass_client import OVERPASS_MIRRORS, _split_bbox, spread
 from app.services.route_geometry import _assemble_coords, _coords_length_m
 from app.services.route_hierarchy import (
     _relation_to_trail, _trail_to_features, fetch_route_hierarchy, merge_trails, osm_sections,
@@ -52,10 +54,28 @@ def write_route_index(entry: dict) -> None:
     """Persist one route's section geometry/distances for the detail endpoint.
 
     Into a directory of its own until the build finishes, so the trails on
-    the map can still be opened while the next build runs (an hour or more)."""
+    the map can still be opened while the next build runs."""
+    _carry_profiles(entry)
     d = _building_index_dir()
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{entry['id']}.json").write_text(json.dumps(entry, separators=(",", ":")))
+
+
+def _carry_profiles(entry: dict) -> None:
+    """Give each section the elevation profile it had in the index in use,
+    where its line is unchanged. Sampling the elevation of every section in
+    the world takes minutes after each build, and most sections are the same
+    line as last time."""
+    try:
+        old = json.loads((_routes_index_dir() / f"{entry['id']}.json").read_text())
+    except (OSError, ValueError):
+        return
+    before = {sec.get("id"): sec for sec in old.get("sections", [])}
+    for sec in entry.get("sections", []):
+        prev = before.get(sec.get("id"))
+        if (prev and prev.get("profile") is not None and sec.get("profile") is None
+                and prev.get("coords") == sec.get("coords")):
+            sec["profile"] = prev["profile"]
 
 
 def _name_prefix(name: str) -> str:
@@ -68,13 +88,16 @@ def _name_prefix(name: str) -> str:
     return n.strip()
 
 
-# Each fetch's result, kept until the build finishes, so a build cut short
-# picks up where it stopped. The build is a crawl of the whole world through
-# Overpass, an hour or more when the mirrors are slow, and it began again from
-# the first trail on every restart: on a server restarted more often than
-# that, the long trails never arrived. Results older than this are fetched
-# again, so a build resumed long after is not stitched from stale data.
-_STEP_MAX_AGE_S = 7 * 86400
+# Each fetch's result, kept on the map volume from one build to the next.
+# The build is a crawl of the whole world through Overpass, an hour or more
+# when the mirrors are slow. It once began again from the first trail on
+# every restart, so a server restarted more often than that never got its
+# long trails; and the results were dropped once a build finished, so every
+# later build (a change of format, a trail added to the registry) crawled the
+# whole world again to cut and draw trails it already had. Now a result
+# younger than this is used as it is, and a build after a code change takes
+# minutes; an older one is fetched again, so trails follow OSM's edits.
+_FRESH_S = 30 * 86400
 
 
 def _steps_dir() -> Path:
@@ -82,7 +105,8 @@ def _steps_dir() -> Path:
 
 
 def forget_partial_build() -> None:
-    """Drop a cut-short build's results: the next one starts afresh."""
+    """Drop every kept fetch: the next build asks OSM for everything again.
+    For a map-data reset, which is for data gone wrong."""
     shutil.rmtree(_steps_dir(), ignore_errors=True)
 
 
@@ -90,37 +114,59 @@ class BuildSuperseded(Exception):
     """A map-data reset asked for this build to stop."""
 
 
-def _step(key: str, fetch, halt=lambda: None):
-    """`fetch()`'s result, from an earlier run of this build if it got that
-    far. A fetch that raises is not kept, so it is tried again next time.
-    Nor is one that finished after a reset stopped the build: the reset
-    forgot the kept steps, and this one would slip back in after it."""
-    path = _steps_dir() / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', key)}.json"
+def _step_path(key: str) -> Path:
+    return _steps_dir() / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', key)}.json.gz"
+
+
+def _age(key: str) -> float | None:
+    """How long ago a kept fetch was made, in seconds; None if none is kept."""
     try:
-        if time.time() - path.stat().st_mtime < _STEP_MAX_AGE_S:
-            return json.loads(path.read_text())
-    except (OSError, ValueError):
-        pass
-    halt()
-    result = fetch()
-    halt()
+        return time.time() - _step_path(key).stat().st_mtime
+    except OSError:
+        return None
+
+
+def _kept(key: str):
+    """A kept fetch, or None."""
+    try:
+        with gzip.open(_step_path(key), "rt") as f:
+            return json.load(f)
+    except (OSError, ValueError, EOFError):
+        return None
+
+
+def _keep(key: str, result) -> None:
+    """Gzipped: the raw geometry of every trail in the world is a few hundred
+    megabytes as JSON, a fifth of that compressed."""
+    path = _step_path(key)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(result))
+        with gzip.open(tmp, "wt", compresslevel=5) as f:
+            json.dump(result, f, separators=(",", ":"))
         tmp.replace(path)
     except OSError as exc:
         logger.warning("Could not keep long-trail step %s: %s", key, exc)
-    return result
 
 
-def _polite(fetch):
-    """A fetch that waits its turn with the Overpass mirrors first. Only
-    fetches wait: a step read back from an earlier run asks nobody."""
-    def run():
-        time.sleep(POLITE_DELAY_S)
-        return fetch()
-    return run
+def _key(kind: str, name: str, *query) -> str:
+    """A fetch's key names what it asks for, so a trail whose pattern or box
+    changes in the registry is fetched again rather than read back."""
+    digest = hashlib.sha1(json.dumps(query).encode()).hexdigest()[:10]
+    return f"{kind}-{name}-{digest}"
+
+
+def _prune_steps(keep: set[str]) -> None:
+    """Drop kept fetches this build had no use for (a trail taken out of the
+    registry, a pattern since changed), and the uncompressed steps of builds
+    from before they were kept."""
+    wanted = {_step_path(k).name for k in keep}
+    try:
+        for f in _steps_dir().iterdir():
+            if f.name not in wanted:
+                f.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _long_candidates(els: list[dict]) -> list[dict]:
@@ -148,8 +194,8 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
     """Fetch + tile long routes across `bbox` (z3-12). Returns feature count.
 
     Raises BuildSuperseded between steps once `cancelled()` is true. A fetch
-    already sent to Overpass is let finish (it cannot be called back), so a
-    stop takes effect within one request, a few minutes at worst."""
+    already sent to Overpass is left to finish unheard (it cannot be called
+    back), and the build stops at once."""
     def _halt():
         if cancelled():
             raise BuildSuperseded()
@@ -176,18 +222,44 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
         write_route_index(entry)
         return len(line_feats)
 
+    # ── Fetch what is not kept from a recent build: every curated trail by
+    #    name, then the broad network sweep (iwn/nwn/rwn), length-filtered. ──
+    curated_keys = [_key("curated", t.id, t.regex, t.bbox) for t in TRAILS]
+    cells = _split_bbox(bbox, GLOBAL_ROUTE_CELL_DEG)
+    cell_keys = [_key("cell", "_".join(f"{v:.3f}" for v in cell), cell, GLOBAL_ROUTE_NETWORKS)
+                 for cell in cells]
+    jobs = {}
+    for key, t in zip(curated_keys, TRAILS):
+        jobs[key] = lambda run, t=t: fetch_route_hierarchy(t.regex, t.bbox, run=run)
+    for key, cell in zip(cell_keys, cells):
+        jobs[key] = lambda run, cell=cell: _long_candidates(
+            fetch_routes(cell, networks=GLOBAL_ROUTE_NETWORKS, run=run))
+    _halt()
+    stale = {k: f for k, f in jobs.items() if (age := _age(k)) is None or age >= _FRESH_S}
+    fetched = 0
+
+    def _fetched(key, result):
+        nonlocal fetched
+        _keep(key, result)
+        fetched += 1
+        _report(round(fetched / len(stale) * 75), f"fetching trails {fetched}/{len(stale)}")
+
+    if stale:
+        logger.info("Long trails: fetching %d of %d from OSM, the rest kept from the last build",
+                    len(stale), len(jobs))
+        failed = spread(stale, mirrors=OVERPASS_MIRRORS, cancelled=cancelled, on_result=_fetched)
+        _halt()
+        for key, exc in failed.items():
+            # The last good copy, however old, rather than no trail at all.
+            logger.warning("Long-trail fetch %s failed (%s)%s", key, exc,
+                           "; using the copy from an earlier build" if _age(key) is not None else "")
+    _report(75, "cutting trails…")
+
     # ── Curated famous thru-hikes FIRST, each merged to one trail under its
     #    canonical name. Mark every matched relation id seen so the sweep skips it. ──
-    for j, curated in enumerate(TRAILS):
-        try:
-            trails = _step(f"curated-{curated.name}",
-                           _polite(lambda t=curated: fetch_route_hierarchy(t.regex, t.bbox)),
-                           _halt)
-        except BuildSuperseded:
-            raise
-        except Exception as exc:
-            logger.warning("Curated trail '%s' failed: %s", curated.name, exc)
-            continue
+    for j, (key, curated) in enumerate(zip(curated_keys, TRAILS)):
+        _halt()
+        trails = _kept(key)
         if not trails:
             continue
         for t in trails:
@@ -199,28 +271,16 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
         added = _emit(merged, curated_sections(curated, merged))
         logger.info("Curated %d/%d '%s': %d roots, +%d ways",
                     j + 1, len(TRAILS), curated.name, len(trails), added)
-        _report(round((j + 1) / len(TRAILS) * 40), f"famous trails {j + 1}")
 
-    # ── Broad network sweep (iwn/nwn/rwn), length-filtered. Collect survivors,
-    #    then prefix-group so any still-fragmented trail unifies under its name. ──
-    cells = _split_bbox(bbox, GLOBAL_ROUTE_CELL_DEG)
+    # Collect the sweep's survivors, then prefix-group so any still-fragmented
+    # trail unifies under its name.
     survivors: list[dict] = []
-    for i, cell in enumerate(cells):
-        try:
-            cands = _step("cell-" + "_".join(f"{v:.3f}" for v in cell), _polite(
-                lambda cell=cell: _long_candidates(fetch_routes(cell, networks=GLOBAL_ROUTE_NETWORKS))),
-                _halt)
-        except BuildSuperseded:
-            raise
-        except Exception as exc:
-            logger.warning("Sweep cell %d/%d failed: %s", i + 1, len(cells), exc)
-            continue
-        for c in cands:
+    for key in cell_keys:
+        for c in _kept(key) or []:
             if c["rid"] in seen:
                 continue
             seen.add(c["rid"])
             survivors.append(c["trail"])
-        _report(40 + round((i + 1) / len(cells) * 40), f"trail networks {i + 1}/{len(cells)}")
 
     for canonical, group in _group_by_prefix(survivors):
         _emit(merge_trails(group, canonical) if len(group) > 1 else group[0])
@@ -233,7 +293,7 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
     _report(80, "writing tiles…")
     _write_tiles(feats, output_path, min_zoom, max_zoom, _report)
     _halt()
-    forget_partial_build()
+    _prune_steps(set(jobs))
     _report(100, "done")
     return len(feats)
 
@@ -439,8 +499,9 @@ def start_global_routes_build() -> bool:
         global_download_tracker.register("routes", "Building long-trail overview", "")
         global_download_tracker.start("routes")
         try:
-            # The crawl holds every long trail in the world in memory and
-            # tiles them, an hour or more: in a process of its own, not the
+            # The build holds every long trail in the world in memory and
+            # tiles them (after a crawl of up to an hour the first time):
+            # in a process of its own, not the
             # web server's (machine.run_in_child says why).
             code = (machine.run_in_child(_build_into, str(tmp), ticket) if IN_CHILD
                     else _build_into(str(tmp), ticket))

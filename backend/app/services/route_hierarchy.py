@@ -25,12 +25,14 @@ from app.services.route_geometry import (
 from app.services.route_registry import BADGE_INTERVAL_M, ROUTE_MIN_ZOOM, route_identity
 
 
-def fetch_route_hierarchy(name_regex: str, bbox, timeout: int = 220) -> list[dict]:
+def fetch_route_hierarchy(name_regex: str, bbox, timeout: int = 220, run=None) -> list[dict]:
     """Fetch matched route relations + their full descendant tree + all ways.
 
     Returns one dict per top-level (root) relation::
         {"id", "name", "network", "sections": [{"id","name","ways":[…]}, …]}
     Descends ~4 nesting levels (enough for national → state → segment → ways).
+    `run(query, timeout)` asks one mirror (overpass_client.spread); by
+    default every mirror is raced.
     """
     w, s, e, n = bbox
     q = (
@@ -42,7 +44,7 @@ def fetch_route_hierarchy(name_regex: str, bbox, timeout: int = 220) -> list[dic
         'rel(r.p2)->.p3; .p3 out body;'
         '(way(r.p0); way(r.p1); way(r.p2); way(r.p3);); out geom;'
     )
-    els = _overpass(q, timeout)
+    els = (run or _overpass)(q, timeout)
     rels = {el["id"]: el for el in els if el.get("type") == "relation"}
     ways = {el["id"]: el for el in els if el.get("type") == "way"}
     child_ids = {m.get("ref") for r in rels.values() for m in (r.get("members") or [])
