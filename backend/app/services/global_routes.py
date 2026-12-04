@@ -288,7 +288,9 @@ def _fetch(stale: list[Trail], keys: dict[str, str], cancelled, report) -> None:
     by_name = [t for t in stale if t.id not in found
                and (t.id not in lost or _age(keys[t.id]) is None)]
     for t in by_name:
-        if osm_ids(t.id):
+        # Only a batch that answered can say a relation is gone; a failed
+        # one says nothing about OSM.
+        if osm_ids(t.id) and t.id not in lost:
             logger.info("Long trail '%s': its relations are gone from OSM, found by name instead"
                         " (app.scripts.trail_ids brings the ids up to date)", t.name)
     named = 0

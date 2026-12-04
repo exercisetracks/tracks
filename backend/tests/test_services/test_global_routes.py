@@ -124,6 +124,21 @@ def test_a_failed_batch_is_found_by_name(crawl, tmp_path):
     assert _drawn(tmp_path) == "2"
 
 
+def test_a_failed_batch_is_not_reported_as_relations_gone(crawl, tmp_path, caplog):
+    """A mirror's 502 said every trail in the batch had vanished from OSM,
+    sending whoever read the log to look up ids that were fine."""
+    crawl["fail"].add("b")
+    with caplog.at_level("INFO", logger="app.services.global_routes"):
+        _build(tmp_path)
+    assert "gone from OSM" not in caplog.text
+    crawl["fail"].clear()
+    crawl["gone"].add("a")
+    crawl["osm"]["a"] = [9]   # a changed entry, so it is fetched again
+    with caplog.at_level("INFO", logger="app.services.global_routes"):
+        _build(tmp_path)
+    assert "'Trail A': its relations are gone" in caplog.text
+
+
 def test_a_fetch_that_failed_is_tried_again(crawl, tmp_path):
     """A failure kept as a result would leave that trail out of every
     build until it aged out."""
