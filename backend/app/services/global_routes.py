@@ -251,6 +251,13 @@ def build_global_routes(output_path, min_zoom: int = 3, max_zoom: int = 12, prog
     _write_tiles(feats, output_path, min_zoom, max_zoom, _report)
     _halt()
     _prune_steps(set(keys.values()))
+    # Trails no build has ever fetched (a fetch failed with no earlier copy):
+    # the refresh tries them again in a day rather than a month. A trail
+    # fetched and found empty is not one of them.
+    missing = [t.id for t in TRAILS if _age(keys[t.id]) is None]
+    if missing:
+        logger.warning("Long trails not fetched, tried again in a day: %s", ", ".join(missing))
+    _missing_path().write_text(json.dumps(missing))
     _report(100, "done")
     return len(feats)
 
@@ -414,10 +421,17 @@ _REFRESH_S = 30 * 86400
 # How often a running server looks: the build can come due, or fail and want
 # another try, long after the last restart.
 _CHECK_S = 6 * 3600
+# A build that could not fetch some trail is made again after this long; the
+# rest come from the kept fetches, so the retry asks OSM for those alone.
+_RETRY_S = 86400
 
 
 def _format_path() -> Path:
     return Path(settings.map_data_dir) / "master_routes.format"
+
+
+def _missing_path() -> Path:
+    return Path(settings.map_data_dir) / "master_routes.missing"
 
 
 def _swap_in_index() -> None:
@@ -442,8 +456,17 @@ def routes_current() -> bool:
         return False
 
 
+def _retry_due() -> bool:
+    """The last build left trails unfetched, a day or more ago."""
+    try:
+        path = _missing_path()
+        return bool(json.loads(path.read_text())) and time.time() - path.stat().st_mtime >= _RETRY_S
+    except (OSError, ValueError):
+        return False
+
+
 def _refresh_due(maps_on) -> bool:
-    return bool(maps_on()) and not routes_current()
+    return bool(maps_on()) and (not routes_current() or _retry_due())
 
 
 def keep_fresh(maps_on) -> None:

@@ -231,6 +231,42 @@ def test_long_trails_a_month_old_are_built_again(monkeypatch, tmp_path):
     assert not global_routes.routes_current()
 
 
+def _routes_current(tmp_path):
+    global_routes.routes_path().write_text("tiles")
+    global_routes._format_path().write_text(str(global_routes.ROUTES_FORMAT))
+
+
+def test_a_trail_that_could_not_be_fetched_is_tried_again_in_a_day(crawl, tmp_path):
+    """With every mirror down, a trail never fetched before stayed off the
+    map until the monthly refresh."""
+    crawl["fail"].update({"b", "B"})
+    _build(tmp_path)
+    _routes_current(tmp_path)
+    assert not global_routes._refresh_due(lambda: True), "not straight away"
+    then = time.time() - 86400 - 60
+    os.utime(global_routes._missing_path(), (then, then))
+    assert global_routes._refresh_due(lambda: True)
+
+    crawl["fail"].clear()
+    _build(tmp_path)
+    assert not global_routes._retry_due(), "a build that got every trail asks for no retry"
+
+
+def test_a_trail_found_empty_is_not_retried(crawl, tmp_path):
+    """A trail not in OSM yet would have rebuilt every trail once a day,
+    for ever, to find it still missing."""
+    crawl["gone"].add("b")
+    real = global_routes.fetch_route_hierarchy
+    global_routes.fetch_route_hierarchy = lambda regex, bbox, run=None: []
+    try:
+        _build(tmp_path)
+    finally:
+        global_routes.fetch_route_hierarchy = real
+    then = time.time() - 2 * 86400
+    os.utime(global_routes._missing_path(), (then, then))
+    assert not global_routes._retry_due()
+
+
 def test_nothing_is_fetched_before_the_admin_turns_maps_on(monkeypatch, tmp_path):
     """A fresh install called out to the Overpass mirrors at its first start,
     before anyone had chosen to have maps."""

@@ -58,8 +58,9 @@ def main(argv: list[str]) -> int:
             print(f"{t.id}: fetch failed ({failed.get(t.id)}), kept as it was")
             continue
         if not roots:
-            print(f"{t.id}: nothing in OSM")
-            known.pop(t.id, None)
+            # Kept: a mirror whose database is broken can answer with nothing,
+            # and stale ids cost only the build's fallback to the name search.
+            print(f"{t.id}: nothing found, {'ids kept as they were' if t.id in known else 'no ids'}")
             continue
         known[t.id] = sorted(r["id"] for r in roots)
         if len(roots) > 3:

@@ -41,7 +41,9 @@ one left waiting on a slow mirror for 90 s is sent to an idle one too.
 Nothing is fetched until the admin turns maps on (`map_enabled`); turning
 them on starts the first build. After that the server checks every six
 hours and builds again once the archive is a month old
-(`global_routes.keep_fresh`). The data is never bundled with a release: each
+(`global_routes.keep_fresh`). A trail that could not be fetched and has no
+earlier copy is listed in `master_routes.missing`, and the build is made
+again a day later for it; the rest come from the kept fetches. The data is never bundled with a release: each
 server builds its own, so it keeps up with OSM on its own.
 
 Each fetch is kept, gzipped, in `.routes-build/` on the map volume, and
