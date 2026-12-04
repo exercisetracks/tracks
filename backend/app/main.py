@@ -32,7 +32,7 @@ from app.calculators.user_stats import recalculate_auto_values
 from app.config import settings
 from app.database import SessionLocal, engine
 from app.middleware.caching import CacheControlMiddleware
-from app.routes import capabilities, contours, fonts, sprite, map_style, map_packs, regions, routes_api, tiles, poi as poi_routes, gnis as gnis_routes, trail_logos, courses_api, version as version_routes
+from app.routes import capabilities, contours, fonts, sprite, map_style, map_packs, regions, routes_api, tiles, poi as poi_routes, gnis as gnis_routes, courses_api, version as version_routes
 from app.models.activity import User
 from app.models.user_settings import UserSettings
 from app.seed import seed_all
@@ -575,7 +575,6 @@ from app.routes.waypoints_sync import waypoint_sync_router  # noqa: E402
 app.include_router(waypoint_sync_router)              # sync-secret guarded, like course_sync_router
 app.include_router(fonts.router)             # public, fetched by MapLibre
 app.include_router(sprite.router)            # public, fetched by MapLibre
-app.include_router(trail_logos.router)       # public, fetched by MapLibre (emblems)
 app.include_router(tiles.router)             # public, fetched by frontend for cache busting
 app.include_router(map_style.router)          # public, the style document both clients render from
 app.include_router(contours.router,          dependencies=_auth_dep)  # contour regeneration trigger

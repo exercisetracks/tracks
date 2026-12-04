@@ -3,33 +3,21 @@
 // Long-trail emblem and colour expressions.
 //
 // Each long-trail feature carries what it is drawn with, baked by the tile
-// build from the backend's trail registry (trail_registry.py): `trail_id` for
-// a curated trail (empty for any other route), `color` and `abbr`. This file
-// used to keep its own list of famous trails and match route names against
-// it by substring, which drifted from the backend's and caught names it
-// should not ("nct" is in "Junction"); the tiles now say which trail a line
-// is, so there is no second list to keep.
-//
-// The canvas badge and the styleimagemissing handler live in trailBadge.js.
-// Two icon-image id shapes flow through MapLibre's `styleimagemissing` event:
-//   traillogo-<id>|<#color>|<ABBR>  curated trail → its logo PNG if it has
-//                                   one, a badge in its colour until then
-//   tlbadge|<#color>|<ABBR>         any other route → a badge from its props
+// build from the backend's trail registry (trail_registry.py): `trail_id`,
+// `color` and `abbr`. Every trail's emblem is in the sprite as
+// `traillogo-<trail_id>` (backend sprite_builder/emblems.py): its logo, or a
+// shield in its colour with its letters. They were drawn here at runtime by a
+// missing-image handler, with a second copy on the phone that drifted from
+// this one and could not fetch logos away from the server; in the sprite they
+// are one drawing, and travel in the phone's offline assets pack.
 
-export const PREFIX = "traillogo-";
-export const BADGE_PREFIX = "tlbadge|";
-
-const COLOR = ["coalesce", ["get", "color"], "#3f7a3f"];
-const ABBR = ["coalesce", ["get", "abbr"], ""];
 const TRAIL_ID = ["coalesce", ["get", "trail_id"], ""];
 
-// MapLibre `icon-image`: a curated trail's logo id, else a badge id. The
-// colour and letters ride in the id so the handler can draw the badge at once
-// without a lookup, before (or instead of) the logo.
+// MapLibre `icon-image`: the trail's emblem from the sprite. A route with no
+// trail id (an archive from before the registry was the whole list) gets
+// none rather than a missing-image warning per badge.
 export function routeIconExpression() {
-  return ["case", ["!=", TRAIL_ID, ""],
-    ["concat", PREFIX, TRAIL_ID, "|", COLOR, "|", ABBR],
-    ["concat", BADGE_PREFIX, COLOR, "|", ABBR]];
+  return ["case", ["!=", TRAIL_ID, ""], ["concat", "traillogo-", TRAIL_ID], ""];
 }
 
 // `line-color`: the trail's colour as baked into its tiles.

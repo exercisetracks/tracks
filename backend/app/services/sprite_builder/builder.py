@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Orchestration: build both @1x/@2x sheets, version-gate, run off-thread.
 
-A ``{SPRITE_NAME}.version`` sidecar holding :data:`BUILD_VERSION` makes re-runs
-cheap — the sheet is rebuilt only when the symbol code version changes or an
-output file is missing. ``build_sprite_async`` is the lifespan entry point.
+A ``{SPRITE_NAME}.version`` sidecar holding :data:`BUILD_VERSION` and the
+trail emblems' digest makes re-runs cheap — the sheet is rebuilt only when the
+symbol code, a trail's emblem or a logo changes, or an output file is missing. ``build_sprite_async`` is the lifespan entry point.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import threading
 from app.services.sprite_builder.atlas import (
     _load_base_icons, _pack, _render_glyph, _render_pattern,
 )
+from app.services.sprite_builder.emblems import emblem_digest, emblem_images
 from app.services.sprite_builder.palette import (
     BUILD_VERSION, ICON_PX, PATTERN_PX, SPRITE_NAME, _sprite_dir,
 )
@@ -31,6 +32,7 @@ def _build_ratio(ratio: int) -> None:
         images[name] = _render_glyph(fn, ICON_PX * ratio, normalise=name not in FIXED_SIZE)
     for name, fn in PATTERNS.items():
         images[name] = _render_pattern(fn, PATTERN_PX * ratio)
+    images.update(emblem_images(ratio))
 
     sheet, manifest = _pack(images, ratio)
     sd = _sprite_dir()
@@ -72,12 +74,18 @@ def sprite_version() -> str | None:
     return _version_cache[1]
 
 
+def _wanted_version() -> str:
+    """The code's version and the trail emblems': a trail added to the
+    registry, or a logo dropped in by an admin, rebuilds the sheet."""
+    return f"{BUILD_VERSION}:{emblem_digest()}"
+
+
 def _is_current() -> bool:
     sd = _sprite_dir()
     ver = sd / f"{SPRITE_NAME}.version"
     if not all((sd / n).is_file() for n in SHEET_FILES):
         return False
-    return ver.is_file() and ver.read_text().strip() == BUILD_VERSION
+    return ver.is_file() and ver.read_text().strip() == _wanted_version()
 
 
 def build_sprite(force: bool = False) -> None:
@@ -87,7 +95,7 @@ def build_sprite(force: bool = False) -> None:
     try:
         _build_ratio(1)
         _build_ratio(2)
-        (_sprite_dir() / f"{SPRITE_NAME}.version").write_text(BUILD_VERSION)
+        (_sprite_dir() / f"{SPRITE_NAME}.version").write_text(_wanted_version())
         logger.info("Built USGS sprite (%d symbols, %d patterns)",
                     len(SYMBOLS), len(PATTERNS))
     except Exception:

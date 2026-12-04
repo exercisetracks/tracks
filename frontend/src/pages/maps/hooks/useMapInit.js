@@ -8,7 +8,6 @@ import { buildStyle, MERGED_SOURCE } from "../style";
 import { buildSourceUrl, buildDemSources } from "../style/sources";
 import { buildHillshade, hillshadeBeforeId } from "../style/layers/hillshade";
 import { spriteBase, spriteVersion } from "../utils/sprite";
-import { installMissingTrailLogo } from "../trailBadge";
 import { MAX_PITCH } from "./use3D";
 import { setTileVersions, versionedTileUrl } from "../tileVersions";
 import { withLayerToggles } from "./useLayerToggles";
@@ -322,10 +321,6 @@ export function useMapInit(containerRef) {
         instance.on("pitch", syncScaleVis);
         syncScaleVis();
       }
-
-      // Generate long-trail emblem badges on demand the first time the route-icon
-      // layer asks for them (keyed off the trail the tiles say; see trailLogos.js).
-      instance.on("styleimagemissing", (e) => installMissingTrailLogo(instance, e.id));
 
       instance.on("load", () => {
         loadedRef.current = true;

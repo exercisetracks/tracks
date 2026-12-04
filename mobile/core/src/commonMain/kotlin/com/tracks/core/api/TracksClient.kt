@@ -509,13 +509,6 @@ class TracksClient(
     suspend fun spriteSheet(): ByteArray =
         http.get(url("/sprite/usgs.png")).body()
 
-    /** `{"ids": [...]}`: the trails this server has an emblem for. */
-    suspend fun trailLogoManifest(): String =
-        http.get(url("/maps/trail-logos")).bodyAsText()
-
-    suspend fun trailLogo(id: String): ByteArray =
-        http.get(url("/maps/trail-logos/$id.png")).body()
-
     suspend fun mapStyleJson(): String =
         styleDocument(http.get(url(Endpoints.MAP_STYLE)) { parameter("base_url", origin()) })
 

@@ -88,7 +88,7 @@ def test_a_known_trail_id_settles_its_identity():
 def test_every_bundled_logo_belongs_to_a_trail():
     """A logo is found by its trail's id; renaming an id would leave the
     logo in the image and the trail with a plain badge."""
-    from app.routes.trail_logos import _BUNDLED
+    from app.services.sprite_builder.emblems import _BUNDLED
     ids = {t.id for t in TRAILS}
     orphans = sorted(p.stem for p in _BUNDLED.glob("*.png") if p.stem not in ids)
     assert orphans == []

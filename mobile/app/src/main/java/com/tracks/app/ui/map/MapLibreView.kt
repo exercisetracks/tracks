@@ -64,8 +64,6 @@ fun MapLibreView(
      * the faster surface.
      */
     embedded: Boolean = false,
-    /** Draws an image the style names but no sprite holds (see [TrailEmblems]). */
-    onImageMissing: ((MapLibreMap, String) -> Unit)? = null,
     onMapReady: (MapLibreMap, Style) -> Unit = { _, _ -> },
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -132,9 +130,6 @@ fun MapLibreView(
                 getMapAsync { map ->
                     gestures?.attach(map)
                     terrain3D?.attach(map)
-                    if (onImageMissing != null) {
-                        addOnStyleImageMissingListener { id -> onImageMissing(map, id) }
-                    }
                 }
             }
         },

@@ -149,8 +149,6 @@ fun MapScreen(
     // The map's symbols, for the editor's symbol picker.
     var editorSprite by remember { mutableStateOf<SpriteSheet?>(null) }
     LaunchedEffect(Unit) { editorSprite = SpriteSheet.load(toolsVm.container) }
-    val emblemScope = rememberCoroutineScope()
-    val trailEmblems = remember { TrailEmblems(toolsVm.container, emblemScope) }
     // Editing a track's line happens on the map, so the library makes way.
     LaunchedEffect(tools.route.editing, tools.route.editingPlace) {
         if (tools.route.editing != null || tools.route.editingPlace != null) showLibrary = false
@@ -342,7 +340,6 @@ fun MapScreen(
                 MapLibreView(
                     styleJson = styleJson,
                     modifier = Modifier.fillMaxSize(),
-                    onImageMissing = trailEmblems::onMissing,
                     // Tilt and rotation are first-class gestures on this map, and
                     // each is tuned so it cannot be triggered by accident: see [MapGestures].
                     tunedGestures = true,
