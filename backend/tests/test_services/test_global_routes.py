@@ -124,19 +124,27 @@ def test_a_failed_batch_is_found_by_name(crawl, tmp_path):
     assert _drawn(tmp_path) == "2"
 
 
-def test_a_failed_batch_is_not_reported_as_relations_gone(crawl, tmp_path, caplog):
+def test_a_failed_batch_is_not_reported_as_relations_gone(crawl, tmp_path, monkeypatch):
     """A mirror's 502 said every trail in the batch had vanished from OSM,
     sending whoever read the log to look up ids that were fine."""
+    # A stand-in logger: the app's logging setup, run by other tests, can
+    # leave the module's own logger switched off, and caplog sees nothing.
+    lines = []
+
+    class Log:
+        def _say(self, msg, *args):
+            lines.append(msg % args)
+        info = warning = _say
+    monkeypatch.setattr(global_routes, "logger", Log())
+
     crawl["fail"].add("b")
-    with caplog.at_level("INFO", logger="app.services.global_routes"):
-        _build(tmp_path)
-    assert "gone from OSM" not in caplog.text
+    _build(tmp_path)
+    assert not any("gone from OSM" in line for line in lines)
     crawl["fail"].clear()
     crawl["gone"].add("a")
     crawl["osm"]["a"] = [9]   # a changed entry, so it is fetched again
-    with caplog.at_level("INFO", logger="app.services.global_routes"):
-        _build(tmp_path)
-    assert "'Trail A': its relations are gone" in caplog.text
+    _build(tmp_path)
+    assert any("'Trail A': its relations are gone" in line for line in lines)
 
 
 def test_a_fetch_that_failed_is_tried_again(crawl, tmp_path):
