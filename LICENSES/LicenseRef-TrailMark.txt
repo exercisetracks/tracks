@@ -1,0 +1,14 @@
+Trail emblems in backend/trail_logo_defaults/
+
+These images are the logos and waymarks of the organisations that build and
+look after each trail. They belong to those organisations, who are named in
+REUSE.toml, and are NOT covered by this repository's licence: nothing here
+grants any right to them.
+
+Tracks is non-commercial. It shows each mark only beside that trail's line on
+a map, at badge size, to say which trail the line is, the way a guidebook or a
+signpost names a trail. That use was decided on by the maintainer.
+
+If you hold one of these marks and want it removed, open an issue at
+https://github.com/exercisetracks/tracks/issues and it will be deleted; the
+map then draws a plain lettered badge in its place.

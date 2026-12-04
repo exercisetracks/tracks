@@ -126,3 +126,321 @@ path = "docs/images/**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = ["2026 Hawk Fugagli", "OpenStreetMap contributors"]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+
+# Trail emblems (backend/trail_logo_defaults/, routes/trail_logos.py). The
+# trail organisations' own marks, each named as its holder; they are not
+# under this repository's licence. LICENSES/LicenseRef-TrailMark.txt says
+# how they are used and how a holder has one removed.
+[[annotations]]
+path = "backend/trail_logo_defaults/adt.png"
+SPDX-FileCopyrightText = "American Discovery Trail Society"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/allegheny.png"
+SPDX-FileCopyrightText = "West Virginia Scenic Trails Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/at.png"
+SPDX-FileCopyrightText = "Appalachian Trail Conservancy"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/azt.png"
+SPDX-FileCopyrightText = "Arizona Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/bibb.png"
+SPDX-FileCopyrightText = "Bibbulmun Track Foundation"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/bmt.png"
+SPDX-FileCopyrightText = "Benton MacKaye Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/brt.png"
+SPDX-FileCopyrightText = "Border Route Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/bruce.png"
+SPDX-FileCopyrightText = "Bruce Trail Conservancy"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/buckeye.png"
+SPDX-FileCopyrightText = "Buckeye Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/c2cau.png"
+SPDX-FileCopyrightText = "Friends of the Cape to Cape Track"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/camino.png"
+SPDX-FileCopyrightText = "Xunta de Galicia"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/ccr.png"
+SPDX-FileCopyrightText = "Asociación Camino de Costa Rica"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/cdt.png"
+SPDX-FileCopyrightText = "Continental Divide Trail Coalition"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/cohos.png"
+SPDX-FileCopyrightText = "Cohos Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/ct.png"
+SPDX-FileCopyrightText = "Colorado Trail Foundation"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/foothills.png"
+SPDX-FileCopyrightText = "Foothills Trail Conservancy"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/ft.png"
+SPDX-FileCopyrightText = "Florida Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/gdt.png"
+SPDX-FileCopyrightText = "Great Divide Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/heysen.png"
+SPDX-FileCopyrightText = "Friends of the Heysen Trail"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/iat.png"
+SPDX-FileCopyrightText = "Ice Age Trail Alliance"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/int.png"
+SPDX-FileCopyrightText = "Israel Trails Committee"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/jordan.png"
+SPDX-FileCopyrightText = "Jordan Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/knob.png"
+SPDX-FileCopyrightText = "Knobstone Hiking Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/kumano.png"
+SPDX-FileCopyrightText = "Tanabe City Kumano Tourism Bureau"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/lonestar.png"
+SPDX-FileCopyrightText = "Lone Star Hiking Trail Club"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/longpath.png"
+SPDX-FileCopyrightText = "New York-New Jersey Trail Conference"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/lt.png"
+SPDX-FileCopyrightText = "Green Mountain Club"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/mst.png"
+SPDX-FileCopyrightText = "Friends of the Mountains-to-Sea Trail"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/nct.png"
+SPDX-FileCopyrightText = "North Country Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/net.png"
+SPDX-FileCopyrightText = "New England National Scenic Trail partners (National Park Service, Appalachian Mountain Club, Connecticut Forest & Park Association)"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/norte.png"
+SPDX-FileCopyrightText = "Xunta de Galicia"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/oht.png"
+SPDX-FileCopyrightText = "Ozark Highlands Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/ot.png"
+SPDX-FileCopyrightText = "Ozark Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/pct.png"
+SPDX-FileCopyrightText = "Pacific Crest Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/pnt.png"
+SPDX-FileCopyrightText = "Pacific Northwest Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/rideau.png"
+SPDX-FileCopyrightText = "Rideau Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/ridge.png"
+SPDX-FileCopyrightText = "Bay Area Ridge Trail Council"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/sct.png"
+SPDX-FileCopyrightText = "Powell River Parks and Wilderness Society"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/sht.png"
+SPDX-FileCopyrightText = "Superior Hiking Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/stt.png"
+SPDX-FileCopyrightText = "Sheltowee Trace Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/swcp.png"
+SPDX-FileCopyrightText = "South West Coast Path Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/te.png"
+SPDX-FileCopyrightText = "Te Araroa Trust"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/trt.png"
+SPDX-FileCopyrightText = "Tahoe Rim Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/vicentina.png"
+SPDX-FileCopyrightText = "Associação Rota Vicentina"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/whw.png"
+SPDX-FileCopyrightText = "West Highland Way Management Group"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/algarviana.png"
+SPDX-FileCopyrightText = "Almargem (Via Algarviana)"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/bergslagsleden.png"
+SPDX-FileCopyrightText = "Föreningen Bergslagsleden"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/carian.png"
+SPDX-FileCopyrightText = "Carian Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/eifelsteig.png"
+SPDX-FileCopyrightText = "Eifel Tourismus GmbH"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/ganaraska.png"
+SPDX-FileCopyrightText = "Ganaraska Hiking Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/goldsteig.png"
+SPDX-FileCopyrightText = "Tourismusverband Ostbayern"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/hoga-kusten.png"
+SPDX-FileCopyrightText = "Höga Kusten Destinationsutveckling"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/lechweg.png"
+SPDX-FileCopyrightText = "Lechweg (Lechtal Tourismus and partners)"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/masar.png"
+SPDX-FileCopyrightText = "Masar Ibrahim al-Khalil"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/portugues.png"
+SPDX-FileCopyrightText = "Xunta de Galicia"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/rennsteig.png"
+SPDX-FileCopyrightText = "Rennsteigverein"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/rheinsteig.png"
+SPDX-FileCopyrightText = "Rheinsteig (Romantischer Rhein Tourismus and partners)"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/transcaucasian.png"
+SPDX-FileCopyrightText = "Transcaucasian Trail Association"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+[[annotations]]
+path = "backend/trail_logo_defaults/westweg.png"
+SPDX-FileCopyrightText = "Schwarzwaldverein"
+SPDX-License-Identifier = "LicenseRef-TrailMark"
+
+# The UK National Trails acorn, as drawn by Pendethan on Wikimedia Commons
+# ("Acorn Britain National Trails Symbol.svg") and released there into the
+# public domain; every National Trail of England and Wales is waymarked with it.
+[[annotations]]
+path = ["backend/trail_logo_defaults/pw.png", "backend/trail_logo_defaults/offa.png",
+        "backend/trail_logo_defaults/hadrian.png", "backend/trail_logo_defaults/cotswold.png",
+        "backend/trail_logo_defaults/sdw.png", "backend/trail_logo_defaults/thames.png",
+        "backend/trail_logo_defaults/pcp.png"]
+SPDX-FileCopyrightText = "Pendethan (Wikimedia Commons)"
+SPDX-License-Identifier = "CC0-1.0"
+
+# The GR waymark (white over red) is a painted convention, not a logo; these
+# were drawn for Tracks.
+[[annotations]]
+path = "backend/trail_logo_defaults/gr*.png"
+SPDX-FileCopyrightText = "2026 Hawk Fugagli"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
