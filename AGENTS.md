@@ -222,6 +222,10 @@ worth more than the code they explain:
   order of question shapes, typo correction from the words of every name,
   the ranking), and how to benchmark a change on a seeded sample. Read it
   before touching `backend/app/routes/poi/`.
+- [docs/long-trails.md](docs/long-trails.md) — the long-trails layer: the
+  registry of famous trails, cutting each at its official stops, alternates,
+  and the logos (whose they are and how both clients draw them). Read it
+  before adding a trail or touching `trail_registry.py`.
 - [docs/map-screenshot-testing.md](docs/map-screenshot-testing.md) — driving
   the map headlessly, which is the only way to see what a tile change did.
 - [mobile/README.md](mobile/README.md) — module layout and what is verified on
