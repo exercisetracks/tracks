@@ -201,6 +201,52 @@ describe("render gate against the real maplibre-gl", () => {
     expect(layer.isHidden(4)).toBe(true);
   });
 
+  it("tells the worker the layer's real floor while it is gated", () => {
+    // The worker builds no geometry for a layer hidden at the tile's zoom. A
+    // layer gated before its copy reached the worker (the directions line,
+    // added empty) went out at minzoom 99, and its line never drew.
+    const saved = {};
+    applyRenderGate(mapOver(style), ["names"], saved);
+    expect(style.getLayer("names").isHidden(14)).toBe(true);
+    expect(style.getLayer("names").serialize().minzoom).toBe(6);
+    // What _updateWorkerLayers sends, and getStyle() returns.
+    expect(style._serializeByIds(["names"])[0].minzoom).toBe(6);
+
+    restoreRenderGate(mapOver(style), saved);
+    expect(Object.prototype.hasOwnProperty.call(style.getLayer("names"), "serialize")).toBe(false);
+    expect(style.getLayer("names").serialize().minzoom).toBe(6);
+  });
+
+  it("sends a layer added without a floor to the worker without one", () => {
+    style.addLayer({ id: "route", type: "line", source: "tiles", "source-layer": "transportation" }, undefined, { validate: false });
+    const saved = {};
+    applyRenderGate(mapOver(style), ["route"], saved);
+    expect(style.getLayer("route").isHidden(14)).toBe(true);
+    const [sent] = style._serializeByIds(["route"]);
+    expect(sent.minzoom).toBeUndefined();
+    expect(style.getLayer("route").isHidden(14, true)).toBe(true);
+    restoreRenderGate(mapOver(style), saved);
+    expect(style.getLayer("route").isHidden(14)).toBe(false);
+  });
+
+  it("sends a zoom range set during the gate, not the floor it saved", () => {
+    const saved = {};
+    applyRenderGate(mapOver(style), ["names"], saved);
+    style.setLayerZoomRange("names", 9, 24);
+    expect(style.getLayer("names").serialize().minzoom).toBe(9);
+    restoreRenderGate(mapOver(style), saved);
+    expect(style.getLayer("names").minzoom).toBe(9);
+  });
+
+  it("drops its serialize from a layer the style replaced during the gate", () => {
+    const saved = {};
+    const gated = style.getLayer("names");
+    applyRenderGate(mapOver(style), ["names"], saved);
+    style.removeLayer("names");
+    restoreRenderGate(mapOver(style), saved);
+    expect(Object.prototype.hasOwnProperty.call(gated, "serialize")).toBe(false);
+  });
+
   it("has an _update(true) that marks the style dirty and asks for a frame", () => {
     // Style.update, the only place a source's `used` is worked out, runs only
     // on a frame with the style dirty.

@@ -21,12 +21,24 @@
 // told: the tiles keep their buckets, nothing reloads, and the labels are back
 // on the first frame after the restore.
 //
+// The worker must still never see the raised floor. It keeps its own copy
+// of each layer, sent as layer.serialize() whenever the layer is added or
+// restyled, and builds no geometry for a layer hidden at the tile's zoom
+// (worker_tile.ts: layer.isHidden(zoom, true)). A layer gated before its copy
+// went out (an overlay added empty, like the directions line or the track
+// editor's) reached the worker at minzoom 99, so its tiles held nothing to
+// draw even after the gate gave the layer back: the line between stops never
+// appeared. So while gated, the layer's own serialize() reports its real
+// floor, and the worker and getStyle() see the layer as it is.
+//
 // What it relies on, all of it MapLibre internals rather than API:
 //   - map.getLayer(id) returns the live StyleLayer (style._layers[id]), not a
 //     copy, so a write to it is seen by the renderer;
 //   - that object's `minzoom` is a plain field read by isHidden() each frame;
-//   - writing the field queues no source reload.
-// src/test/RenderGate.test.js checks all three against the real maplibre-gl
+//   - writing the field queues no source reload;
+//   - what goes to the worker, and into getStyle(), is that object's
+//     serialize(), which an own property on the object overrides.
+// src/test/RenderGate.test.js checks all four against the real maplibre-gl
 // package, so an upgrade that changes any of them fails a test instead of
 // silently leaving labels hidden or bringing the re-parse back. Keep every
 // piece of that knowledge in this file.
@@ -63,8 +75,12 @@ export function applyRenderGate(map, ids, saved) {
     // Already at the gated floor but not ours to restore (someone else gated
     // it): leave it, or we would "restore" it to GATED_MINZOOM forever.
     if (layer.minzoom === GATED_MINZOOM) continue;
-    saved[id] = { layer, minzoom: layer.minzoom };
+    const minzoom = layer.minzoom;
+    saved[id] = { layer, minzoom };
     layer.minzoom = GATED_MINZOOM;
+    if (typeof Object.getPrototypeOf(layer)?.serialize === "function") {
+      layer.serialize = serializeUngated(layer, minzoom);
+    }
     changed = true;
   }
   // The renderer only re-reads minzoom when it draws a frame, and nothing
@@ -82,6 +98,9 @@ export function restoreRenderGate(map, saved) {
   for (const id of Object.keys(saved)) {
     const entry = saved[id];
     delete saved[id];
+    // Whatever happens below, the gated object goes back to serializing
+    // itself as MapLibre does.
+    if (Object.prototype.hasOwnProperty.call(entry.layer, "serialize")) delete entry.layer.serialize;
     let live;
     try { live = map.getLayer(id); } catch { continue; }
     if (!live || live !== entry.layer) continue;
@@ -90,6 +109,21 @@ export function restoreRenderGate(map, saved) {
     changed = true;
   }
   if (changed) redrawStyle(map);
+}
+
+// The layer's own serialize(), with its real zoom floor in place of the
+// gate's: what the worker builds tiles from must not carry GATED_MINZOOM.
+// A zoom range set during the gate is the layer's real floor, and is sent.
+function serializeUngated(layer, minzoom) {
+  const own = Object.getPrototypeOf(layer).serialize;
+  return function serialize() {
+    const out = own.call(this);
+    if (out && typeof out === "object" && this.minzoom === GATED_MINZOOM) {
+      if (minzoom === undefined) delete out.minzoom;
+      else out.minzoom = minzoom;
+    }
+    return out;
+  };
 }
 
 // A frame that re-evaluates the style, so each source's "used" follows its
