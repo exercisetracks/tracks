@@ -2,11 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Build the region-independent long-route overview (master_routes.pmtiles).
 
-Curated famous thru-hikes are fetched BY NAME as relation hierarchies and merged
-to one trail each (route_hierarchy); the broad US network sweep fills in the rest,
-with a generic prefix-grouping pass so any still-fragmented trail is unified under
-its common name. Lets long trails show everywhere, not only inside downloaded
-regions. Each route's per-section geometry is persisted for click-to-detail.
+Every trail in the registry (trail_registry) is fetched from OSM by its
+relation ids, several to a query, or by its name where its relations have
+gone, then merged to one trail and cut into its sections (route_hierarchy,
+trail_segments). Lets long trails show everywhere, not only inside downloaded
+regions. Each trail's per-section geometry is persisted for click-to-detail.
+
+The registry is the whole list. A sweep of the US for any long national or
+regional route used to add about ninety more, under whatever names OSM gave
+them (a few unnamed, one trail in a dozen stages); those worth having are in
+the registry now, and the sweep's half of the crawl is gone.
+
+Built on each server rather than shipped with a release, so the trails keep
+following OSM's edits on an install years after its last update: a build
+older than a month is made again (`keep_fresh`).
 """
 
 from __future__ import annotations
@@ -27,17 +36,12 @@ from pathlib import Path
 
 
 from app.config import settings
-from app.services.overpass_client import OVERPASS_MIRRORS, _split_bbox, spread
-from app.services.route_geometry import _assemble_coords, _coords_length_m
+from app.services.overpass_client import OVERPASS_MIRRORS, spread
 from app.services.route_hierarchy import (
-    _relation_to_trail, _trail_to_features, fetch_route_hierarchy, merge_trails, osm_sections,
+    _trail_to_features, fetch_route_hierarchy, fetch_trails_by_ids, merge_trails, osm_sections,
 )
-from app.services.route_registry import (
-    GLOBAL_ROUTE_CELL_DEG, GLOBAL_ROUTE_NETWORKS, GLOBAL_ROUTES_BBOX, LONG_TRAIL_MIN_M, trail_for,
-)
-from app.services.trail_registry import TRAILS, Trail
+from app.services.trail_registry import TRAILS, Trail, osm_ids
 from app.services.trail_segments import cut
-from app.services.trail_fetch import fetch_routes
 
 logger = logging.getLogger(__name__)
 
@@ -76,16 +80,6 @@ def _carry_profiles(entry: dict) -> None:
         if (prev and prev.get("profile") is not None and sec.get("profile") is None
                 and prev.get("coords") == sec.get("coords")):
             sec["profile"] = prev["profile"]
-
-
-def _name_prefix(name: str) -> str:
-    """Common trail name before a segment marker ("ADT - …" → "ADT",
-    "Hayduke Trail #12" → "Hayduke Trail")."""
-    n = re.sub(r"\s+#\s*\d+.*$", "", name or "")   # strip a trailing "#N …"
-    for sep in (" - ", " ("):
-        if sep in n:
-            return n.split(sep)[0].strip()
-    return n.strip()
 
 
 # Each fetch's result, kept on the map volume from one build to the next.
@@ -169,29 +163,40 @@ def _prune_steps(keep: set[str]) -> None:
         pass
 
 
-def _long_candidates(els: list[dict]) -> list[dict]:
-    """A sweep cell's relations that could be long trails of their own: not
-    part of a curated trail, and long enough. Kept per cell instead of the
-    raw relations, which carry every member's geometry and would make the
-    kept steps gigabytes."""
-    out = []
-    for el in els:
-        if el.get("type") != "relation":
-            continue
-        if trail_for((el.get("tags") or {}).get("name", "")):
-            continue   # belongs to a curated trail — don't re-leak as a fragment
-        trail = _relation_to_trail(el)
-        coords = _assemble_coords(trail["sections"][0]["ways"])
-        if _coords_length_m(coords) < LONG_TRAIL_MIN_M:
-            continue
-        out.append({"rid": el.get("id"), "trail": trail})
-    return out
+# Trails asked for in one query by id. Most come back in a few seconds; a
+# batch holding the biggest (the CDT, the E-paths) is bounded by keeping one
+# whose last fetch was large to a batch of its own.
+_BATCH = 8
+_BIG_BYTES = 1_500_000
 
 
-def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
-                        min_zoom: int = 3, max_zoom: int = 12, progress_cb=None,
+def _batches(trails: list[Trail]) -> list[list[Trail]]:
+    out, cur = [], []
+    for t in trails:
+        if (_kept_size(t) or 0) >= _BIG_BYTES:
+            out.append([t])
+            continue
+        cur.append(t)
+        if len(cur) == _BATCH:
+            out.append(cur)
+            cur = []
+    return out + ([cur] if cur else [])
+
+
+def _trail_key(t: Trail) -> str:
+    return _key("trail", t.id, list(osm_ids(t.id)), t.regex, t.bbox)
+
+
+def _kept_size(t: Trail) -> int | None:
+    try:
+        return _step_path(_trail_key(t)).stat().st_size
+    except OSError:
+        return None
+
+
+def build_global_routes(output_path, min_zoom: int = 3, max_zoom: int = 12, progress_cb=None,
                         cancelled=lambda: False) -> int:
-    """Fetch + tile long routes across `bbox` (z3-12). Returns feature count.
+    """Fetch + tile every registry trail (z3-12). Returns feature count.
 
     Raises BuildSuperseded between steps once `cancelled()` is true. A fetch
     already sent to Overpass is left to finish unheard (it cannot be called
@@ -209,81 +214,33 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
                 pass
 
     feats: list[tuple] = []
-    seen: set = set()
     shutil.rmtree(_building_index_dir(), ignore_errors=True)
+    keys = {t.id: _trail_key(t) for t in TRAILS}
+    _halt()
+    stale = [t for t in TRAILS if (age := _age(keys[t.id])) is None or age >= _FRESH_S]
+    if stale:
+        logger.info("Long trails: fetching %d of %d from OSM, the rest kept from the last build",
+                    len(stale), len(TRAILS))
+        _fetch(stale, keys, cancelled, _report)
+        _halt()
+    _report(75, "cutting trails…")
 
-    def _emit(trail: dict, sections: list[dict] | None = None) -> int:
+    for j, curated in enumerate(TRAILS):
+        _halt()
+        trails = _kept(keys[curated.id])
+        if not trails:
+            continue
+        merged = merge_trails(trails, curated.name)
+        merged["id"] = curated.id
         line_feats, point_feats, entry = _trail_to_features(
-            trail, osm_sections(trail) if sections is None else sections)
+            merged, curated_sections(curated, merged))
         if not line_feats:
-            return 0
+            continue
         feats.extend(line_feats)
         feats.extend(point_feats)
         write_route_index(entry)
-        return len(line_feats)
-
-    # ── Fetch what is not kept from a recent build: every curated trail by
-    #    name, then the broad network sweep (iwn/nwn/rwn), length-filtered. ──
-    curated_keys = [_key("curated", t.id, t.regex, t.bbox) for t in TRAILS]
-    cells = _split_bbox(bbox, GLOBAL_ROUTE_CELL_DEG)
-    cell_keys = [_key("cell", "_".join(f"{v:.3f}" for v in cell), cell, GLOBAL_ROUTE_NETWORKS)
-                 for cell in cells]
-    jobs = {}
-    for key, t in zip(curated_keys, TRAILS):
-        jobs[key] = lambda run, t=t: fetch_route_hierarchy(t.regex, t.bbox, run=run)
-    for key, cell in zip(cell_keys, cells):
-        jobs[key] = lambda run, cell=cell: _long_candidates(
-            fetch_routes(cell, networks=GLOBAL_ROUTE_NETWORKS, run=run))
-    _halt()
-    stale = {k: f for k, f in jobs.items() if (age := _age(k)) is None or age >= _FRESH_S}
-    fetched = 0
-
-    def _fetched(key, result):
-        nonlocal fetched
-        _keep(key, result)
-        fetched += 1
-        _report(round(fetched / len(stale) * 75), f"fetching trails {fetched}/{len(stale)}")
-
-    if stale:
-        logger.info("Long trails: fetching %d of %d from OSM, the rest kept from the last build",
-                    len(stale), len(jobs))
-        failed = spread(stale, mirrors=OVERPASS_MIRRORS, cancelled=cancelled, on_result=_fetched)
-        _halt()
-        for key, exc in failed.items():
-            # The last good copy, however old, rather than no trail at all.
-            logger.warning("Long-trail fetch %s failed (%s)%s", key, exc,
-                           "; using the copy from an earlier build" if _age(key) is not None else "")
-    _report(75, "cutting trails…")
-
-    # ── Curated famous thru-hikes FIRST, each merged to one trail under its
-    #    canonical name. Mark every matched relation id seen so the sweep skips it. ──
-    for j, (key, curated) in enumerate(zip(curated_keys, TRAILS)):
-        _halt()
-        trails = _kept(key)
-        if not trails:
-            continue
-        for t in trails:
-            _seen_add(seen, t["id"])
-            for sec in t["sections"]:
-                _seen_add(seen, sec["id"])
-        merged = merge_trails(trails, curated.name)
-        merged["id"] = curated.id
-        added = _emit(merged, curated_sections(curated, merged))
-        logger.info("Curated %d/%d '%s': %d roots, +%d ways",
-                    j + 1, len(TRAILS), curated.name, len(trails), added)
-
-    # Collect the sweep's survivors, then prefix-group so any still-fragmented
-    # trail unifies under its name.
-    survivors: list[dict] = []
-    for key in cell_keys:
-        for c in _kept(key) or []:
-            if c["rid"] in seen:
-                continue
-            seen.add(c["rid"])
-            survivors.append(c["trail"])
-
-    for canonical, group in _group_by_prefix(survivors):
-        _emit(merge_trails(group, canonical) if len(group) > 1 else group[0])
+        logger.info("Long trail %d/%d '%s': %d roots, +%d ways",
+                    j + 1, len(TRAILS), curated.name, len(trails), len(line_feats))
 
     if not feats:
         logger.warning("No global route features fetched")
@@ -293,9 +250,61 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
     _report(80, "writing tiles…")
     _write_tiles(feats, output_path, min_zoom, max_zoom, _report)
     _halt()
-    _prune_steps(set(jobs))
+    _prune_steps(set(keys.values()))
     _report(100, "done")
     return len(feats)
+
+
+def _fetch(stale: list[Trail], keys: dict[str, str], cancelled, report) -> None:
+    """Fetch `stale` trails and keep each: by id, several to a query, then by
+    name for any whose relations are gone (or never looked up). A trail that
+    cannot be fetched keeps its copy from an earlier build, however old,
+    rather than leaving the map."""
+    by_id = [t for t in stale if osm_ids(t.id)]
+    batches = _batches(by_id)
+    found: set[str] = set()
+    done = 0
+
+    def _batch_done(key, result):
+        nonlocal done
+        for tid, trails in result.items():
+            _keep(keys[tid], trails)
+            found.add(tid)
+        done += 1
+        report(round(done / len(batches) * 50), f"fetching trails {done}/{len(batches)}")
+
+    jobs = {f"batch-{i}": (lambda run, b=b: fetch_trails_by_ids(
+                {t.id: list(osm_ids(t.id)) for t in b}, run=run))
+            for i, b in enumerate(batches)}
+    failed = spread(jobs, mirrors=OVERPASS_MIRRORS, cancelled=cancelled, on_result=_batch_done)
+    if cancelled():
+        return
+    lost = {t.id for i, b in enumerate(batches) if f"batch-{i}" in failed for t in b}
+    for key, exc in failed.items():
+        logger.warning("Long-trail %s failed: %s", key, exc)
+
+    # By name: trails with no ids, those whose relations a mapper has since
+    # replaced, and those of a failed batch with no earlier copy to fall back on.
+    by_name = [t for t in stale if t.id not in found
+               and (t.id not in lost or _age(keys[t.id]) is None)]
+    for t in by_name:
+        if osm_ids(t.id):
+            logger.info("Long trail '%s': its relations are gone from OSM, found by name instead"
+                        " (app.scripts.trail_ids brings the ids up to date)", t.name)
+    named = 0
+
+    def _named(tid, trails):
+        nonlocal named
+        _keep(keys[tid], trails)
+        named += 1
+        report(50 + round(named / len(by_name) * 25), f"finding trails by name {named}/{len(by_name)}")
+
+    failed = spread({t.id: (lambda run, t=t: fetch_route_hierarchy(t.regex, t.bbox, run=run))
+                     for t in by_name},
+                    mirrors=OVERPASS_MIRRORS, cancelled=cancelled, on_result=_named)
+    for tid, exc in failed.items():
+        logger.warning("Long trail %s could not be fetched (%s)%s", tid, exc,
+                       "; using the copy from an earlier build" if _age(keys[tid]) is not None else "")
 
 
 def curated_sections(curated: Trail, merged: dict) -> list[dict]:
@@ -312,21 +321,6 @@ def curated_sections(curated: Trail, merged: dict) -> list[dict]:
                curated.alt_strip, curated.alternates)
 
 
-def _group_by_prefix(trails: list[dict]) -> list[tuple[str, list[dict]]]:
-    """Group sweep survivors by common name prefix; merge groups of ≥3 under that
-    prefix (a fragmented un-curated trail), keep the rest individually."""
-    groups: dict[str, list[dict]] = {}
-    for t in trails:
-        groups.setdefault(_name_prefix(t["name"]), []).append(t)
-    out: list[tuple[str, list[dict]]] = []
-    for prefix, ts in groups.items():
-        if len(ts) >= 3:
-            out.append((prefix, ts))
-        else:
-            out.extend((t["name"], [t]) for t in ts)
-    return out
-
-
 def _write_tiles(feats, output_path, min_zoom, max_zoom, report) -> None:
     from app.services import tippecanoe_writer
     output_path = Path(output_path)
@@ -339,13 +333,6 @@ def _write_tiles(feats, output_path, min_zoom, max_zoom, report) -> None:
             progress_cb=lambda pct: report(80 + round(pct * 0.2), "writing tiles…"))
     finally:
         nd.unlink(missing_ok=True)
-
-
-def _seen_add(seen: set, val) -> None:
-    try:
-        seen.add(int(val))
-    except (TypeError, ValueError):
-        pass
 
 
 # Which build is wanted, as a file on the map volume: a reset writes a new
@@ -414,8 +401,17 @@ def routes_path() -> Path:
 # archive by the build that made it. Raised when that changes, so a server
 # updated past the change builds the long trails again rather than serving
 # tiles the clients no longer read. 2: trail_id in the tiles, curated trails
-# cut into their official segments, slug route ids.
-ROUTES_FORMAT = 2
+# cut into their official segments, slug route ids. 3: every route a registry
+# trail (no sweep), its emblem named by trail id alone, from the sprite.
+ROUTES_FORMAT = 3
+
+# A build this old is made again, so the trails follow OSM's edits on a server
+# that is never updated. Kept fetches go stale at the same age (_FRESH_S), so
+# the rebuild asks OSM for everything; by id that is a few dozen queries.
+_REFRESH_S = 30 * 86400
+# How often a running server looks: the build can come due, or fail and want
+# another try, long after the last restart.
+_CHECK_S = 6 * 3600
 
 
 def _format_path() -> Path:
@@ -436,11 +432,36 @@ def _swap_in_index() -> None:
 
 
 def routes_current() -> bool:
-    """The archive exists and was built in the current format."""
+    """The archive exists, in the current format, and is under a month old."""
     try:
-        return routes_path().exists() and int(_format_path().read_text()) == ROUTES_FORMAT
+        return (routes_path().exists() and int(_format_path().read_text()) == ROUTES_FORMAT
+                and time.time() - routes_path().stat().st_mtime < _REFRESH_S)
     except (OSError, ValueError):
         return False
+
+
+def _refresh_due(maps_on) -> bool:
+    return bool(maps_on()) and not routes_current()
+
+
+def keep_fresh(maps_on) -> None:
+    """Build the long trails whenever they are missing, out of date or a month
+    old, now and every few hours for as long as the server runs, while
+    `maps_on()` says the admin has turned maps on. Until then nothing is
+    fetched: a fresh install calls out to no one before its admin opts in.
+
+    A failed build leaves the last archive in place and is tried again at the
+    next check, so a month of mirror trouble costs nothing but freshness."""
+    def loop():
+        while True:
+            try:
+                if _refresh_due(maps_on):
+                    start_global_routes_build()
+            except Exception:
+                logger.exception("Long-trail refresh check failed")
+            time.sleep(_CHECK_S)
+
+    threading.Thread(target=loop, daemon=True, name="routes-refresh").start()
 
 
 # Off in the tests, whose stand-in crawl cannot cross into a spawned process.

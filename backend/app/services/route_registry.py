@@ -21,15 +21,6 @@ from app.services.trail_registry import TRAILS, Trail
 # one zoom level earlier than the rest of the map detail (the archive is z3-12).
 ROUTE_MIN_ZOOM = 3
 
-# Default coverage for the broad US network sweep (contiguous US).
-GLOBAL_ROUTES_BBOX = (-125.0, 24.0, -66.5, 49.5)
-GLOBAL_ROUTE_CELL_DEG = 10.0
-GLOBAL_ROUTE_NETWORKS = "iwn|nwn|rwn"  # international/national/regional (skip lwn)
-
-# The broad sweep pulls in many short regional loops; require this total length so
-# only genuine thru-hikes survive. Curated trails bypass it (hand-vetted).
-LONG_TRAIL_MIN_M = 112000.0  # ~70 miles
-
 # Badge fan-out slots so where several long trails share one tread (PCT + Tahoe
 # Rim) their shields don't stack; and the along-trail spacing of anchored badges.
 ROUTE_BADGE_SLOTS = 5

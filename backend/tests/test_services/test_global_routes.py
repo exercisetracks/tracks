@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Hawk Fugagli
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The long-trail overview: a crawl of the whole world through Overpass,
-an hour or more, that must survive being cut short and is not made again
-for a build that only changes how trails are cut or drawn."""
+"""The long-trail overview: every registry trail fetched from OSM, by id
+where it can be, built on each server and refreshed on its own; it must
+survive being cut short, and is not fetched again for a build that only
+changes how trails are cut or drawn."""
 
 import json
 import os
@@ -18,8 +19,8 @@ from app.services.trail_registry import Trail
 
 @pytest.fixture
 def crawl(monkeypatch, tmp_path):
-    """Two curated trails and two sweep cells, each fetch counted; the
-    tiles written as a marker file."""
+    """Two registry trails, a (relation 1) and b (relation 2), each fetch
+    counted; the tiles written as a marker file holding the feature count."""
     monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
     # One mirror, so the fetches run in order and each is counted once.
     monkeypatch.setattr(global_routes, "OVERPASS_MIRRORS", ["mirror"])
@@ -27,73 +28,112 @@ def crawl(monkeypatch, tmp_path):
                         lambda jobs, **kw: real_spread(jobs, delay_s=0, backoff_s=0, **kw))
     monkeypatch.setattr(global_routes, "TRAILS", [Trail("a", "Trail A", "A", (0, 0, 1, 1)),
                                                   Trail("b", "Trail B", "B", (0, 0, 1, 1))])
-    monkeypatch.setattr(global_routes, "_split_bbox", lambda bbox, deg: [(0, 0, 1, 1), (1, 0, 2, 1)])
+    calls = {"ids": [], "names": [], "fail": set(), "gone": set(), "osm": {"a": [1], "b": [2]}}
+    monkeypatch.setattr(global_routes, "osm_ids", lambda tid: tuple(calls["osm"].get(tid, ())))
     monkeypatch.setattr(global_routes, "_trail_to_features",
                         lambda t, sections=None: ([("line", t["name"])], [], {"id": t["id"], "name": t["name"]}))
     monkeypatch.setattr(global_routes, "write_route_index", lambda entry: None)
     monkeypatch.setattr(global_routes, "merge_trails", lambda trails, name: dict(trails[0], name=name))
-    monkeypatch.setattr(global_routes, "_long_candidates",
-                        lambda els: [{"rid": e["id"], "trail": {"id": str(e["id"]), "name": f"r{e['id']}",
-                                                                "sections": []}} for e in els])
-    calls = {"curated": [], "cells": [], "fail": set()}
+    monkeypatch.setattr(global_routes, "curated_sections", lambda curated, merged: [])
 
-    def hierarchy(regex, bbox, run=None):
-        calls["curated"].append(regex)
+    def by_ids(groups, run=None):
+        calls["ids"].append(sorted(groups))
+        if set(groups) & calls["fail"]:
+            raise RuntimeError("504 Gateway Timeout")
+        return {tid: [{"id": str(ids[0]), "name": tid, "sections": []}]
+                for tid, ids in groups.items() if tid not in calls["gone"]}
+
+    def by_name(regex, bbox, run=None):
+        calls["names"].append(regex)
         if regex in calls["fail"]:
             raise RuntimeError("504 Gateway Timeout")
         return [{"id": regex, "name": regex, "sections": []}]
 
-    def routes(cell, networks=None, run=None):
-        calls["cells"].append(cell)
-        if cell in calls["fail"]:
-            raise RuntimeError("504 Gateway Timeout")
-        return [{"id": int(cell[0]) + 10}]
-
-    monkeypatch.setattr(global_routes, "fetch_route_hierarchy", hierarchy)
-    monkeypatch.setattr(global_routes, "fetch_routes", routes)
+    monkeypatch.setattr(global_routes, "fetch_trails_by_ids", by_ids)
+    monkeypatch.setattr(global_routes, "fetch_route_hierarchy", by_name)
     monkeypatch.setattr(global_routes, "_write_tiles",
                         lambda feats, out, lo, hi, report: open(out, "w").write(str(len(feats))))
     return calls
 
 
+def _build(tmp_path):
+    return global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
+
+
+def _drawn(tmp_path):
+    return (tmp_path / "out.pmtiles").read_text()
+
+
+def _clear(calls):
+    calls["ids"].clear()
+    calls["names"].clear()
+
+
+def test_trails_are_fetched_by_id_several_to_a_query(crawl, tmp_path):
+    """By name inside a box, each trail was its own slow query: a hundred
+    and seventy of them for the world."""
+    _build(tmp_path)
+    assert crawl["ids"] == [["a", "b"]]
+    assert crawl["names"] == []
+    assert _drawn(tmp_path) == "2"
+
+
+def test_a_trail_whose_relations_are_gone_is_found_by_name(crawl, tmp_path):
+    """A mapper can replace a trail's relation; an install years past its
+    last release has no newer ids, and must still draw the trail."""
+    crawl["gone"].add("b")
+    _build(tmp_path)
+    assert crawl["names"] == ["B"]
+    assert _drawn(tmp_path) == "2"
+
+
+def test_a_trail_never_looked_up_is_found_by_name(crawl, tmp_path):
+    """A trail added to the registry before its ids were written."""
+    crawl["osm"].pop("a")
+    _build(tmp_path)
+    assert crawl["ids"] == [["b"]] and crawl["names"] == ["A"]
+
+
 def test_a_build_cut_short_resumes_where_it_stopped(crawl, tmp_path):
     """It began again from the first trail on every restart, and a server
     restarted more often than the crawl takes never got its long trails."""
-    def stop_at_second_cell(cell, networks=None, run=None):
-        if cell == (1, 0, 2, 1):
-            raise SystemExit("restart")
-        return [{"id": 10}]
-    real = global_routes.fetch_routes
-    global_routes.fetch_routes = stop_at_second_cell
+    crawl["osm"].pop("a")
+    real = global_routes.fetch_route_hierarchy
+
+    def restart(regex, bbox, run=None):
+        raise SystemExit("restart")
+    global_routes.fetch_route_hierarchy = restart
     try:
         with pytest.raises(SystemExit):
-            global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
+            _build(tmp_path)
     finally:
-        global_routes.fetch_routes = real
-    crawl["curated"].clear()
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    assert crawl["curated"] == [], "both curated trails came back from the first run"
-    assert crawl["cells"] == [(1, 0, 2, 1)], "only the cell it stopped at is fetched"
-    assert (tmp_path / "out.pmtiles").read_text() == "4"
+        global_routes.fetch_route_hierarchy = real
+    _clear(crawl)
+    _build(tmp_path)
+    assert crawl["ids"] == [], "b came back from the first run"
+    assert crawl["names"] == ["A"], "only the trail it stopped at is fetched"
+    assert _drawn(tmp_path) == "2"
+
+
+def test_a_failed_batch_is_found_by_name(crawl, tmp_path):
+    """With no copy from an earlier build to fall back on, a failed query
+    by id would have left its trails off the map."""
+    crawl["fail"].add("b")
+    _build(tmp_path)
+    assert crawl["names"] == ["A", "B"]
+    assert _drawn(tmp_path) == "2"
 
 
 def test_a_fetch_that_failed_is_tried_again(crawl, tmp_path):
-    """A failure kept as a result would leave that trail out of every resumed
-    build until the kept steps aged out."""
-    crawl["fail"].update({"B", (1, 0, 2, 1)})
-    real = global_routes._write_tiles
-    global_routes._write_tiles = lambda *a: (_ for _ in ()).throw(SystemExit("restart"))
-    try:
-        with pytest.raises(SystemExit):
-            global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    finally:
-        global_routes._write_tiles = real
+    """A failure kept as a result would leave that trail out of every
+    build until it aged out."""
+    crawl["fail"].update({"a", "A"})
+    _build(tmp_path)
     crawl["fail"].clear()
-    crawl["curated"].clear()
-    crawl["cells"].clear()
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    assert crawl["curated"] == ["B"]
-    assert crawl["cells"] == [(1, 0, 2, 1)]
+    _clear(crawl)
+    _build(tmp_path)
+    assert crawl["ids"] == [["a"]]
+    assert _drawn(tmp_path) == "2"
 
 
 def _age_steps(days):
@@ -105,64 +145,85 @@ def _age_steps(days):
 def test_a_rebuild_cuts_from_what_the_last_build_fetched(crawl, tmp_path):
     """A change in how trails are cut or drawn rebuilt them from an hour's
     crawl of the whole world, to cut the same lines again."""
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    crawl["curated"].clear()
-    crawl["cells"].clear()
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    assert crawl["curated"] == [] and crawl["cells"] == []
-    assert (tmp_path / "out.pmtiles").read_text() == "4"
+    _build(tmp_path)
+    _clear(crawl)
+    _build(tmp_path)
+    assert crawl["ids"] == [] and crawl["names"] == []
+    assert _drawn(tmp_path) == "2"
 
 
 def test_a_trail_fetched_over_a_month_ago_is_fetched_again(crawl, tmp_path):
     """Kept for ever, a trail would never pick up what OSM's mappers did."""
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
+    _build(tmp_path)
     _age_steps(31)
-    crawl["curated"].clear()
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    assert crawl["curated"] == ["A", "B"]
+    _clear(crawl)
+    _build(tmp_path)
+    assert crawl["ids"] == [["a", "b"]]
 
 
 def test_a_trail_that_cannot_be_fetched_again_keeps_its_last_copy(crawl, tmp_path):
     """With every mirror down, a refresh would have taken the trail off the
     map until the next build."""
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
+    _build(tmp_path)
     _age_steps(31)
-    crawl["fail"].add("B")
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    assert (tmp_path / "out.pmtiles").read_text() == "4"
+    crawl["fail"].update({"a", "b", "A", "B"})
+    _build(tmp_path)
+    assert crawl["names"] == [], "a copy to fall back on is not looked for by name"
+    assert _drawn(tmp_path) == "2"
 
 
-def test_a_trail_whose_pattern_changed_is_fetched_again(crawl, tmp_path, monkeypatch):
-    """Read back under its old pattern, a trail fixed in the registry would
-    keep the relations it was fixed to leave out."""
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    crawl["curated"].clear()
-    monkeypatch.setattr(global_routes, "TRAILS", [Trail("a", "Trail A", "A", (0, 0, 1, 1)),
-                                                  Trail("b", "Trail B", "B2", (0, 0, 1, 1))])
-    global_routes.build_global_routes(str(tmp_path / "out.pmtiles"))
-    assert crawl["curated"] == ["B2"]
-    assert len(list(global_routes._steps_dir().iterdir())) == 4, "the old pattern's copy is dropped"
+def test_a_trail_whose_registry_entry_changed_is_fetched_again(crawl, tmp_path, monkeypatch):
+    """Read back under its old pattern or ids, a trail fixed in the registry
+    would keep the relations it was fixed to leave out."""
+    _build(tmp_path)
+    _clear(crawl)
+    crawl["osm"]["b"] = [3]
+    _build(tmp_path)
+    assert crawl["ids"] == [["b"]]
+    assert len(list(global_routes._steps_dir().iterdir())) == 2, "the old entry's copy is dropped"
 
 
 def test_a_reset_stops_the_build_at_its_next_step(crawl, tmp_path):
     """A reset could not stop the crawl, so it was refused until the crawl
-    ended. And the step in flight is not kept: the reset forgot the kept
-    steps, and this one would slip back in after it."""
+    ended. And the fetch in flight is not kept: the reset forgot the kept
+    fetches, and this one would slip back in after it."""
     stop = []
-    real = global_routes.fetch_route_hierarchy
+    real = global_routes.fetch_trails_by_ids
 
-    def first_then_reset(regex, bbox, run=None):
+    def first_then_reset(groups, run=None):
         stop.append(True)
-        return real(regex, bbox)
-    global_routes.fetch_route_hierarchy = first_then_reset
+        return real(groups)
+    global_routes.fetch_trails_by_ids = first_then_reset
     try:
         with pytest.raises(global_routes.BuildSuperseded):
             global_routes.build_global_routes(str(tmp_path / "out.pmtiles"), cancelled=lambda: bool(stop))
     finally:
-        global_routes.fetch_route_hierarchy = real
-    assert crawl["curated"] == ["A"]
+        global_routes.fetch_trails_by_ids = real
+    assert crawl["ids"] == [["a", "b"]]
     assert not list(global_routes._steps_dir().glob("*"))
     assert not (tmp_path / "out.pmtiles").exists()
+
+
+def test_long_trails_a_month_old_are_built_again(monkeypatch, tmp_path):
+    """Built once and never again, an install's trails would stop following
+    OSM the day it was set up."""
+    monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+    global_routes.routes_path().write_text("tiles")
+    global_routes._format_path().write_text(str(global_routes.ROUTES_FORMAT))
+    assert global_routes.routes_current()
+    then = time.time() - 31 * 86400
+    os.utime(global_routes.routes_path(), (then, then))
+    assert not global_routes.routes_current()
+
+
+def test_nothing_is_fetched_before_the_admin_turns_maps_on(monkeypatch, tmp_path):
+    """A fresh install called out to the Overpass mirrors at its first start,
+    before anyone had chosen to have maps."""
+    monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+    started = []
+    monkeypatch.setattr(global_routes, "start_global_routes_build", lambda: started.append(1))
+    assert global_routes._refresh_due(lambda: False) is False
+    assert global_routes._refresh_due(lambda: True) is True
 
 
 @pytest.fixture

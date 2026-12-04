@@ -63,6 +63,45 @@ def fetch_route_hierarchy(name_regex: str, bbox, timeout: int = 220, run=None) -
     return trails
 
 
+def fetch_trails_by_ids(groups: dict[str, list[int]], timeout: int = 220,
+                        run=None) -> dict[str, list[dict]]:
+    """Several trails in one query, each by its top relations' ids: for each
+    trail whose relations all still exist, the same list fetch_route_hierarchy
+    gives for it. A trail with one gone (deleted, or replaced by a mapper) is
+    left out, for the caller to find again by name.
+
+    By id, the server looks up each relation directly; by name inside a box it
+    scans every hiking route there, which made each trail its own slow query.
+    """
+    ids = sorted({i for v in groups.values() for i in v})
+    q = (
+        f'[out:json][timeout:{timeout}];'
+        f'rel(id:{",".join(map(str, ids))})->.p0;'
+        '.p0 out body;'
+        'rel(r.p0)->.p1; .p1 out body;'
+        'rel(r.p1)->.p2; .p2 out body;'
+        'rel(r.p2)->.p3; .p3 out body;'
+        '(way(r.p0); way(r.p1); way(r.p2); way(r.p3);); out geom;'
+    )
+    els = (run or _overpass)(q, timeout)
+    rels = {el["id"]: el for el in els if el.get("type") == "relation"}
+    ways = {el["id"]: el for el in els if el.get("type") == "way"}
+    out: dict[str, list[dict]] = {}
+    for key, roots in groups.items():
+        if not roots or any(r not in rels for r in roots):
+            continue
+        used_ways: set = set()
+        trails = []
+        for rid in roots:
+            secs = _flatten_sections(rid, rels, ways, used_ways, set())
+            if secs:
+                tags = rels[rid].get("tags") or {}
+                trails.append({"id": str(rid), "name": tags.get("name", ""),
+                               "network": tags.get("network", ""), "sections": secs})
+        out[key] = trails
+    return out
+
+
 def _flatten_sections(rid, rels, ways, used_ways, visited) -> list[dict]:
     """DFS a relation tree → leaf sections (each relation that directly holds
     ways is one section, named by that relation). Cycle-guarded; ways deduped."""

@@ -16,30 +16,40 @@ into the sections hikers know, and how both clients draw a trail's emblem.
 | Cutting a trail at its stops | `backend/app/services/trail_segments.py` |
 | The build: fetch, merge, cut, tile, index | `backend/app/services/global_routes.py`, `route_hierarchy.py` |
 | A trail's identity in the tiles (`trail_id`, `color`, `abbr`) | `backend/app/services/route_registry.py` |
-| Logos, and serving them | `backend/trail_logo_defaults/<id>.png`, `backend/app/routes/trail_logos.py` |
+| Each trail's OSM relation ids | `backend/app/services/trail_osm.json`, written by `app.scripts.trail_ids` |
+| Emblems (logos and shields), drawn into the sprite | `backend/trail_logo_defaults/<id>.png`, `backend/app/services/sprite_builder/emblems.py` |
 | The detail sheet's data | `backend/app/routes/routes_api.py` (`/api/maps/route/<id>`) |
-| Web: emblem expressions, badge drawing, detail sheet | `frontend/src/pages/maps/trailLogos.js`, `trailBadge.js`, `components/RouteDetailPanel.jsx` |
-| Phone: badge drawing and logos | `mobile/app/.../ui/map/TrailEmblems.kt` |
+| Web: emblem and colour expressions, detail sheet | `frontend/src/pages/maps/trailLogos.js`, `components/RouteDetailPanel.jsx` |
 
 ## How a build runs
 
-`build_global_routes` fetches every registry trail from Overpass by its
-`regex` inside its `bbox`, then sweeps the rest of the US for long national
-and regional routes, which keep their OSM names and get no logo. Each trail
-is merged into one and cut into sections.
+The registry is the whole list: a trail that is not in `TRAILS` is not on
+the map. `build_global_routes` fetches each trail by the relation ids in
+`trail_osm.json`, eight trails to an Overpass query (a big trail gets a query
+of its own), and each is merged into one and cut into sections.
+
+A trail with no ids, or one whose relation is gone from OSM (a mapper
+replaced it), is found by its `regex` inside its `bbox` instead, one query
+apiece. That is what keeps an install following OSM years after its last
+release, so a build never depends on the ids being current. Rerunning
+`app.scripts.trail_ids` puts them back on the fast path.
 
 The fetches are spread over the Overpass mirrors (`overpass_client.spread`),
 one query at a time on each. A fetch that fails goes to another mirror, and
-one left waiting on a slow mirror for 90 s is sent to an idle one too. The
-first crawl takes half an hour to an hour, depending on how many mirrors are
-healthy.
+one left waiting on a slow mirror for 90 s is sent to an idle one too.
+
+Nothing is fetched until the admin turns maps on (`map_enabled`); turning
+them on starts the first build. After that the server checks every six
+hours and builds again once the archive is a month old
+(`global_routes.keep_fresh`). The data is never bundled with a release: each
+server builds its own, so it keeps up with OSM on its own.
 
 Each fetch is kept, gzipped, in `.routes-build/` on the map volume, and
 reused by any build in the next 30 days. So a build after a code change or
 a `ROUTES_FORMAT` bump re-cuts and re-tiles in a minute or two, and a trail
 added to the registry is the only one fetched. A fetch older than that is
 made again. If it fails, the old copy is used rather than losing the trail.
-Changing a trail's `regex` or `bbox` fetches it again, and copies no build
+Changing a trail's `regex`, `bbox` or ids fetches it again, and copies no build
 used are dropped. A map-data reset forgets them all. Elevation profiles are
 carried over for sections whose line did not change.
 
@@ -50,7 +60,7 @@ trails on the map can still be opened while the next build runs.
 
 `ROUTES_FORMAT` in `global_routes.py` is written beside the archive. Raise it
 when the tiles or index change shape: a server finding an older format
-rebuilds at startup.
+rebuilds at startup, once maps are on.
 
 ## Sections
 
@@ -100,15 +110,23 @@ junction. The build logs the same warning.
    names the trail's index file, its logo and its identity in the tiles. A
    name that also belongs to another trail somewhere else (Foothills, Highline)
    is told apart by `bbox`.
-3. `tests/test_services/test_trail_registry.py` checks that the id is a slug,
+3. Look up its relation ids, which writes them to `trail_osm.json`:
+
+       docker exec -e PYTHONPATH=/app -w /app backend \
+           python -m app.scripts.trail_ids <trail id>
+
+   It prints a trail with more than three top relations: usually feeder
+   paths that a narrower `regex` or an `exclude` should leave out. Without
+   ids the trail is still built, by name, only more slowly.
+4. `tests/test_services/test_trail_registry.py` checks that the id is a slug,
    that the trail is found by its own name, and that no other trail's pattern
    takes it first.
 
 ## Logos
 
 `backend/trail_logo_defaults/<id>.png` holds 96 px squares, one per trail
-that has an emblem. They are served straight from the image. A file in
-`map-data/trail_logos/` overrides or adds one without a release. Most are the
+that has an emblem. A file in `map-data/trail_logos/` overrides or adds
+one without a release; the sprite is rebuilt at the next start. Most are the
 trail organisations' own marks, used by the maintainer's decision to name each
 trail on a non-commercial map. REUSE.toml names each holder, and
 `LICENSES/LicenseRef-TrailMark.txt` says how a holder has one removed. Where
@@ -121,9 +139,10 @@ filling about 88 px, name it for the trail's id, and add its holder to
 REUSE.toml. `test_every_bundled_logo_belongs_to_a_trail` fails on a file
 named for no trail.
 
-Both clients draw the emblem the same way. The style names an icon that no
-sprite holds: `traillogo-<id>|<color>|<abbr>` for a registry trail, and
-`tlbadge|<color>|<abbr>` for any other. The missing-image handler draws a
-lettered shield in the trail's colour at once. If the server's
-`/api/maps/trail-logos` manifest lists the trail, it then fetches the logo
-and swaps it in. A phone without a server keeps the shields.
+Every trail's emblem is in the map sprite as `traillogo-<id>`: its logo,
+or a shield in the trail's colour lettered with its abbreviation
+(`sprite_builder/emblems.py`). The style names it by the feature's
+`trail_id`, and both clients simply draw it. The sprite travels in the
+phone's offline assets pack, so a phone away from its server has the logos
+too. The sprite's version includes every trail's colour and letters and
+every logo file, so a new trail or logo rebuilds it.

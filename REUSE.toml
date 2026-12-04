@@ -128,7 +128,14 @@ SPDX-FileCopyrightText = ["2026 Hawk Fugagli", "OpenStreetMap contributors"]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 
-# Trail emblems (backend/trail_logo_defaults/, routes/trail_logos.py). The
+# Each registry trail's OSM relation ids, looked up by app.scripts.trail_ids.
+# JSON cannot carry a header.
+[[annotations]]
+path = "backend/app/services/trail_osm.json"
+SPDX-FileCopyrightText = ["2026 Hawk Fugagli", "OpenStreetMap contributors"]
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+# Trail emblems (backend/trail_logo_defaults/, drawn into the sprite). The
 # trail organisations' own marks, each named as its holder; they are not
 # under this repository's licence. LICENSES/LicenseRef-TrailMark.txt says
 # how they are used and how a holder has one removed.

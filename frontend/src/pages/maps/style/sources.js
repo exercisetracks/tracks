@@ -227,10 +227,11 @@ export function buildSources(version = "") {
       attribution:
         '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors',
     },
-    // Region-INDEPENDENT long-distance route overview (master_routes) — built by
-    // trail_builder.build_global_routes over the contiguous US, so long trails
-    // (CDT/PCT/AT/CT/ADT…) + their emblem icons show everywhere, not just inside
-    // downloaded regions. Archive is z3-12; maxzoom 12 so MapLibre overzooms it.
+    // Region-INDEPENDENT long-distance route overview (master_routes) — every
+    // registry trail, built by global_routes.build_global_routes on the server
+    // and refreshed monthly, so long trails show everywhere, not just inside
+    // downloaded regions; their emblems are in the sprite. Archive is z3-12;
+    // maxzoom 12 so MapLibre overzooms it.
     routes_osm: {
       type: "vector",
       tiles: [`/api/tiles/master_routes/{z}/{x}/{y}.mvt${v}`],

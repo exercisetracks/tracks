@@ -279,6 +279,11 @@ def update_settings(
     if data.get("map_enabled"):
         start_map_download()
         start_dem_download()
+        # The long trails too, rather than at the refresh's next check hours
+        # from now (global_routes.keep_fresh). Returns at once if it is running.
+        from app.services.global_routes import routes_current, start_global_routes_build
+        if not routes_current():
+            start_global_routes_build()
 
     return us
 

@@ -259,6 +259,18 @@ def _ensure_user_settings() -> None:
         db.close()
 
 
+def _maps_on() -> bool:
+    """Whether the admin has turned maps on: nothing map-related is fetched
+    from anywhere before that."""
+    from app.models.user_settings import UserSettings as _US
+    db = SessionLocal()
+    try:
+        us = db.query(_US).first()
+        return bool(us and us.map_enabled)
+    finally:
+        db.close()
+
+
 def _recover_map_data() -> None:
     """Re-trigger any map data downloads that should be running but aren't.
 
@@ -491,9 +503,9 @@ async def lifespan(app: FastAPI):
         from app.services import poi_tiles
         poi_tiles.ensure_built()
 
-        # Build the region-independent global long-route overview if missing, so
-        # long trails show everywhere (not only in downloaded regions).
-        from app.services.global_routes import routes_current, start_global_routes_build
+        # The long trails: built when missing, out of date or a month old, and
+        # checked again every few hours, once the admin has turned maps on.
+        from app.services.global_routes import keep_fresh, routes_current
         from app.services.route_profile import precompute_route_profiles
 
         def _precompute_profiles():
@@ -502,11 +514,8 @@ async def lifespan(app: FastAPI):
             except Exception:
                 logger.exception("Route profile precompute failed")
 
-        # Built afresh too when an update changed what the tiles carry: the
-        # old archive is served until the new one replaces it.
-        if not routes_current():
-            start_global_routes_build()
-        else:
+        keep_fresh(_maps_on)
+        if routes_current():
             # Routes already built — precompute any still-missing section profiles
             # so the detail panel opens instantly (idempotent; skips cached ones).
             threading.Thread(target=_precompute_profiles, daemon=True, name="route-profiles").start()
