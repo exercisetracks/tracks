@@ -322,6 +322,83 @@ class TestAddresses:
 
         assert _texts(resp) == ["7 Eleven"]
 
+    def test_an_abbreviated_directional_finds_the_spelled_out_street(self, client, headers, db):
+        """"1234 N Juniper St" is how US addresses are written, and the map
+        spells it "North Juniper Street": the "N" had to be a street word,
+        and every house on a street with a directional went unfound."""
+        _address(db, "1234", "North Juniper Street", 40.02, -150.27, city="Fairview")
+        _address(db, "1234", "South Juniper Street", 40.03, -150.27, city="Fairview")
+        db.commit()
+
+        for q in ("1234 N Juniper St", "1234 n juniper st, Fairview", "1234 N Juniper St Fairview"):
+            resp = client.get(f"/maps/poi/search?q={q}&{_BBOX}", headers=headers)
+            assert _texts(resp) == ["1234 North Juniper Street, Fairview"], q
+
+    def test_a_spelled_out_directional_finds_a_street_mapped_short(self, client, headers, db):
+        _address(db, "88", "NE Harbor Way", 40.02, -150.27, city="Fairview")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=88 Northeast Harbor Way&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["88 NE Harbor Way, Fairview"]
+
+    def test_a_directional_the_map_left_off_still_finds_the_street(self, client, headers, db):
+        """Some streets are mapped without the directional people use."""
+        _address(db, "300", "Harbor Boulevard", 40.02, -150.27, city="Fairview")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=300 N Harbor Blvd&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["300 Harbor Boulevard, Fairview"]
+
+    def test_dropping_a_directional_never_lands_on_another_street(self, client, headers, db):
+        """North Harbor and South Harbor are different streets, and so is
+        Old Harbor: the house on them is not the one asked for."""
+        _address(db, "300", "South Harbor Boulevard", 40.02, -150.27, city="Fairview")
+        _address(db, "300", "Old Harbor Boulevard", 40.03, -150.27, city="Fairview")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=300 N Harbor Blvd&{_BBOX}", headers=headers)
+
+        assert not any("Harbor" in t for t in _texts(resp))
+
+    def test_a_directional_alone_is_not_a_street(self, client, headers, db):
+        """With "park blvd fairview" read as a town, "N" was left as the
+        street, and house 300 on any North street answered."""
+        _address(db, "300", "North Cedar Street", 40.02, -150.27, city="Ashby")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=300 N Zzpark Blvd Fairview&{_BBOX}", headers=headers)
+
+        assert not any("Cedar" in t for t in _texts(resp))
+
+    def test_no_estimate_on_the_street_in_another_named_town(self, client, headers, db):
+        """"…, Fairview" with nothing mapped on that street there was given
+        an estimate on the street of that name two towns away."""
+        _address(db, "100", "Harbor Boulevard", 41.000, -151.0, city="Ashby")
+        _address(db, "120", "Harbor Boulevard", 41.002, -151.0, city="Ashby")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=110 Harbor Blvd, Fairview&{_BBOX}", headers=headers)
+        assert not any("Harbor" in t for t in _texts(resp))
+
+        resp = client.get(f"/maps/poi/search?q=110 Harbor Blvd, Ashby&{_BBOX}", headers=headers)
+        assert _texts(resp)[0].startswith("≈ 110 Harbor Boulevard, Ashby")
+
+    def test_no_estimate_on_a_street_of_another_type(self, client, headers, db):
+        """Asked for Harbor Boulevard, an estimate on Harbor Lane is a guess
+        about another street; a house mapped with that number still shows,
+        since people misremember a street's type."""
+        _address(db, "100", "Harbor Lane", 40.000, -150.27)
+        _address(db, "120", "Harbor Lane", 40.002, -150.27)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=110 Harbor Blvd&{_BBOX}", headers=headers)
+        assert not any("Harbor" in t for t in _texts(resp))
+
+        resp = client.get(f"/maps/poi/search?q=120 Harbor Blvd&{_BBOX}", headers=headers)
+        assert _texts(resp) == ["120 Harbor Lane"]
+
 
 class TestIntersections:
     def test_two_streets_that_meet(self, client, headers, db):
@@ -367,6 +444,14 @@ class TestIntersections:
         resp = client.get(f"/maps/poi/search?q=5th and Walnut&{_BBOX}", headers=headers)
 
         assert len(resp.json()["features"]) == 1
+
+    def test_a_corner_is_found_with_its_directionals_abbreviated(self, client, headers, db):
+        _junction(db, 7, ["North Juniper Street", "West Alder Avenue"], 40.019, -150.281)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=N Juniper St %26 W Alder Ave&{_BBOX}", headers=headers)
+
+        assert _texts(resp)[0].startswith("North Juniper Street")
 
     def test_streets_that_never_meet_give_no_corner(self, client, headers, db):
         """Two real streets, no shared node. Inventing a midpoint would be a

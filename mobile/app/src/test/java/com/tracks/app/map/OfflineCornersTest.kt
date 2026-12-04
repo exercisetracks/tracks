@@ -61,6 +61,16 @@ class OfflineCornersTest {
     }
 
     @Test
+    fun `a corner is found with its directionals abbreviated`() {
+        // As the server: the map spells out "North", people type "N".
+        val corners = listOf(corner(7, 40.02, -150.27, "North Juniper Street", "West Alder Avenue"))
+        val (a, b) = OfflineCorners.splitIntersection("N Juniper St & W Alder Ave")!!
+        assertEquals(listOf(7L), OfflineCorners.find(corners, a, b, null, null, 10).map { it.id })
+        val south = listOf(corner(8, 40.02, -150.27, "South Juniper Street", "West Alder Avenue"))
+        assertTrue(OfflineCorners.find(south, a, b, null, null, 10).isEmpty())
+    }
+
+    @Test
     fun `a street that meets itself is not a corner`() {
         val corners = listOf(corner(1, 40.0, -150.0, "Main Street", "North Main Street"))
         assertTrue(OfflineCorners.find(corners, "Main", "Main St", null, null, 10).isEmpty())

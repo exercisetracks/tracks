@@ -16,21 +16,23 @@ find no street, the words are read the way they are typed into a search box
 (_loose_words): the last as a street name still being typed ("123 map" is
 123 Maple), and a word no street has as a slip for one a street does
 ("123 mpale st") — both from the street words in search_words.
+
+A directional matches either spelling ("N" or "North", streets.word_options).
+As a last try one the map left off is dropped, but only for a street that has
+no directional at all: "N Park Blvd" may be a Park Boulevard mapped without
+its "North", never South Park Boulevard.
 """
 
 from __future__ import annotations
 
 import math
 
-from sqlalchemy import String, bindparam, text
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import text
 
 from app.services.street_addresses import number_value
 
 from .query_shapes import postcode_of
-from .streets import street_tokens
-
-_TEXT_ARRAY = ARRAY(String)
+from .streets import is_directional, street_tokens, street_type, word_options, words_where
 
 # How far apart, in metres, two neighbouring numbers may be for an estimate
 # between them. Farther, they are more likely two stretches of a long rural
@@ -100,15 +102,21 @@ def _street_variants(street: str, locality: str | None):
     the same with up to three trailing words taken as the town: "123 Maple
     St Springfield" is Maple Street in Springfield."""
     tokens = street_tokens(street)
-    if not tokens:
+    if not _a_street(tokens):
         return
     yield tokens, locality
     if locality is None:
         words = street.split()
         for cut in range(1, min(3, len(words) - 1) + 1):
             head = street_tokens(" ".join(words[:-cut]))
-            if head:
+            if _a_street(head):
                 yield head, " ".join(words[-cut:])
+
+
+def _a_street(tokens: list[str]) -> bool:
+    """Whether the words name a street: "N" alone is a direction, and as a
+    street it found house 2140 on every North street in the state."""
+    return any(not is_directional(t) for t in tokens)
 
 
 def find_address(db, number: str, street: str, locality: str | None, anchor,
@@ -118,8 +126,9 @@ def find_address(db, number: str, street: str, locality: str | None, anchor,
     variants = list(_street_variants(street, locality))
     if not variants:
         return []
-    for words, where, in_town in _tries(db, variants):
-        found = _find(db, number, words, where, anchor, limit, in_town)
+    kind = street_type(street)
+    for words, where, in_town, undirected in _tries(db, variants):
+        found = _find(db, number, word_options(words), where, anchor, limit, in_town, undirected, kind)
         if found:
             return found
     return []
@@ -134,18 +143,22 @@ def _tries(db, variants):
     street with North in its name first. Lazy: most addresses are found by
     the first, and the search-box reading costs lookups of its own."""
     (tokens, place), *cuts = variants
-    yield [[t] for t in tokens], place, False
+    yield [[t] for t in tokens], place, False, False
     for head, town in cuts:
-        yield [[t] for t in head], town, True
+        yield [[t] for t in head], town, True, False
     for words in _loose_words(db, tokens):
-        yield words, place, False
+        yield words, place, False, False
     for head, town in cuts:
-        yield [[t] for t in head], town, False
+        yield [[t] for t in head], town, False, False
+    bare = [t for t in tokens if not is_directional(t)]
+    if bare and len(bare) < len(tokens):
+        yield [[t] for t in bare], place, False, True
 
 
-def _find(db, number, words, place, anchor, limit, in_town=False) -> list[dict]:
-    return (_exact(db, number, words, place, anchor, limit, in_town)
-            or _estimated(db, number, words, place, anchor, limit, in_town))
+def _find(db, number, words, place, anchor, limit, in_town=False, undirected=False,
+          kind=None) -> list[dict]:
+    return (_exact(db, number, words, place, anchor, limit, in_town, undirected)
+            or _estimated(db, number, words, place, anchor, limit, in_town, undirected, kind))
 
 
 # Completions read for a street word still being typed, and corrections for
@@ -181,7 +194,11 @@ def _loose_words(db, tokens: list[str]):
 
     words: list[list[str]] = []
     for i, token in enumerate(tokens):
-        if i == len(tokens) - 1:
+        if is_directional(token):
+            # "N" is no street word to complete or correct: word_options
+            # gives it both spellings.
+            words.append([token])
+        elif i == len(tokens) - 1:
             begun = {r[0] for r in db.execute(text(
                 "SELECT folded FROM search_words WHERE folded ~>=~ :lo AND folded ~<~ :hi "
                 "AND streets > 0 ORDER BY streets DESC LIMIT :n"
@@ -196,31 +213,15 @@ def _loose_words(db, tokens: list[str]):
         yield words
 
 
-def _where(words: list[list[str]]) -> tuple[str, dict, list]:
-    """The WHERE fragment for a street of these words: each word one of its
-    list. Parameter names are generated here, never taken from the query."""
-    sure = [w[0] for w in words if len(w) == 1]
-    clauses, params, binds = [], {}, []
-    if sure:
-        clauses.append("tokens @> :sure")
-        params["sure"] = sure
-        binds.append(bindparam("sure", type_=_TEXT_ARRAY))
-    for i, options in enumerate(w for w in words if len(w) > 1):
-        clauses.append(f"tokens && :any{i}")
-        params[f"any{i}"] = options
-        binds.append(bindparam(f"any{i}", type_=_TEXT_ARRAY))
-    return " AND ".join(clauses), params, binds
-
-
 # Two houses of one number, street and town nearer than this are one
 # address: a block of flats mapped as a point per entrance, or a building
 # both as its outline and as a point. One answer, not five of the same.
 _SAME_HOUSE_M = 150
 
 
-def _exact(db, number, words, place, anchor, limit, in_town=False) -> list[dict]:
+def _exact(db, number, words, place, anchor, limit, in_town=False, undirected=False) -> list[dict]:
     order, params = _order(anchor)
-    where, more, binds = _where(words)
+    where, more, binds = words_where(words, undirected)
     rows = db.execute(text(f"""
         SELECT id, number, street, city, postcode, lat, lng
         FROM street_addresses
@@ -242,12 +243,13 @@ def _exact(db, number, words, place, anchor, limit, in_town=False) -> list[dict]
             for r in kept[:limit]]
 
 
-def _estimated(db, number, words, place, anchor, limit, in_town=False) -> list[dict]:
+def _estimated(db, number, words, place, anchor, limit, in_town=False, undirected=False,
+               kind=None) -> list[dict]:
     value = number_value(number)
     if value is None:
         return []
     order, params = _order(anchor)
-    where, more, binds = _where(words)
+    where, more, binds = words_where(words, undirected)
     rows = db.execute(text(f"""
         SELECT number_value, street, city, postcode, lat, lng
         FROM street_addresses
@@ -266,6 +268,19 @@ def _estimated(db, number, words, place, anchor, limit, in_town=False) -> list[d
     found = []
     for (name, city), houses in streets.items():
         if in_town and not any(_matches_place(h, place) for h in houses):
+            continue
+        # A town was named and this street is recorded in another: an
+        # estimate there is a guess about some other street ("2140 N Park
+        # Blvd, Fairview" was offered Park Lane in a town far away).
+        # A street with no town recorded may still be it. A mapped house is
+        # not held to this (_exact): the town in a postal address and the
+        # one the map records do not always agree.
+        if place and city and not any(_matches_place(h, place) for h in houses):
+            continue
+        # Asked for a boulevard, an estimate on Park Lane is another street.
+        # A mapped house is not held to this either: people misremember the
+        # type of a street they know the house on.
+        if kind and street_type(name) not in (None, kind):
             continue
         point = _between(value, houses)
         if point is None:

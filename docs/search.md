@@ -65,6 +65,26 @@ Ma. Several rows with one number, street
 and town within 150 m are one address: blocks of flats are mapped as a point
 per entrance.
 
+A directional matches either spelling: "1234 N Juniper St" finds North
+Juniper Street, which is how the map almost always spells it. The stored
+words keep the map's spelling and the query's directional stands for both
+(`streets.word_options`), so no index has to be rebuilt; the phone, which
+works out its words as it loads, writes both sides one way. North and South
+never meet. When nothing is found, a directional the map left off is
+dropped, but only for a street of exactly the other words: "N Park Blvd"
+may be Park Boulevard, never South Park Boulevard or Old Park Road. A
+directional alone is not a street.
+
+An estimate is held to what the query said: not on the street of that name
+in another named town, and not on a street of another type (Park Lane for
+Park Blvd). A mapped house with that number is shown either way, because
+the town in a postal address and the one on the map differ, and people
+misremember a street's type.
+
+Only houses someone mapped in OpenStreetMap can be found or estimated
+from. A street with none mapped near the number finds nothing, however
+real the street is, and in much of the US most houses are not mapped.
+
 ## Somewhere else: "cafes in LA"
 
 The words after "in", "near" or "at" are read as a town or a state, from the

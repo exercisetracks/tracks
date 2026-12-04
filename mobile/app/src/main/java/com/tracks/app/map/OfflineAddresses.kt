@@ -16,7 +16,8 @@ import kotlin.math.hypot
  * (backend/app/routes/poi/query_shapes.py), and [find] is
  * `addresses.find_address` (backend/app/routes/poi/addresses.py) — the
  * mapped house, else an estimate between its neighbours on the same street,
- * same side first. Street words are [OfflineCorners.streetTokens], as there.
+ * same side first. Street words are [OfflineCorners.streetTokens], as there,
+ * with directionals written one way ([OfflineCorners.matchWord]).
  */
 internal object OfflineAddresses {
 
@@ -43,7 +44,7 @@ internal object OfflineAddresses {
 
     /** A house with its street's words worked out once, not on every search. */
     class Tokenised(val address: OfflineAddress) {
-        val tokens: Set<String> = OfflineCorners.streetTokens(address.street).toSet()
+        val tokens: Set<String> = OfflineCorners.streetTokens(address.street).map(OfflineCorners::matchWord).toSet()
         val value: Int? = numberValue(address.number)
     }
 
@@ -54,28 +55,44 @@ internal object OfflineAddresses {
         nearLng: Double?,
         limit: Int,
     ): List<Hit> {
-        for ((tokens, place) in variants(query)) {
-            val onStreet = houses.filter { it.tokens.containsAll(tokens) }
+        val kind = OfflineCorners.streetType(query.street)
+        val tries = variants(query).map { Triple(it.first, it.second, false) }.toMutableList()
+        // Last, a directional the map left off: only a street of exactly the
+        // other words, so "N Park Blvd" may be Park Boulevard, never South
+        // Park Boulevard or Old Park Road (the server's undirected try).
+        val first = tries.firstOrNull()
+        if (first != null) {
+            val bare = first.first.filterNot(OfflineCorners::isDirectional)
+            if (bare.isNotEmpty() && bare.size < first.first.size) tries += Triple(bare, query.locality, true)
+        }
+        for ((tokens, place, undirected) in tries) {
+            val onStreet = houses.filter {
+                if (undirected) it.tokens == tokens.toSet() else it.tokens.containsAll(tokens)
+            }
             if (onStreet.isEmpty()) continue
             val exact = exact(onStreet, query.number, place, nearLat, nearLng, limit)
             if (exact.isNotEmpty()) return exact
-            val estimated = estimated(onStreet, query.number, place, nearLat, nearLng, limit)
+            val estimated = estimated(onStreet, query.number, place, kind, nearLat, nearLng, limit)
             if (estimated.isNotEmpty()) return estimated
         }
         return emptyList()
     }
 
+    /** "N" alone is a direction, not a street: as one it found the number
+     *  on every North street. */
+    private fun aStreet(tokens: List<String>) = tokens.any { !OfflineCorners.isDirectional(it) }
+
     /** The street's words, and with no comma, the same with up to three
      *  trailing words read as the town ("123 Maple St Springfield"). */
     private fun variants(query: Query): List<Pair<List<String>, String?>> = buildList {
-        val tokens = OfflineCorners.streetTokens(query.street)
-        if (tokens.isEmpty()) return@buildList
+        val tokens = OfflineCorners.streetTokens(query.street).map(OfflineCorners::matchWord)
+        if (!aStreet(tokens)) return@buildList
         add(tokens to query.locality)
         if (query.locality == null) {
             val words = query.street.split(Regex("\\s+"))
             for (cut in 1..minOf(3, words.size - 1)) {
-                val head = OfflineCorners.streetTokens(words.dropLast(cut).joinToString(" "))
-                if (head.isNotEmpty()) add(head to words.takeLast(cut).joinToString(" "))
+                val head = OfflineCorners.streetTokens(words.dropLast(cut).joinToString(" ")).map(OfflineCorners::matchWord)
+                if (aStreet(head)) add(head to words.takeLast(cut).joinToString(" "))
             }
         }
     }
@@ -91,13 +108,22 @@ internal object OfflineAddresses {
         .map { Hit(label(it.address.number, it.address.street, it.address.city, false), it.address.lat, it.address.lng, false) }
 
     private fun estimated(
-        onStreet: List<Tokenised>, number: String, place: String?,
+        onStreet: List<Tokenised>, number: String, place: String?, kind: String?,
         nearLat: Double?, nearLng: Double?, limit: Int,
     ): List<Hit> {
         val value = numberValue(number) ?: return emptyList()
         // One street per (name, town): Maple Street in two towns is two streets.
         return onStreet.filter { it.value != null }
             .groupBy { it.address.street to it.address.city }
+            .filter { (key, houses) ->
+                // As the server: no estimate on the street of that name in
+                // another named town, nor on a street of another type
+                // (Park Lane for Park Blvd). Mapped houses are not held to either.
+                val inTown = place == null || key.second.isNullOrEmpty() ||
+                    houses.any { matchesPlace(it.address.city, place) }
+                val type = OfflineCorners.streetType(key.first)
+                inTown && (kind == null || type == null || type == kind)
+            }
             .mapNotNull { (key, houses) ->
                 val point = between(value, houses) ?: return@mapNotNull null
                 Triple(key, point, houses.any { matchesPlace(it.address.city, place) })

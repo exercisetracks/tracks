@@ -53,8 +53,8 @@ internal object OfflineCorners {
         nearLng: Double?,
         limit: Int,
     ): List<OfflineCorner> {
-        val a = streetTokens(first)
-        val b = streetTokens(second)
+        val a = streetTokens(first).map(::matchWord)
+        val b = streetTokens(second).map(::matchWord)
         if (a.isEmpty() || b.isEmpty() || a.toSet() == b.toSet()) return emptyList()
         val found = corners.filter { it.tokens.containsAll(a) && it.tokens.containsAll(b) }
         val ordered = if (nearLat != null && nearLng != null) {
@@ -66,8 +66,24 @@ internal object OfflineCorners {
 
     /** A corner with its names' words worked out once, not on every search. */
     class Tokenised(val corner: OfflineCorner) {
-        val tokens: Set<String> = corner.names.flatMap(::streetTokens).toSet()
+        val tokens: Set<String> = corner.names.flatMap(::streetTokens).map(::matchWord).toSet()
     }
+
+    /**
+     * A street word as it is compared: a directional written out, so "N"
+     * and "North" are one word ("1234 N Juniper St" is North Juniper
+     * Street, as the map spells it). The server stores its words and so
+     * matches either spelling (`streets.word_options`); the phone works out
+     * its words as it loads, and writes both sides one way. North and South
+     * stay apart.
+     */
+    fun matchWord(word: String): String = DIRECTIONS[word] ?: word
+
+    fun isDirectional(word: String): Boolean = word in DIRECTIONS || word in DIRECTIONS.values
+
+    /** The server's `streets.street_type`: the last type word, written out. */
+    fun streetType(name: String): String? =
+        name.lowercase().split(NOT_WORD).lastOrNull { it in STREET_TYPES }?.let { TYPE_SPELLINGS[it] ?: it }
 
     /** "Maple Street & North Broadway": the server's label for a corner. */
     fun label(corner: OfflineCorner): String = corner.names.take(3).joinToString(" & ")
@@ -97,6 +113,21 @@ internal object OfflineCorners {
         "plaza", "plz", "square", "sq", "crescent", "cres", "close", "walk",
         "row", "bend", "pass", "point", "pt", "ridge", "rdg", "spur", "route",
         "rte", "expressway", "expy", "freeway", "fwy", "turnpike", "tpke",
+    )
+
+    private val DIRECTIONS = mapOf(
+        "n" to "north", "s" to "south", "e" to "east", "w" to "west",
+        "ne" to "northeast", "nw" to "northwest", "se" to "southeast", "sw" to "southwest",
+    )
+
+    /** The server's `_TYPE_SPELLINGS`. */
+    private val TYPE_SPELLINGS = mapOf(
+        "st" to "street", "ave" to "avenue", "av" to "avenue", "rd" to "road", "dr" to "drive",
+        "ln" to "lane", "blvd" to "boulevard", "ct" to "court", "cir" to "circle",
+        "pl" to "place", "trl" to "trail", "pkwy" to "parkway", "hwy" to "highway",
+        "ter" to "terrace", "aly" to "alley", "plz" to "plaza", "sq" to "square",
+        "cres" to "crescent", "pt" to "point", "rdg" to "ridge", "rte" to "route",
+        "expy" to "expressway", "fwy" to "freeway", "tpke" to "turnpike",
     )
 
     private val NOT_WORD = Regex("[^a-z0-9]+")
