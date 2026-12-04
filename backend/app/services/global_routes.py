@@ -28,12 +28,13 @@ from app.config import settings
 from app.services.overpass_client import POLITE_DELAY_S, _split_bbox
 from app.services.route_geometry import _assemble_coords, _coords_length_m
 from app.services.route_hierarchy import (
-    _relation_to_trail, _trail_to_features, fetch_route_hierarchy, merge_trails,
+    _relation_to_trail, _trail_to_features, fetch_route_hierarchy, merge_trails, osm_sections,
 )
 from app.services.route_registry import (
-    CURATED_TRAILS, GLOBAL_ROUTE_CELL_DEG, GLOBAL_ROUTE_NETWORKS, GLOBAL_ROUTES_BBOX,
-    LONG_TRAIL_MIN_M, canonical_for,
+    GLOBAL_ROUTE_CELL_DEG, GLOBAL_ROUTE_NETWORKS, GLOBAL_ROUTES_BBOX, LONG_TRAIL_MIN_M, trail_for,
 )
+from app.services.trail_registry import TRAILS, Trail
+from app.services.trail_segments import cut
 from app.services.trail_fetch import fetch_routes
 
 logger = logging.getLogger(__name__)
@@ -43,9 +44,16 @@ def _routes_index_dir() -> Path:
     return Path(settings.map_data_dir) / "routes"
 
 
+def _building_index_dir() -> Path:
+    return Path(settings.map_data_dir) / "routes.building"
+
+
 def write_route_index(entry: dict) -> None:
-    """Persist one route's section geometry/distances for the detail endpoint."""
-    d = _routes_index_dir()
+    """Persist one route's section geometry/distances for the detail endpoint.
+
+    Into a directory of its own until the build finishes, so the trails on
+    the map can still be opened while the next build runs (an hour or more)."""
+    d = _building_index_dir()
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{entry['id']}.json").write_text(json.dumps(entry, separators=(",", ":")))
 
@@ -124,7 +132,7 @@ def _long_candidates(els: list[dict]) -> list[dict]:
     for el in els:
         if el.get("type") != "relation":
             continue
-        if canonical_for((el.get("tags") or {}).get("name", "")):
+        if trail_for((el.get("tags") or {}).get("name", "")):
             continue   # belongs to a curated trail — don't re-leak as a fragment
         trail = _relation_to_trail(el)
         coords = _assemble_coords(trail["sections"][0]["ways"])
@@ -156,10 +164,11 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
 
     feats: list[tuple] = []
     seen: set = set()
-    shutil.rmtree(_routes_index_dir(), ignore_errors=True)
+    shutil.rmtree(_building_index_dir(), ignore_errors=True)
 
-    def _emit(trail: dict) -> int:
-        line_feats, point_feats, entry = _trail_to_features(trail)
+    def _emit(trail: dict, sections: list[dict] | None = None) -> int:
+        line_feats, point_feats, entry = _trail_to_features(
+            trail, osm_sections(trail) if sections is None else sections)
         if not line_feats:
             return 0
         feats.extend(line_feats)
@@ -169,15 +178,15 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
 
     # ── Curated famous thru-hikes FIRST, each merged to one trail under its
     #    canonical name. Mark every matched relation id seen so the sweep skips it. ──
-    for j, (canonical, regex, tb) in enumerate(CURATED_TRAILS):
+    for j, curated in enumerate(TRAILS):
         try:
-            trails = _step(f"curated-{canonical}",
-                           _polite(lambda regex=regex, tb=tb: fetch_route_hierarchy(regex, tb)),
+            trails = _step(f"curated-{curated.name}",
+                           _polite(lambda t=curated: fetch_route_hierarchy(t.regex, t.bbox)),
                            _halt)
         except BuildSuperseded:
             raise
         except Exception as exc:
-            logger.warning("Curated trail '%s' failed: %s", canonical, exc)
+            logger.warning("Curated trail '%s' failed: %s", curated.name, exc)
             continue
         if not trails:
             continue
@@ -185,10 +194,12 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
             _seen_add(seen, t["id"])
             for sec in t["sections"]:
                 _seen_add(seen, sec["id"])
-        added = _emit(merge_trails(trails, canonical))
+        merged = merge_trails(trails, curated.name)
+        merged["id"] = curated.id
+        added = _emit(merged, curated_sections(curated, merged))
         logger.info("Curated %d/%d '%s': %d roots, +%d ways",
-                    j + 1, len(CURATED_TRAILS), canonical, len(trails), added)
-        _report(round((j + 1) / len(CURATED_TRAILS) * 40), f"famous trails {j + 1}")
+                    j + 1, len(TRAILS), curated.name, len(trails), added)
+        _report(round((j + 1) / len(TRAILS) * 40), f"famous trails {j + 1}")
 
     # ── Broad network sweep (iwn/nwn/rwn), length-filtered. Collect survivors,
     #    then prefix-group so any still-fragmented trail unifies under its name. ──
@@ -225,6 +236,20 @@ def build_global_routes(output_path, bbox=GLOBAL_ROUTES_BBOX,
     forget_partial_build()
     _report(100, "done")
     return len(feats)
+
+
+def curated_sections(curated: Trail, merged: dict) -> list[dict]:
+    """A curated trail's sections: its official segments cut from all its
+    mapped ways when the registry gives them, else its OSM relations."""
+    if not curated.stops:
+        return osm_sections(merged)
+    leave_out = re.compile(curated.exclude, re.I) if curated.exclude else None
+    ways = [([(p["lon"], p["lat"]) for p in w["geometry"]], sec["name"])
+            for sec in merged["sections"] for w in sec["ways"]
+            if len(w.get("geometry") or []) >= 2
+            and not (leave_out and leave_out.search(sec["name"] or ""))]
+    return cut(curated.id, ways, curated.stops, curated.unit, curated.main,
+               curated.alt_strip, curated.alternates)
 
 
 def _group_by_prefix(trails: list[dict]) -> list[tuple[str, list[dict]]]:
@@ -325,6 +350,39 @@ def routes_path() -> Path:
     return Path(settings.map_data_dir) / "master_routes.pmtiles"
 
 
+# What the tiles and route index carry, as a number written beside the
+# archive by the build that made it. Raised when that changes, so a server
+# updated past the change builds the long trails again rather than serving
+# tiles the clients no longer read. 2: trail_id in the tiles, curated trails
+# cut into their official segments, slug route ids.
+ROUTES_FORMAT = 2
+
+
+def _format_path() -> Path:
+    return Path(settings.map_data_dir) / "master_routes.format"
+
+
+def _swap_in_index() -> None:
+    """The finished build's route index in place of the last one's."""
+    new, cur = _building_index_dir(), _routes_index_dir()
+    if not new.exists():
+        return
+    old = cur.with_name("routes.old")
+    shutil.rmtree(old, ignore_errors=True)
+    if cur.exists():
+        cur.rename(old)
+    new.rename(cur)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def routes_current() -> bool:
+    """The archive exists and was built in the current format."""
+    try:
+        return routes_path().exists() and int(_format_path().read_text()) == ROUTES_FORMAT
+    except (OSError, ValueError):
+        return False
+
+
 # Off in the tests, whose stand-in crawl cannot cross into a spawned process.
 IN_CHILD = True
 # _build_into's exit code for a build a reset stopped.
@@ -388,6 +446,8 @@ def start_global_routes_build() -> bool:
                     else _build_into(str(tmp), ticket))
             if code == 0:
                 tmp.replace(out)
+                _swap_in_index()
+                _format_path().write_text(str(ROUTES_FORMAT))
                 global_download_tracker.complete("routes")
                 region_merger.write_reload_trigger()
                 if IN_CHILD:

@@ -482,9 +482,6 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("Could not apply GNIS name overrides")
 
-        # Source long-trail emblem images (non-blocking, idempotent).
-        trail_logos.source_logos_async()
-
         # Build the USGS symbol sprite sheet (non-blocking, idempotent — only
         # regenerates when the symbol code version changes or the sheet is gone).
         from app.services.sprite_builder import build_sprite_async
@@ -496,7 +493,7 @@ async def lifespan(app: FastAPI):
 
         # Build the region-independent global long-route overview if missing, so
         # long trails show everywhere (not only in downloaded regions).
-        from app.services.global_routes import routes_path, start_global_routes_build
+        from app.services.global_routes import routes_current, start_global_routes_build
         from app.services.route_profile import precompute_route_profiles
 
         def _precompute_profiles():
@@ -505,7 +502,9 @@ async def lifespan(app: FastAPI):
             except Exception:
                 logger.exception("Route profile precompute failed")
 
-        if not routes_path().exists():
+        # Built afresh too when an update changed what the tiles carry: the
+        # old archive is served until the new one replaces it.
+        if not routes_current():
             start_global_routes_build()
         else:
             # Routes already built — precompute any still-missing section profiles

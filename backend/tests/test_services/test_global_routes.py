@@ -7,6 +7,7 @@ import pytest
 
 from app.config import settings
 from app.services import global_routes
+from app.services.trail_registry import Trail
 
 
 @pytest.fixture
@@ -15,11 +16,11 @@ def crawl(monkeypatch, tmp_path):
     tiles written as a marker file."""
     monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
     monkeypatch.setattr(global_routes, "POLITE_DELAY_S", 0)
-    monkeypatch.setattr(global_routes, "CURATED_TRAILS", [("Trail A", "A", (0, 0, 1, 1)),
-                                                          ("Trail B", "B", (0, 0, 1, 1))])
+    monkeypatch.setattr(global_routes, "TRAILS", [Trail("a", "Trail A", "A", (0, 0, 1, 1)),
+                                                  Trail("b", "Trail B", "B", (0, 0, 1, 1))])
     monkeypatch.setattr(global_routes, "_split_bbox", lambda bbox, deg: [(0, 0, 1, 1), (1, 0, 2, 1)])
     monkeypatch.setattr(global_routes, "_trail_to_features",
-                        lambda t: ([("line", t["name"])], [], {"id": t["id"], "name": t["name"]}))
+                        lambda t, sections=None: ([("line", t["name"])], [], {"id": t["id"], "name": t["name"]}))
     monkeypatch.setattr(global_routes, "write_route_index", lambda entry: None)
     monkeypatch.setattr(global_routes, "merge_trails", lambda trails, name: dict(trails[0], name=name))
     monkeypatch.setattr(global_routes, "_long_candidates",
@@ -180,3 +181,58 @@ def test_with_downloads_off_a_stopped_build_is_not_replaced(background):
     _wait_until_no_build_runs()
     assert len(builds) == 1
     assert not global_routes.routes_path().exists()
+
+
+def test_tiles_from_before_a_format_change_are_rebuilt(monkeypatch, tmp_path):
+    """Tiles without trail_id drew every famous trail as an anonymous route
+    once the clients stopped matching names; an update must rebuild them."""
+    monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+    assert not global_routes.routes_current()
+    global_routes.routes_path().write_text("tiles")
+    assert not global_routes.routes_current(), "tiles with no format file are from before formats"
+    global_routes._format_path().write_text("1")
+    assert not global_routes.routes_current()
+    global_routes._format_path().write_text(str(global_routes.ROUTES_FORMAT))
+    assert global_routes.routes_current()
+
+
+def test_the_route_index_in_use_is_kept_until_a_build_finishes(monkeypatch, tmp_path):
+    """The index was rewritten in place, so a trail opened during an hour's
+    build had a new id in an old archive, or no file at all."""
+    monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))
+    live = global_routes._routes_index_dir()
+    live.mkdir(parents=True)
+    (live / "old.json").write_text("{}")
+    global_routes.write_route_index({"id": "ct", "name": "Colorado Trail"})
+    assert (live / "old.json").exists() and not (live / "ct.json").exists()
+    global_routes._swap_in_index()
+    assert (live / "ct.json").exists() and not (live / "old.json").exists()
+
+
+def test_a_trails_osm_sections_are_listed_in_the_order_they_run():
+    """OSM lists a trail's relations as its mappers added them, and the panel
+    put Section 7 between 2 and 3."""
+    from app.services.route_hierarchy import osm_sections
+
+    def sec(name, lat0, lat1):
+        return {"id": name, "name": name,
+                "ways": [{"geometry": [{"lat": lat0, "lon": -150.0}, {"lat": lat1, "lon": -150.0}]}]}
+    trail = {"name": "Test Trail", "sections": [sec("Test Trail C", 40.2, 40.3), sec("Test Trail A", 40.0, 40.1),
+                                                sec("Test Trail D", 40.4, 40.3), sec("Test Trail B", 40.1, 40.2)]}
+    names = [s["name"] for s in osm_sections(trail)]
+    assert names in (list("ABCD"), list("DCBA")), names
+
+
+def test_a_trails_alternates_in_osm_are_listed_after_it():
+    """The Grand Enchantment Trail's forty alternatives were listed among
+    its sections, in OSM's order."""
+    from app.services.route_hierarchy import osm_sections
+
+    def sec(name, lat0, lat1, lng=-150.0):
+        return {"id": name, "name": name,
+                "ways": [{"geometry": [{"lat": lat0, "lon": lng}, {"lat": lat1, "lon": lng}]}]}
+    trail = {"name": "Test Trail", "sections": [
+        sec("Test Trail Alternative 3", 40.1, 40.2, -150.05), sec("Test Trail A", 40.0, 40.1),
+        sec("Test Trail B", 40.1, 40.2), sec("Test Trail C", 40.2, 40.3)]}
+    out = osm_sections(trail)
+    assert [s["alternate"] for s in out] == [False, False, False, True]

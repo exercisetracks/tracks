@@ -1,107 +1,80 @@
 # SPDX-FileCopyrightText: 2026 Hawk Fugagli
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Source + serve long-trail emblem images.
+"""Serve long-trail emblem images.
 
-At launch we download a small set of trail logos from Wikimedia Commons /
-Wikipedia (licence-tracked) into map-data/trail_logos/ and serve them to the map
-(public, like the sprite/fonts). Any trail not sourced here falls back to a
-client-generated shield badge (see frontend trailLogos.js), so this is purely
-additive — missing or failed downloads never break the map.
+The emblems ship with the image, in backend/trail_logo_defaults/<trail id>.png
+(96 px squares), keyed by the trail's id in the registry (trail_registry.py).
+Any trail without one is drawn as a coloured badge by the clients
+(frontend trailBadge.js), so a missing logo never breaks the map.
+
+Licensing, decided by the maintainer: most of these are the trail
+organisations' own marks, not freely licensed. Tracks is non-commercial and
+uses each mark only to say which trail a line on the map is (nominative use),
+and REUSE.toml names each organisation as the holder rather than claiming
+them under this repository's licence. If a holder asks for its mark to be
+removed, delete the file; the badge takes its place.
+
+These used to be downloaded from Wikimedia Commons at every start. That made
+each server call out to a third party on boot, covered only the seven trails
+Commons has, and the copy into map-data happened only when the folder was
+empty, so an existing install never received a logo added later. Serving
+the bundled set in place fixes all three.
+
+An admin can still drop map-data/trail_logos/<id>.png to override or add one;
+that folder wins over the bundled set.
 """
 
 from __future__ import annotations
 
-import io
-import logging
-import threading
+import re
 from pathlib import Path
 
-import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from PIL import Image
 
 from app.config import settings
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/maps", tags=["maps"])
 
-# Wikimedia requires a descriptive User-Agent or it returns 403.
-_UA = "Tracks/1.0 (self-hosted personal fitness map; long-trail route emblems)"
-_COMMONS = "https://commons.wikimedia.org/wiki/Special:FilePath/"
-_ENWIKI = "https://en.wikipedia.org/wiki/Special:FilePath/"
+_BUNDLED = Path(__file__).resolve().parents[2] / "trail_logo_defaults"
 
-# id → candidate image URLs (tried in order). Special:FilePath rasterises SVGs to
-# PNG via ?width and follows the redirect to upload.wikimedia.org. Only files
-# confirmed to be the trail's emblem are listed; everything else uses the badge.
-#
-# Coverage note: these are the only US long trails with a freely-licensed emblem
-# on Wikimedia (mostly National Scenic Trails). Most other trails in the frontend
-# registry (adt, pnt, iat, net, pht, jmt, lt, sht) have copyrighted org logos that
-# are NOT on Commons, so they intentionally fall back to the generated shield
-# badge. The Colorado Trail (`ct`) instead ships a bundled, hand-provided
-# emblem in backend/trail_logo_defaults/ct.png (seeded into map-data/trail_logos/
-# by entrypoint.sh), so it isn't sourced here. Drop a 96px PNG into
-# map-data/trail_logos/<id>.png to override any trail with a hand-provided emblem.
-LOGO_SOURCES: dict[str, list[str]] = {
-    "cdt": [_COMMONS + "ContinentalDivideTrailLogo.png?width=128"],
-    "pct": [_COMMONS + "Pct-logo.svg?width=128"],
-    "at":  [_ENWIKI + "Appalachian_Trail_logo.png?width=128",
-            _COMMONS + "Appalachian_Trail_logo.png?width=128"],
-    "azt": [_COMMONS + "Arizona_Trail_logo.svg?width=128"],
-    "nct": [_COMMONS + "NCT_logo.png?width=128"],
-    "ft":  [_COMMONS + "Florida_Trail.png?width=128"],
-}
+# A trail id becomes a path, so it is held to the registry's slug shape: no
+# dot or slash can reach the filesystem.
+_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 
 
-def _logo_dir() -> Path:
-    d = Path(settings.map_data_dir) / "trail_logos"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+def _override_dir() -> Path:
+    return Path(settings.map_data_dir) / "trail_logos"
 
 
-def _fit_square(img: Image.Image, size: int = 96) -> Image.Image:
-    """Fit the logo into a transparent square so all emblems scale uniformly."""
-    img = img.convert("RGBA")
-    img.thumbnail((size, size), Image.LANCZOS)
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    canvas.paste(img, ((size - img.width) // 2, (size - img.height) // 2), img)
-    return canvas
+def _dirs() -> list[Path]:
+    return [d for d in (_override_dir(), _BUNDLED) if d.is_dir()]
 
 
-def source_logos() -> None:
-    """Download known trail emblems once into map-data/trail_logos/. Idempotent."""
-    out = _logo_dir()
-    for tid, urls in LOGO_SOURCES.items():
-        dest = out / f"{tid}.png"
-        if dest.exists() and dest.stat().st_size > 0:
-            continue
-        for url in urls:
-            try:
-                r = httpx.get(url, headers={"User-Agent": _UA}, follow_redirects=True, timeout=30)
-                r.raise_for_status()
-                _fit_square(Image.open(io.BytesIO(r.content))).save(dest, "PNG")
-                logger.info("Sourced trail logo: %s", tid)
-                break
-            except Exception as exc:
-                logger.warning("Trail logo %s from %s failed: %s", tid, url, exc)
-
-
-def source_logos_async() -> None:
-    threading.Thread(target=source_logos, daemon=True).start()
+def logo_path(logo_id: str) -> Path | None:
+    """The emblem for a trail id, the admin's copy first, or None."""
+    if not _ID.fullmatch(logo_id):
+        return None
+    for d in _dirs():
+        p = d / f"{logo_id}.png"
+        if p.is_file() and p.stat().st_size > 0:
+            return p
+    return None
 
 
 @router.get("/trail-logos")
 def list_trail_logos():
-    """Manifest of which trail emblems were successfully sourced."""
-    return {"ids": sorted(p.stem for p in _logo_dir().glob("*.png"))}
+    """Which trails have an emblem, so clients ask only for those."""
+    ids = {p.stem for d in _dirs() for p in d.glob("*.png") if _ID.fullmatch(p.stem)}
+    return {"ids": sorted(ids)}
 
 
 @router.get("/trail-logos/{logo_id}.png")
 def get_trail_logo(logo_id: str):
-    if not logo_id.isalnum():
-        raise HTTPException(404)
-    p = _logo_dir() / f"{logo_id}.png"
-    if not p.exists():
-        raise HTTPException(404, "logo not sourced")
-    return FileResponse(str(p), media_type="image/png")
+    p = logo_path(logo_id)
+    if p is None:
+        raise HTTPException(404, "no logo for this trail")
+    # Logos change only with a release; a day's cache keeps the map from
+    # asking again on every load without pinning a replaced one for long.
+    return FileResponse(str(p), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})

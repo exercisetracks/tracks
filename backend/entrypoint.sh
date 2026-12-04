@@ -14,13 +14,8 @@ if [ -z "$(ls -A /map-data/sprite 2>/dev/null)" ]; then
     cp /app/sprite_defaults/* /map-data/sprite/
 fi
 
-# Seed long-trail emblem PNGs from bundled defaults so the real logos ship with
-# the image (no dependency on Wikimedia at first launch). The launch-time
-# source_logos() still runs to refresh / fill any new entries.
-if [ -d /app/trail_logo_defaults ] && [ -z "$(ls -A /map-data/trail_logos 2>/dev/null)" ]; then
-    echo "[entrypoint] Seeding /map-data/trail_logos/ from bundled defaults…"
-    cp /app/trail_logo_defaults/* /map-data/trail_logos/ 2>/dev/null || true
-fi
+# Long-trail emblems are served from the image itself (/app/trail_logo_defaults);
+# /map-data/trail_logos only holds an admin's overrides (routes/trail_logos.py).
 
 chown -R "${HOST_UID:-1000}:${HOST_GID:-1000}" /map-data 2>/dev/null || true
 

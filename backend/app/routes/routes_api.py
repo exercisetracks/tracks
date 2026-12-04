@@ -186,7 +186,9 @@ def route_detail(route_id: str, section: str | None = Query(None)):
 
     Geometry/distances come from the per-route index written by the global-routes
     build (``map-data/routes/{id}.json``); elevation is DEM-sampled on demand."""
-    if not route_id.isdigit():
+    # A curated trail's id is its registry slug ("pct"), any other route's its
+    # OSM relation id. Either way it names a file, so nothing else is let in.
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", route_id):
         raise HTTPException(400, "Invalid route id")
     path = Path(settings.map_data_dir) / "routes" / f"{route_id}.json"
     if not path.exists():
@@ -202,6 +204,8 @@ def route_detail(route_id: str, section: str | None = Query(None)):
     if chosen is None:
         # Default to the longest section (most interesting profile).
         chosen = max(secs, key=lambda s: s.get("distance_m", 0)) if secs else None
+    if chosen is not None and not chosen.get("coords"):
+        chosen = None   # listed but not mapped: nothing to draw a profile of
 
     # Profiles are precomputed at startup (precompute_route_profiles); fall back to
     # an on-demand build if this section hasn't been cached yet.
@@ -218,8 +222,11 @@ def route_detail(route_id: str, section: str | None = Query(None)):
         "color": idx.get("color"),
         "network": idx.get("network"),
         "distance_m": idx.get("distance_m"),
-        "sections": [{"id": s["id"], "name": s["name"],
-                      "distance_m": s.get("distance_m", 0)} for s in secs],
+        "trail_id": idx.get("trail_id") or None,
+        "sections": [{"id": s["id"], "name": s["name"], "distance_m": s.get("distance_m", 0),
+                      "group": s.get("group"), "mapped": s.get("mapped", True),
+                      "alternate": bool(s.get("alternate")), "official_m": s.get("official_m")}
+                     for s in secs],
         "selected_section": chosen["id"] if chosen else None,
         "selected_name": chosen["name"] if chosen else None,
         "profile": profile,

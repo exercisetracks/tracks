@@ -9,8 +9,7 @@ the style already references keeps resolving, while our USGS symbols/patterns ar
 added (and a few are overridden with a more quad-like look).
 
 Produces map-data/sprite/usgs.{png,json} and usgs@2x.{png,json} (MapLibre sprite
-spec). Run idempotently + non-blocking from the app lifespan, the same way
-trail_logos.source_logos_async() sources emblems. A BUILD_VERSION sidecar makes
+spec). Run idempotently + non-blocking from the app lifespan. A BUILD_VERSION sidecar makes
 re-runs cheap: the sheet is rebuilt only when the code version changes or the
 output is missing.
 

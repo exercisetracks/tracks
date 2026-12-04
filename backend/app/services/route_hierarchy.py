@@ -22,9 +22,7 @@ from app.services.overpass_client import _overpass
 from app.services.route_geometry import (
     _assemble_coords, _coords_length_m, _section_distance_m, _ways_to_lines,
 )
-from app.services.route_registry import (
-    BADGE_INTERVAL_M, ROUTE_MIN_ZOOM, _route_abbr, _route_color, _route_slot,
-)
+from app.services.route_registry import BADGE_INTERVAL_M, ROUTE_MIN_ZOOM, route_identity
 
 
 def fetch_route_hierarchy(name_regex: str, bbox, timeout: int = 220) -> list[dict]:
@@ -135,6 +133,70 @@ def _section_label(parent_name: str, section_name: str) -> str:
     return s
 
 
+def osm_sections(trail: dict) -> list[dict]:
+    """A trail's OSM relations as its sections, in the order they run.
+
+    For trails with no curated segments. Each section is in the shape
+    trail_segments.cut gives, so both kinds are drawn by one path."""
+    out = []
+    for sec in trail["sections"]:
+        runs = [[[round(x, 6), round(y, 6)] for x, y in ls.coords] for ls in _ways_to_lines(sec["ways"])]
+        if not runs:
+            continue
+        out.append({"id": sec["id"], "osm_name": sec["name"], "runs": runs,
+                    "coords": _assemble_coords(sec["ways"]),
+                    "distance_m": _section_distance_m(sec["ways"])})
+    out = _in_trail_order(out)
+    pname = trail["name"]
+    for i, sec in enumerate(out):
+        # Number sections that have no distinct name OR just repeat the
+        # parent's (every AT state relation is "Appalachian Trail").
+        name = _section_label(pname, sec.pop("osm_name"))
+        if not name or name.strip().lower() == pname.strip().lower():
+            name = f"Section {i + 1}"
+        sec.update(name=name, group=None, mapped=True, official_m=None,
+                   alternate=bool(_ALTERNATE.search(name)))
+    # Alternates after the trail itself, as a cut trail lists them: the Grand
+    # Enchantment Trail has forty, in OSM's order among its sections.
+    return [s for s in out if not s["alternate"]] + [s for s in out if s["alternate"]]
+
+
+# A relation its mappers named as a way round, not the trail.
+_ALTERNATE = re.compile(r"(?i)\b(alternat(e|ive)|variant[e]?|bypass|by pass|spur|connector|alt\.?|"
+                        r"diversion|(high|low|inland) route)\b")
+
+
+def _in_trail_order(sections: list[dict]) -> list[dict]:
+    """Sections chained end to end from one end of the trail.
+
+    OSM lists a trail's relations in whatever order its mappers added them,
+    and a trail's panel listed them so (Section 7 between 2 and 3). Starts
+    from the section whose free end is farthest from everything else, then
+    repeatedly takes the nearest unvisited one, turning each the way it
+    runs."""
+    if len(sections) < 3:
+        return sections
+    ends = [(sec["coords"][0], sec["coords"][-1]) if sec["coords"] else None for sec in sections]
+    have = [i for i, e in enumerate(ends) if e]
+
+    def d(a, b):
+        return _coords_length_m([a, b])
+
+    def nearest_other(i, p):
+        return min((min(d(p, ends[j][0]), d(p, ends[j][1])) for j in have if j != i), default=0.0)
+
+    start, start_end = max(((i, k) for i in have for k in (0, 1)),
+                           key=lambda ik: nearest_other(ik[0], ends[ik[0]][ik[1]]))
+    order, left = [start], set(have) - {start}
+    tail = ends[start][1 - start_end]
+    while left:
+        j = min(left, key=lambda j: min(d(tail, ends[j][0]), d(tail, ends[j][1])))
+        tail = ends[j][1] if d(tail, ends[j][0]) <= d(tail, ends[j][1]) else ends[j][0]
+        order.append(j)
+        left.discard(j)
+    return [sections[i] for i in order] + [s for i, s in enumerate(sections) if not ends[i]]
+
+
 def _badge_min_zoom(i: int) -> int:
     """Tiered zoom so anchored badges densify with zoom but never move."""
     if i % 8 == 0:
@@ -176,50 +238,58 @@ def _badge_points(runs: list[list[list[float]]], base: dict) -> list[tuple]:
     return out
 
 
-def _trail_to_features(trail: dict):
-    """Unified trail → (line_feats, point_feats, index_entry).
+def _trail_to_features(trail: dict, sections: list[dict]):
+    """A trail and its sections → (line_feats, point_feats, index_entry).
 
-    Lines carry ONE parent identity + section_id + feat_key; markers break the
-    trail into its sections; badges are anchored along it. Every long-trail line
-    shares ROUTE_MIN_ZOOM so all trails fade in together."""
+    `sections` come from trail_segments.cut (a curated trail's official
+    segments) or osm_sections: {id, name, group, runs, distance_m, mapped,
+    alternate, official_m}, plus `coords` (one ordered path) when known.
+    Lines carry the trail's identity + section_id + feat_key; markers break
+    the trail into its sections; badges are anchored along the main line
+    (not its alternates). Every long-trail line shares ROUTE_MIN_ZOOM so all
+    trails fade in together. A section with no mapped line is still listed
+    in the index, with no coordinates."""
     pname = trail["name"]
     mz = ROUTE_MIN_ZOOM
     rid = trail["id"]
+    first = next((run[0] for sec in sections for run in sec["runs"] if run), None)
+    ident = route_identity(pname, at=tuple(first) if first else None, trail_id=rid)
     base = {
         "kind": "route", "use": "foot", "route": 1, "name": pname,
         "network": trail.get("network", ""), "surface": "", "paved": -1,
         "sac_scale": "", "trail_visibility": "", "tracktype": "", "bridge": 0,
-        "oneway": 0, "min_zoom": mz, "color": _route_color(pname),
-        "abbr": _route_abbr(pname), "slot": _route_slot(pname), "route_id": rid,
+        "oneway": 0, "min_zoom": mz, "route_id": rid, **ident,
     }
-    line_feats, point_feats, index_sections, runs, total_m = [], [], [], [], 0.0
-    for i, sec in enumerate(trail["sections"]):
+    line_feats, point_feats, index_sections, badge_runs, total_m = [], [], [], [], 0.0
+    for sec in sections:
         sec_id = sec["id"]
-        # Number sections that have no distinct name OR just repeat the parent name
-        # (OSM names many sub-relations identically, e.g. every AT state relation is
-        # "Appalachian Trail") so each section reads distinctly.
-        sec_label = _section_label(pname, sec["name"])
-        if not sec_label or sec_label.strip().lower() == pname.strip().lower():
-            sec_label = f"Section {i + 1}"
-        props = {**base, "section_id": sec_id, "section": sec_label,
-                 "feat_key": f"{rid}:{sec_id}"}
-        for ls in _ways_to_lines(sec["ways"]):
-            line_feats.append((ls, props, mz))
-        coords = _assemble_coords(sec["ways"])
-        if not coords:
-            continue
-        dist_m = _section_distance_m(sec["ways"])
-        total_m += dist_m
-        runs.append(coords)
+        coords = sec.get("coords") or [p for run in sec["runs"] for p in run]
+        entry = {"id": sec_id, "name": sec["name"], "distance_m": round(sec["distance_m"]),
+                 "mapped": sec["mapped"]}
+        for key in ("group", "official_m"):
+            if sec.get(key):
+                entry[key] = sec[key]
+        if sec.get("alternate"):
+            entry["alternate"] = True
         if len(coords) > 2:
             coords = [[round(x, 6), round(y, 6)]
                       for x, y in LineString(coords).simplify(0.0002).coords]
-        index_sections.append({"id": sec_id, "name": sec_label,
-                               "distance_m": round(dist_m), "coords": coords})
+        entry["coords"] = coords
+        index_sections.append(entry)
+        if not sec["runs"]:
+            continue
+        props = {**base, "section_id": sec_id, "section": sec["name"],
+                 "feat_key": f"{rid}:{sec_id}"}
+        for run in sec["runs"]:
+            if len(run) >= 2:
+                line_feats.append((LineString(run), props, mz))
         point_feats.append((Point(coords[0][0], coords[0][1]),
                             {**props, "marker": "section"}, max(mz, 10)))
-    point_feats += _badge_points(runs, base)
-    index_entry = {"id": rid, "name": pname, "abbr": base["abbr"], "color": base["color"],
-                   "network": base["network"], "distance_m": round(total_m),
-                   "sections": index_sections}
+        if not sec.get("alternate"):
+            total_m += sec["distance_m"]
+            badge_runs += sec["runs"]
+    point_feats += _badge_points(badge_runs, base)
+    index_entry = {"id": rid, "name": pname, "abbr": ident["abbr"], "color": ident["color"],
+                   "trail_id": ident["trail_id"], "network": base["network"],
+                   "distance_m": round(total_m), "sections": index_sections}
     return line_feats, point_feats, index_entry
