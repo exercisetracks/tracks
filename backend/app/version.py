@@ -25,7 +25,7 @@ Bump `MIN_CLIENT_API_VERSION` only when you remove something old clients
 depend on — that's a deliberate act of dropping support, not a side effect.
 """
 
-SERVER_VERSION = "1.10.0-experimental.3"
+SERVER_VERSION = "1.10.0-experimental.4"
 
 # 2: /sync/push + /sync/pull replace /sync/delta and the old offline write
 # paths outright (docs/offline-first.md: no backwards compatibility), so a
@@ -72,5 +72,9 @@ SERVER_VERSION = "1.10.0-experimental.3"
 #
 # Nor for 1.10.0 dropping `publiclands` from /tiles/version: only the web map
 # reads that endpoint, and it is served by the server it asks.
+#
+# Nor for dropping /api/maps/trail-logos (1.10.0-experimental.4): trail
+# emblems moved into the sprite. An earlier phone asking for the manifest
+# gets a 404 and keeps its plain shields; nothing else depends on it.
 API_VERSION = 2
 MIN_CLIENT_API_VERSION = 2
