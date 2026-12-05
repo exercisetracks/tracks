@@ -412,7 +412,8 @@ def routes_path() -> Path:
 # tiles the clients no longer read. 2: trail_id in the tiles, curated trails
 # cut into their official segments, slug route ids. 3: every route a registry
 # trail (no sweep), its emblem named by trail id alone, from the sprite.
-ROUTES_FORMAT = 3
+# 4: badge tiers that keep one spacing on screen at every zoom, none below 6.
+ROUTES_FORMAT = 4
 
 # A build this old is made again, so the trails follow OSM's edits on a server
 # that is never updated. Kept fetches go stale at the same age (_FRESH_S), so

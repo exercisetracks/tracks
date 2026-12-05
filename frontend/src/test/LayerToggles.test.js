@@ -70,7 +70,7 @@ describe('the saved layer choices on a fresh map', () => {
   it('builds the long-trail badges with the zoom floor their toggle sets', () => {
     localStorage.setItem('tracks.map.layers', JSON.stringify({ long_trails: true }));
     const badge = firstStyle('http://localhost').layers.find((l) => l.id === 'osm_trails_route_icons');
-    expect(badge).toMatchObject({ minzoom: 4, maxzoom: 24 });
+    expect(badge).toMatchObject({ minzoom: 5, maxzoom: 24 });
   });
 
   it('writes nothing on start when the style already says it', () => {

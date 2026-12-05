@@ -218,11 +218,11 @@ export const LAYER_GROUPS = [
 
 // The long-trail emblem badges are NOT part of any toggle (always visible),
 // but their minimum zoom follows the Long Trails toggle: with the coloured
-// route line ON badges may appear from z4 (they sit on a visible line); with
+// route line ON badges may fade in from z5 (they sit on a visible line); with
 // it OFF they wait for the real trail network at z9, so a shield never floats
 // over terrain with no rendered trail under it.
 const BADGE_LAYER = "osm_trails_route_icons";
-const badgeZoom = (longTrailsOn) => ({ minzoom: longTrailsOn ? 4 : 9, maxzoom: 24 });
+const badgeZoom = (longTrailsOn) => ({ minzoom: longTrailsOn ? 5 : 9, maxzoom: 24 });
 function setBadgeZoom(m, longTrailsOn) {
   const { minzoom, maxzoom } = badgeZoom(longTrailsOn);
   try {

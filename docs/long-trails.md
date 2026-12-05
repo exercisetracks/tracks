@@ -148,3 +148,14 @@ or a shield in the trail's colour lettered with its abbreviation
 phone's offline assets pack, so a phone away from its server has the logos
 too. The sprite's version includes every trail's colour and letters and
 every logo file, so a new trail or logo rebuilds it.
+
+Badges stand every 12 km along a trail (`_badge_points` in
+`route_hierarchy.py`), each with the zoom it shows from (`tier`). Every
+badge shows at zoom 11, and half as many for each zoom out, so a trail's
+badges stay one spacing apart on screen at every zoom. None shows below
+zoom 6, and a short trail's first badge waits until the trail is long
+enough on screen to carry it. Collision is off in the style, so these
+tiers are the only thing that thins the badges: a rule that thins them more
+slowly than the map shrinks turns a zoomed-out trail into a string of
+overlapping shields, which is what the rule before this one did.
+`test_trail_badges.py` holds the spacing.

@@ -136,28 +136,27 @@ export function buildLongTrailsTop() {
       },
     },
 
-    // ── Long-trail emblem badges — ANCHORED point markers, collision-culled ───
-    // Baked as Point features at fixed ~12 km intervals along each trail with a
-    // tiered per-badge min_zoom, so badges densify as you zoom but never drift
-    // (point placement, not line placement). Collision culling (allow-overlap
-    // OFF + generous icon-padding) keeps the on-screen badge count reasonable at
-    // every zoom — MapLibre drops badges that would overlap an already-placed one,
-    // so a continent of trails at low zoom shows a sparse, legible set of shields.
+    // ── Long-trail emblem badges — ANCHORED point markers, tiered ─────────────
+    // Baked as Point features at fixed ~12 km intervals along each trail, each
+    // with the zoom it shows from (route_hierarchy._badge_min_zoom): half as
+    // many for every zoom out, so a trail's badges keep one spacing on screen
+    // (~450 px) at every zoom, and none below z6. Zooming in adds badges between
+    // the ones there; none drifts (point placement, not line placement).
     {
       id: "osm_trails_route_icons",
       ...ROUTES_SRC,
       type: "symbol",
-      // minzoom is DYNAMIC (useLayerToggles.setBadgeZoom): 4 with the Long
-      // Trails coloured line on (badges accompany a visible line from z3), 9
-      // with it off — so a shield never floats over terrain with no rendered
-      // trail under it (the trail network itself only draws from z9).
+      // minzoom is DYNAMIC (useLayerToggles.setBadgeZoom): 5 with the Long
+      // Trails coloured line on (the lowest tier, 6, fades in over 5–6), 9 with it off — so
+      // a shield never floats over terrain with no rendered trail under it (the
+      // trail network itself only draws from z9).
       minzoom: 9,
-      // The fade (style/fade.js) starts at z4, the lower of the two minzooms,
+      // The fade (style/fade.js) starts at z5, the lower of the two minzooms,
       // rather than at the 9 declared here: built from 9, the badges would
-      // stay invisible between 4 and 9 once the toggle lowers the range. Each
+      // stay invisible between 5 and 9 once the toggle lowers the range. Each
       // badge still fades in from its own tier; with the line off, those whose
       // tier is below 9 simply arrive whole at z9.
-      metadata: { [APPEARS]: { from: 4 } },
+      metadata: { [APPEARS]: { from: 5 } },
       filter: ["==", ["get", "marker"], "badge"],
       // Always visible (not part of the Long Trails toggle): the sparse emblem
       // shields mark where the long trails run even when the coloured-line
@@ -169,7 +168,9 @@ export function buildLongTrailsTop() {
         // Collision is disabled style-wide (see withStablePlacement) — the tier
         // gate is the only thinning. (The def of 11 keeps a pre-`tier` archive
         // rendering sanely: untiered badges appear from z11.)
-        "icon-image": gateByMinZoom("tier", 11, routeIconExpression(), { from: 3 }),
+        // Admitted a zoom early (the tiles carry each badge from tier - 1),
+        // to fade in over the zoom before its tier and be whole at it.
+        "icon-image": gateByMinZoom("tier", 11, routeIconExpression(), { from: 5, early: 1 }),
         "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.5, 9, 0.78, 13, 1.05],
         "icon-offset": SLOT_OFFSET,
         // Draw order within the layer: skeleton tiers first, then by the stable
@@ -178,7 +179,7 @@ export function buildLongTrailsTop() {
           ["*", ["coalesce", ["get", "tier"], 11], 100000],
           ["coalesce", ["get", "bidx"], 0]],
       },
-      paint: { "icon-opacity": fade(4, 5) },
+      paint: { "icon-opacity": 1 },
     },
 
     // ── Section boundary markers — one node per section (click → detail) ───────
