@@ -22,9 +22,8 @@ from app.services.trail_registry import TRAILS, Trail
 ROUTE_MIN_ZOOM = 3
 
 # Badge fan-out slots so where several long trails share one tread (PCT + Tahoe
-# Rim) their shields don't stack; and the along-trail spacing of anchored badges.
+# Rim) their shields don't stack.
 ROUTE_BADGE_SLOTS = 5
-BADGE_INTERVAL_M = 12000.0   # one emblem every ~12 km of trail (anchored, tiered)
 
 _ABBR_STOP = {"the", "trail", "track", "way", "path", "route", "de", "du", "of",
               "la", "le", "des", "national", "scenic", "da", "del", "grande",

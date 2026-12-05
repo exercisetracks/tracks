@@ -149,13 +149,20 @@ phone's offline assets pack, so a phone away from its server has the logos
 too. The sprite's version includes every trail's colour and letters and
 every logo file, so a new trail or logo rebuilds it.
 
-Badges stand every 12 km along a trail (`_badge_points` in
-`route_hierarchy.py`), each with the zoom it shows from (`tier`). Every
-badge shows at zoom 11, and half as many for each zoom out, so a trail's
-badges stay one spacing apart on screen at every zoom. None shows below
-zoom 6, and a short trail's first badge waits until the trail is long
-enough on screen to carry it. Collision is off in the style, so these
-tiers are the only thing that thins the badges: a rule that thins them more
-slowly than the map shrinks turns a zoomed-out trail into a string of
-overlapping shields, which is what the rule before this one did.
-`test_trail_badges.py` holds the spacing.
+Badges are placed by `_badge_points` in `route_hierarchy.py`, each with
+the zoom it shows from (`tier`). At every zoom from 6 to 12 a trail's badges
+are at least 600 px apart on screen and less than twice that, measured
+straight across the map in its own projection, and none show below zoom 6.
+They are picked farthest first: the trail's start, then each time the spot
+farthest from every badge so far, which shows from the first zoom where
+that distance is 600 px. A short trail's first badge waits until the trail
+spans half that on screen. Collision is off in the style, so these tiers
+are the only thing that thins the badges.
+
+Two rules came before, and both counted along the trail: every 12 km halved
+every second zoom out (a zoomed-out trail became a string of overlapping
+shields), then halved every zoom. Counting along fails because a trail's
+pieces come in the order OSM lists them, not end to end: badges evenly
+spaced in that order were clumped on the map, about half the spacing apart
+on every long trail, two on one spot on some. `test_trail_badges.py` holds
+the spacing, with the pieces jumbled and mapped twice.

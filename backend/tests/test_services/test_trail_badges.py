@@ -2,43 +2,69 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Where a long trail's emblem badges go, and from which zoom each shows.
 
-The rule this replaced halved a trail's badges only every second zoom, while
-each zoom out halves the ground a pixel covers: zoomed out, a trail became a
-string of overlapping shields. These pin a trail's badges to one spacing on
-screen at every zoom. The trails are invented, out in the open ocean."""
+Badges were counted along the trail, first halved only every second zoom
+out, then every zoom: either way a trail came out with badges crowded on
+screen, because its pieces come in the order OSM lists them and badges even
+in that order were clumped on the map. These pin a trail's badges to one
+spacing on screen, measured across the map. The trails are invented, out in
+the open ocean."""
+
+import math
+import random
 
 from app.services.route_hierarchy import (
-    BADGE_FULL_ZOOM, BADGE_MIN_ZOOM, _badge_points, _badge_spacing_m,
+    BADGE_FULL_ZOOM, BADGE_MIN_ZOOM, BADGE_SPACING_PX, _badge_points, _badge_spacing, _mercator,
 )
-from app.services.route_geometry import _coords_length_m
 
 
-def _meridian(lat0: float, km: float, lng: float = -150.0, step_km: float = 0.5) -> list[list[float]]:
+def _meridian(lat0: float, km: float, lng: float = -150.0, step_km: float = 0.25) -> list[list[float]]:
     """A straight run north along a meridian, a vertex every `step_km`."""
     n = int(km / step_km)
     return [[lng, lat0 + i * step_km / 111.32] for i in range(n + 1)]
 
 
 def _shown(badges, zoom):
-    return [(pt, props) for pt, props, _ in badges if props["tier"] <= zoom]
+    return [_mercator(pt.x, pt.y) for pt, props, _ in badges if props["tier"] <= zoom]
 
 
-def _along_km(run, pt) -> float:
-    """How far along `run` a badge sits, by the vertex it was placed on."""
-    k = next(i for i, c in enumerate(run) if abs(c[0] - pt.x) < 1e-9 and abs(c[1] - pt.y) < 1e-9)
-    return _coords_length_m(run[:k + 1]) / 1000 if k else 0.0
+def _px(a, b, zoom) -> float:
+    return math.hypot(a[0] - b[0], a[1] - b[1]) / _badge_spacing(zoom) * BADGE_SPACING_PX
 
 
-def test_a_trail_keeps_one_badge_spacing_at_every_zoom():
-    """Zoomed out, the badges were some 30 px apart: zoom 5 showed every
-    eighth, where keeping pace with the map takes every sixty-fourth."""
-    run = _meridian(-20.0, 4000)
-    badges = _badge_points([run], {})
+def _nearest_px(points, zoom) -> list[float]:
+    return [min(_px(p, q, zoom) for q in points if q is not p) for p in points]
+
+
+def test_a_trail_keeps_one_badge_spacing_on_screen_at_every_zoom():
+    """Zoomed out, the badges were some 30 px apart; no zoom may bring two
+    closer than the spacing, nor leave room for another between them."""
+    badges = _badge_points([_meridian(-20.0, 4000)], {})
     for zoom in range(BADGE_MIN_ZOOM, BADGE_FULL_ZOOM + 1):
-        at = sorted(_along_km(run, pt) for pt, _ in _shown(badges, zoom))
-        gaps = [b - a for a, b in zip(at, at[1:])]
-        want = _badge_spacing_m(zoom) / 1000
-        assert gaps and all(0.95 * want <= g <= 1.05 * want for g in gaps), (zoom, min(gaps), max(gaps), want)
+        near = _nearest_px(_shown(badges, zoom), zoom)
+        assert min(near) >= BADGE_SPACING_PX, (zoom, min(near))
+        assert max(near) < 2 * BADGE_SPACING_PX, (zoom, max(near))
+
+
+def test_a_trail_in_jumbled_pieces_keeps_the_spacing():
+    """OSM lists a trail's pieces in no particular order. Counted along
+    them, badges evenly spaced in that order clumped on the map, half the
+    spacing apart on every long trail."""
+    run = _meridian(-20.0, 1500)
+    pieces = [run[i:i + 81] for i in range(0, len(run), 80)]   # 20 km pieces
+    random.Random(7).shuffle(pieces)
+    badges = _badge_points(pieces, {})
+    for zoom in range(BADGE_MIN_ZOOM, BADGE_FULL_ZOOM + 1):
+        shown = _shown(badges, zoom)
+        if len(shown) > 1:
+            assert min(_nearest_px(shown, zoom)) >= BADGE_SPACING_PX, zoom
+
+
+def test_a_trail_mapped_twice_over_gets_no_second_badge():
+    """Where two pieces share one tread (both directions mapped, or a
+    section in two relations), a badge stood on each, one on the other."""
+    run = _meridian(-20.0, 300)
+    once, twice = _badge_points([run], {}), _badge_points([run, run[::-1]], {})
+    assert len(twice) == len(once)
 
 
 def test_no_badge_shows_below_the_lowest_badge_zoom():
@@ -52,21 +78,13 @@ def test_zooming_in_only_adds_badges():
     """Each zoom keeps the badges the one before showed, so none jumps."""
     badges = _badge_points([_meridian(-20.0, 800)], {})
     for zoom in range(BADGE_MIN_ZOOM, BADGE_FULL_ZOOM):
-        before = {props["bidx"] for _, props in _shown(badges, zoom)}
-        after = {props["bidx"] for _, props in _shown(badges, zoom + 1)}
+        before = {props["bidx"] for _, props, _ in badges if props["tier"] <= zoom}
+        after = {props["bidx"] for _, props, _ in badges if props["tier"] <= zoom + 1}
         assert before <= after
 
 
 def test_a_short_trail_shows_its_badge_once_it_is_big_enough_on_screen():
     """A 30 km trail drawn at zoom 6 is a few pixels long; a badge on it
     there is a shield with no trail under it."""
-    assert _badge_points([_meridian(-20.0, 30)], {})[0][1]["tier"] == 9
-    assert _badge_points([_meridian(-20.0, 4000)], {})[0][1]["tier"] == BADGE_MIN_ZOOM
-
-
-def test_a_trail_in_pieces_gets_no_badge_at_each_piece():
-    """Gaps in OSM leave a trail in many runs, and each run's start had a
-    badge of its own: a cluster wherever the pieces were short."""
-    pieces = [_meridian(-20.0 + i * 3 / 111.32, 2) for i in range(50)]  # 50 × 2 km, 1 km apart
-    badges = _badge_points(pieces, {})
-    assert 8 <= len(badges) <= 10   # 100 km of trail, one each 12 km
+    assert min(p["tier"] for _, p, _ in _badge_points([_meridian(-20.0, 30)], {})) == 10
+    assert min(p["tier"] for _, p, _ in _badge_points([_meridian(-20.0, 4000)], {})) == BADGE_MIN_ZOOM

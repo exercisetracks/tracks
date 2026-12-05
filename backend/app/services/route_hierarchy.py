@@ -8,21 +8,23 @@ sometimes with NO unifying parent at all (the segments are flat). This module
 fetches the whole tree, flattens it to leaf sections, and MERGES everything a
 curated regex matched into one trail under a canonical name, so a trail never
 renders shattered. It also turns a unified trail into map features: per-section
-lines, section-start markers, and emblem badges anchored at fixed along-trail
-intervals (so badges don't drift as you zoom).
+lines, section-start markers, and emblem badges anchored along the trail and
+spaced on screen (so badges don't drift as you zoom).
 """
 
 from __future__ import annotations
 
+import math
 import re
 
+import numpy as np
 from shapely.geometry import LineString, Point
 
 from app.services.overpass_client import _overpass
 from app.services.route_geometry import (
     _assemble_coords, _coords_length_m, _section_distance_m, _ways_to_lines,
 )
-from app.services.route_registry import BADGE_INTERVAL_M, ROUTE_MIN_ZOOM, route_identity
+from app.services.route_registry import ROUTE_MIN_ZOOM, route_identity
 
 
 def fetch_route_hierarchy(name_regex: str, bbox, timeout: int = 220, run=None) -> list[dict]:
@@ -238,74 +240,107 @@ def _in_trail_order(sections: list[dict]) -> list[dict]:
     return [sections[i] for i in order] + [s for i, s in enumerate(sections) if not ends[i]]
 
 
-# Badges keep one spacing on screen at every zoom: all of them (one each
-# BADGE_INTERVAL_M) from BADGE_FULL_ZOOM, and half as many for each zoom out,
-# as a zoom out halves the ground a pixel covers. Each badge is about 450 px
-# from the next on a trail at mid-latitudes, whatever the zoom. The rule this
-# replaced halved them only every second zoom, so the badges crowded in as
-# the map zoomed out: at zoom 5 they were some 30 px apart and the trail was
-# a string of overlapping shields. Below BADGE_MIN_ZOOM there are none: a
-# continent of trails is in view, and their lines say enough.
-BADGE_FULL_ZOOM = 11
+# A trail's badges stand at least BADGE_SPACING_PX apart on screen, and
+# less than twice that, measured straight across the map (in Web Mercator,
+# the projection the map draws in), at every zoom from BADGE_MIN_ZOOM to
+# BADGE_FULL_ZOOM. Two rules came before this one, and both counted along
+# the trail instead:
+# - one badge every 12 km, halved every second zoom out, so badges crowded
+#   in as the map zoomed out until a trail was a string of shields;
+# - halved every zoom, which held only along the trail. A trail's pieces
+#   come in the order OSM lists them, not end to end, so badges evenly
+#   spaced in that order were scattered and clumped on the map: on every
+#   long trail the nearest badge was about half the spacing away, and some
+#   trails had two on one spot.
+# Measured on the map, the spacing holds whatever order the pieces are in,
+# wherever they double back or are mapped twice, and at every latitude.
+# Below BADGE_MIN_ZOOM there are none: a continent of trails is in view,
+# and their lines say enough.
+BADGE_SPACING_PX = 600
 BADGE_MIN_ZOOM = 6
+BADGE_FULL_ZOOM = 12   # the tiles' deepest zoom: past it, badges only spread
+# Where a badge may stand: a spot every 1/20 of the spacing at BADGE_FULL_ZOOM,
+# measured on the map, so the spots are as fine at 65° north as at the equator.
+_BADGE_STEPS = 20
+
+_TILE_PX = 512         # MapLibre's zoom is in 512 px tiles
 
 
-def _badge_min_zoom(i: int, length_m: float) -> int:
-    """The zoom badge `i` of a trail `length_m` long shows from.
-
-    Badge i shows at zoom z when it is one of every 2^(11-z): its zoom is
-    11 less the times 2 divides it, kept within BADGE_MIN_ZOOM. The first
-    badge shows once the trail is long enough on screen to carry one, at
-    least half a badge spacing: the PCT from zoom 6, a 30 km trail from 9.
-    """
-    if i == 0:
-        z = BADGE_MIN_ZOOM
-        while z < BADGE_FULL_ZOOM and length_m < _badge_spacing_m(z) / 2:
-            z += 1
-        return z
-    z = BADGE_FULL_ZOOM
-    while z > BADGE_MIN_ZOOM and i % 2 ** (BADGE_FULL_ZOOM - z + 1) == 0:
-        z -= 1
-    return z
+def _mercator(lng: float, lat: float) -> tuple[float, float]:
+    """A point on the Web Mercator world square, 0–1 on each side."""
+    lat = max(-85.0, min(85.0, lat))
+    y = math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+    return (lng + 180.0) / 360.0, 0.5 - y / (2 * math.pi)
 
 
-def _badge_spacing_m(zoom: int) -> float:
-    """How far apart along a trail its badges are at `zoom`."""
-    return BADGE_INTERVAL_M * 2 ** (BADGE_FULL_ZOOM - zoom)
+def _badge_spacing(zoom: int) -> float:
+    """BADGE_SPACING_PX at `zoom`, on the world square."""
+    return BADGE_SPACING_PX / (_TILE_PX * 2 ** zoom)
 
 
 def _badge_points(runs: list[list[list[float]]], base: dict) -> list[tuple]:
-    """Emblem Point features every ~12 km along the trail (anchored).
+    """Emblem Point features along the trail's main line (anchored).
 
-    Each badge carries its zoom tier and a stable index (`tier`/`bidx`): the
-    style shows a badge from its tier, so zooming in only ever adds badges
-    between the ones already there, and none moves. The distance runs on
-    across the trail's runs rather than starting a badge at each: a trail
-    in many pieces (gaps in OSM) put a badge at every piece's start, in
-    clusters wherever the pieces were short."""
-    runs = [run for run in runs if run]
-    length = sum(_coords_length_m(run) for run in runs)
-    out, idx = [], 0
+    Badges are picked farthest first: the trail's start, then each time the
+    spot farthest from every badge picked so far. A badge shows from the
+    first zoom where that distance is BADGE_SPACING_PX on screen, so at any
+    zoom the badges showing are at least the spacing apart, and the widest
+    gap is less than twice it (any wider and a spot in it would have been
+    picked). Zooming in only ever adds badges between those already there,
+    and none moves. Each carries that zoom and a stable index (`tier`/
+    `bidx`). A trail shows its first badge once it spans half the spacing
+    on screen: a 30 km trail is a few pixels long at zoom 6, and a badge
+    there would hide it.
 
-    def _feat(pt):
-        nonlocal idx
-        tier = _badge_min_zoom(idx, length)
+    A first-come rule (each spot in turn, if far enough from the rest) was
+    tried and dropped: it packs badges at exactly the spacing, and the spot
+    between two of them is then a few pixels short a zoom later, leaving
+    gaps of two spacings."""
+    step = _badge_spacing(BADGE_FULL_ZOOM) / _BADGE_STEPS
+    spots, acc = [], step
+    for run in runs:
+        prev = None
+        for lng, lat in run:
+            x, y = _mercator(lng, lat)
+            if prev:
+                acc += math.hypot(x - prev[0], y - prev[1])
+            prev = (x, y)
+            if acc >= step:
+                acc = 0.0
+                spots.append((lng, lat, x, y))
+    if not spots:
+        return []
+    xy = np.array([(x, y) for _, _, x, y in spots])
+    span = float(np.hypot(*(xy.max(axis=0) - xy.min(axis=0))))
+    first = BADGE_MIN_ZOOM
+    while first <= BADGE_FULL_ZOOM and span < _badge_spacing(first) / 2:
+        first += 1
+    if first > BADGE_FULL_ZOOM:
+        return []
+
+    def tier_for(dist: float) -> int:
+        z = first
+        while dist < _badge_spacing(z):
+            z += 1
+        return z
+
+    picked = [(0, first)]
+    nearest = np.hypot(*(xy - xy[0]).T)
+    least = _badge_spacing(BADGE_FULL_ZOOM)
+    while True:
+        i = int(nearest.argmax())
+        if nearest[i] < least:
+            break
+        picked.append((i, tier_for(float(nearest[i]))))
+        np.minimum(nearest, np.hypot(*(xy - xy[i]).T), out=nearest)
+
+    out = []
+    for idx, (i, tier) in enumerate(picked):
         props = {**base, "marker": "badge", "tier": tier, "bidx": idx}
         # In the tiles a zoom before its tier: the style fades a badge in
         # over the zoom before it is due (gateByMinZoom's `early`), as it does
         # every name, and whole at its tier.
-        out.append((pt, props, tier - 1))
-        idx += 1
-
-    acc = 0.0
-    for n, run in enumerate(runs):
-        if n == 0:
-            _feat(Point(run[0][0], run[0][1]))
-        for k in range(1, len(run)):
-            acc += _coords_length_m([run[k - 1], run[k]])
-            if acc >= BADGE_INTERVAL_M:
-                acc = 0.0
-                _feat(Point(run[k][0], run[k][1]))
+        out.append((Point(spots[i][0], spots[i][1]), props, tier - 1))
     return out
 
 

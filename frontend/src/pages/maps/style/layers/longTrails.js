@@ -137,11 +137,11 @@ export function buildLongTrailsTop() {
     },
 
     // ── Long-trail emblem badges — ANCHORED point markers, tiered ─────────────
-    // Baked as Point features at fixed ~12 km intervals along each trail, each
-    // with the zoom it shows from (route_hierarchy._badge_min_zoom): half as
-    // many for every zoom out, so a trail's badges keep one spacing on screen
-    // (~450 px) at every zoom, and none below z6. Zooming in adds badges between
-    // the ones there; none drifts (point placement, not line placement).
+    // Baked as Point features along each trail, each with the zoom it shows
+    // from (route_hierarchy._badge_points): at every zoom a trail's badges are
+    // 600–1200 px apart on screen, measured across the map, and none show
+    // below z6. Zooming in adds badges between the ones there; none drifts
+    // (point placement, not line placement).
     {
       id: "osm_trails_route_icons",
       ...ROUTES_SRC,

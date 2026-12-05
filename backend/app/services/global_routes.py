@@ -413,7 +413,8 @@ def routes_path() -> Path:
 # cut into their official segments, slug route ids. 3: every route a registry
 # trail (no sweep), its emblem named by trail id alone, from the sprite.
 # 4: badge tiers that keep one spacing on screen at every zoom, none below 6.
-ROUTES_FORMAT = 4
+# 5: that spacing measured across the map, not along the trail's pieces.
+ROUTES_FORMAT = 5
 
 # A build this old is made again, so the trails follow OSM's edits on a server
 # that is never updated. Kept fetches go stale at the same age (_FRESH_S), so
