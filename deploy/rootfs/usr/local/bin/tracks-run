@@ -53,7 +53,12 @@ case "${1:?service}" in
             --concurrency="${CELERY_CONCURRENCY:-2}"
         ;;
     tiles)
-        exec "${as_user[@]}" /usr/local/bin/reload-wrapper.sh serve /map-data --cache-size=128
+        # Loopback, like every service here: Caddy reaches it through
+        # TRACKS_TILES. go-pmtiles listens on every interface unless told,
+        # which put it on the container's network beside Caddy, reachable by
+        # any other container there, with its /metadata that Caddy keeps in.
+        exec "${as_user[@]}" /usr/local/bin/reload-wrapper.sh serve /map-data --cache-size=128 \
+            --interface=127.0.0.1
         ;;
     tiles-merged)
         # The web map's merged tile (go-pmtiles/merged). Loopback only, like
@@ -63,10 +68,14 @@ case "${1:?service}" in
         exec "${as_user[@]}" /usr/local/bin/tracks-merged -addr 127.0.0.1:8081 -dir /map-data
         ;;
     brouter)
+        # The last argument is the address to bind: loopback, as above, since
+        # only the backend asks it (BROUTER_URL). Without it BRouter listens on
+        # every interface, and on the container's network anyone could have
+        # it plan routes, or store routing profiles of their own in it.
         mkdir -p /map-data/brouter/segments4
         exec "${as_user[@]}" /opt/brouter/jre/bin/java -Djava.awt.headless=true \
             -Xmx"${BROUTER_HEAP:-256M}" -Xms128M -cp /opt/brouter/brouter.jar btools.server.RouteServer \
-            /map-data/brouter/segments4 /opt/brouter/profiles /opt/brouter/customprofiles 17777 4
+            /map-data/brouter/segments4 /opt/brouter/profiles /opt/brouter/customprofiles 17777 4 127.0.0.1
         ;;
     web)
         exec "${as_user[@]}" caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
