@@ -22,12 +22,14 @@ import (
 // The HTTP side: GET /tiles/merged/{z}/{x}/{y}.mvt[?v=…], the path the
 // backend serves today once Caddy has replaced /api/ with / (spec §1).
 //
-// There is no sign-in, as for every /api/tiles path: the archives are
+// There is no sign-in, as for every tile under /api/tiles: the archives are
 // OpenStreetMap and public-domain data that the map shows anyone who can open
-// the page (routes/tiles.py says the same of the Python route). What bounds
-// the cost of an anonymous request is the zoom range, the x/y range check,
-// and the caches: a tile costs at most a few archive reads and, above z12,
-// one decode, cut and encode, and the result is kept.
+// the page. Which areas they cover is the household's, though, so the list of
+// them (/api/tiles/version, the backend's) asks for a sign-in, and
+// docs/security.md tells installs what a crawl of the tiles can still find.
+// What bounds the cost of an anonymous request is the zoom range, the x/y
+// range check, and the caches: a tile costs at most a few archive reads and,
+// above z12, one decode, cut and encode, and the result is kept.
 
 const (
 	immutable = "public, max-age=31536000, immutable"

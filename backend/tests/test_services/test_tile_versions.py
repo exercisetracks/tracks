@@ -281,10 +281,9 @@ def test_a_tile_in_a_cell_with_no_areas_takes_the_default():
     assert map_store.tile_version(manifest, 5, 0, 0) == "L"
 
 
-def test_the_version_endpoint_keeps_its_old_fields_and_adds_the_cells(client, server):
-    """The phone and web clients from before the manifest read the
-    per-archive mtimes and `merged`; dropping any of them breaks their cache
-    busting. The manifest is added beside them, written on first ask when an
+def test_the_version_endpoint_keeps_its_old_fields_and_adds_the_cells(client, user, server):
+    """Web clients from before the manifest read the per-archive mtimes and
+    `merged`; dropping any of them breaks their cache busting. The manifest is added beside them, written on first ask when an
     install from before it has none yet."""
     from app.routes import tiles
     _archive(map_store.master_path(map_store.MASTER_DEM), [(13, 0, 0)])
@@ -298,7 +297,7 @@ def test_the_version_endpoint_keeps_its_old_fields_and_adds_the_cells(client, se
     assert body["cells"] == _manifest(), "the endpoint serves the file, not its own computation"
 
 
-def test_the_merged_version_is_the_archives_mtimes_in_join_order(client, tmp_path, monkeypatch):
+def test_the_merged_version_is_the_archives_mtimes_in_join_order(client, user, tmp_path, monkeypatch):
     """`merged` is what every merged tile is versioned under when there is no
     manifest, and the Go tile server rebuilds the same string from the same
     files (server/versions.go, ArchiveMtimes) and refuses a `v` that differs.
@@ -514,7 +513,7 @@ def test_public_lands_spanning_the_world_fall_back_to_the_default(server):
     assert after["default"] != before["default"]
 
 
-def test_the_version_endpoint_lists_no_public_land_regions(client, server):
+def test_the_version_endpoint_lists_no_public_land_regions(client, user, server):
     """Regions went with the packs: the map draws public land from one
     archive, so there is nothing to leave out of another."""
     _public_lands_master(map_packs.cell_bounds(*A_CELL))

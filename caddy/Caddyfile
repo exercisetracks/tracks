@@ -197,6 +197,13 @@
 	@other_tiles {
 		path /api/tiles/*
 		not path /api/tiles/basemap/* /api/tiles/merged/* /api/tiles/version
+		# Tiles only. go-pmtiles also answers /{archive}/metadata (and
+		# /{archive}.json, given a public URL), and an area archive's metadata
+		# holds its bounds and the commands that built it: where this server
+		# has downloaded maps, which is roughly where its people live, to
+		# anyone, with no sign-in. No client reads either. Anything else under
+		# /api/tiles/ falls through to the backend, which has no such route.
+		path_regexp ^/api/tiles/[^/]+/[0-9]+/[0-9]+/[0-9]+\.[a-z0-9]+$
 	}
 	handle @other_tiles {
 		# Everything here (master_overlay/master_contours/master_routes) is

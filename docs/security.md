@@ -23,10 +23,17 @@ meant to run on your network behind your own HTTPS reverse proxy
 - The web container sets **CSP, `X-Content-Type-Options`,
   `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`** on every
   response.
-- **Only one port is published.** The database and session cache listen
-  inside the container only. Every service except PostgreSQL runs as an
-  unprivileged user, and nothing mounts the Docker socket. The opt-in USB
-  bridge gets `/dev/bus/usb` only, not a privileged container.
+- **Only one port is published.** The database, session cache, tile servers
+  and route planner listen on the container's loopback only. Every service
+  except PostgreSQL runs as an unprivileged user, and nothing mounts the
+  Docker socket. The opt-in USB bridge gets `/dev/bus/usb` only, not a
+  privileged container.
+- **Map tiles are served without a sign-in.** The tiles are public map data,
+  but which areas a server holds tells anyone who can reach it roughly where
+  its people live and train. The list of areas needs a sign-in and the map
+  files' details are not served, but the tiles themselves can still be
+  crawled. If that matters to you, reach Tracks over a VPN rather than
+  exposing it to the internet.
 - **Secrets are generated per install** on first start, so no two installs
   share one, and none uses a value published here.
 - **Run it behind HTTPS.** Tracks' own web server speaks plain HTTP and
