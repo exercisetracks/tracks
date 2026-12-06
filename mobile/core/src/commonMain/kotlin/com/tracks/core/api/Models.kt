@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
  * dozen that matter here in noise, and the generated shapes would still need
  * wrapping to be pleasant to use. What generation buys — noticing when the
  * server's contract moves — is bought instead by ApiContractTest, which checks
- * every path this client calls against the live `/openapi.json`.
+ * every path this client calls against the server's schema (spec/openapi.json).
  *
  * Every model is lenient about unknown fields (see `TracksJson`): the server
  * can be newer than the app, and adding a field must never break an installed

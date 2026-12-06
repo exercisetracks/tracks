@@ -58,6 +58,7 @@ is ignored for exactly that.
 | Server DB models | Edit the models, then `docker exec backend alembic revision --autogenerate -m "…"` and read what it wrote. Never edit the 1.0.0 baseline — people's databases were built from it. `tests/test_migrations.py` fails until revisions and models agree. |
 | Phone schema (`.sq`) | Bump `TracksSchema.VERSION`, add the step to its `migrations`, and commit the snapshot `SchemaMigrationTest` writes. See `TracksSchema`'s docs. |
 | Go modules (Caddy, go-pmtiles) | Both are built from source (`caddy/server/`, `go-pmtiles/merged/`), so a version change is a `go.mod` edit and `docker compose build caddy go-pmtiles tiles-merged backend worker`. Update a module only when an advisory names it; each `go.mod`'s header says why, and how to check. `backend/go-pmtiles/` is a copy of `go-pmtiles/merged/`'s module list, and a Go test fails while they differ. |
+| A route the phone calls | Refresh `spec/openapi.json` (spec/README.md says how; the server publishes no schema) so `ApiContractTest` sees it. |
 
 ---
 

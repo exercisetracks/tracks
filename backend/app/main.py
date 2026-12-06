@@ -531,7 +531,13 @@ async def lifespan(app: FastAPI):
     map_builds.stop()
 
 
-app = FastAPI(title="Tracks", lifespan=lifespan)
+# No API documentation on a running server: /docs, /redoc and /openapi.json
+# listed every route and its parameters to anyone who could reach the port,
+# signed in or not. The code is public, but a crawler that finds an install
+# reads its docs page where it would never go looking for the source. The
+# schema is still built in-process for the tools that need it (app.openapi();
+# spec/README.md has the command that refreshes the phone's contract snapshot).
+app = FastAPI(title="Tracks", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 app.add_middleware(CacheControlMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1024)

@@ -6,7 +6,7 @@ package com.tracks.core.api
  * Every server path this client calls, as OpenAPI templates.
  *
  * These exist so [ApiContractTest] can check them against the server's own
- * `/openapi.json`. That check is what a generated client would have bought —
+ * schema (spec/openapi.json, written from the app). That check is what a generated client would have bought —
  * noticing when the contract moves — without generating two hundred endpoints
  * to get at the dozen that matter.
  *
@@ -116,7 +116,7 @@ object Endpoints {
      *
      * Deliberately **not** in [all]: this is served by `go-pmtiles`, not the
      * FastAPI backend — Caddy proxies every tile under this path straight
-     * past it, so it never appears in `/openapi.json` and [ApiContractTest] would
+     * past it, so it never appears in the server's schema and [ApiContractTest] would
      * fail trying to find it there. The style JSON's own embedding of this
      * same path is the closest thing to a contract check this one has.
      */

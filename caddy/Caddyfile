@@ -133,6 +133,11 @@
 		# loading the app under the policy to notice — worth keeping in mind
 		# before adding anything else to this list.
 		Permissions-Policy "camera=(), microphone=(), payment=(), geolocation=(self)"
+		# Nothing here is for a search engine: an indexed sign-in page tells
+		# the world where an install is, and a crawler that finds one reads
+		# whatever it is shown. robots.txt below says the same to crawlers
+		# that ask first; this covers those that do not.
+		X-Robots-Tag "noindex, nofollow"
 		# Remove the server fingerprint rather than advertise a version to scan.
 		-Server
 	}
@@ -272,6 +277,15 @@
 		header @unversioned_tile Cache-Control "no-cache"
 		uri strip_prefix /api/tiles
 		reverse_proxy {$TRACKS_TILES:go-pmtiles:8080}
+	}
+
+	# Crawlers that ask are told to stay out (X-Robots-Tag above says why).
+	handle /robots.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		respond <<TXT
+			User-agent: *
+			Disallow: /
+			TXT 200
 	}
 
 	handle_path /api/* {

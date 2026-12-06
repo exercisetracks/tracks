@@ -15,9 +15,10 @@ import kotlin.test.assertTrue
  * This is the job a generated client would have done — noticing when the
  * contract moves — without generating all 187 endpoints to get at the
  * seventeen that matter. The snapshot in `spec/openapi.json` is the server's
- * own schema; refresh it with:
+ * own schema, written from the app itself (the server publishes no
+ * `/openapi.json`: see spec/README.md); refresh it with:
  *
- *     curl -s http://localhost:8000/openapi.json -o spec/openapi.json
+ *     docker exec backend python -c "import json; from app.main import app; print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))" > spec/openapi.json
  *
  * A failure here means one of two things, and the fix differs:
  *
@@ -62,7 +63,7 @@ class ApiContractTest {
             missing.isEmpty(),
             "client calls paths the server does not expose: $missing\n" +
                 "Either the path is wrong, or spec/openapi.json is stale — " +
-                "refresh it with: curl -s http://localhost:8000/openapi.json -o spec/openapi.json",
+                "refresh it as spec/README.md says (docker exec backend python -c ...)",
         )
     }
 

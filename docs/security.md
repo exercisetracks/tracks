@@ -37,6 +37,10 @@ meant to run on your network behind your own HTTPS reverse proxy
   index) each download or build gigabytes for every account, so they are an
   admin's to start. Every account can use the maps, search them and save
   areas the server already has to a phone.
+- **Nothing advertises the server.** The API's browsable docs and schema
+  (`/api/docs`, `/api/redoc`, `/api/openapi.json`) are turned off, and
+  `robots.txt` and an `X-Robots-Tag` header on every response ask search
+  engines to keep every page out of their index.
 - **The web server and tile server are built from source** with a current Go
   release, and a module they use is updated when a security advisory names
   it. The reasoning for each pin is in `caddy/server/go.mod` and

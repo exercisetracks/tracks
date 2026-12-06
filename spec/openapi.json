@@ -102,6 +102,26 @@
         }
       }
     },
+    "/auth/check": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Check",
+        "description": "204 for a request that is signed in, 401 for one that is not.\n\nCaddy asks this before it serves a map tile (caddy/Caddyfile, the\n`signed-in` snippet): the tile servers know nothing of accounts, and which\nareas a server has tiles for is roughly where its people live. It is\nrequire_auth exactly, so a tile is refused wherever the API would refuse\nthe same token: expired, revoked by a sign-out or a password change, or its\naccount deleted. Before setup it is open, as every route is (require_auth's\nopen mode).\n\nKept to the one check: no body, no query. Every tile on screen costs one\nof these, and the map asks for dozens at a time.",
+        "operationId": "check_auth_check_get",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -7006,6 +7026,84 @@
         }
       }
     },
+    "/sync/wait": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Sync Wait",
+        "description": "Hold the request until a pull from `since` would bring something.\n\nThe phone's way to hear about a change soon after it is made (the web's\n\"Open on phone\" is the case that asked for it) without a push service:\nit waits here, and runs its ordinary pull when this answers. 200 with\n`{\"changed\": true}` when there is something to pull; 204 when the\ntimeout passed with nothing. `entity` narrows what counts (a phone in\nthe background waits for settings only, which is where a sent route\nlands); the pull that follows brings everything as usual.\n\nSecurity: this needs a token but not the crypto session, on purpose. It\nreads only sequence numbers, never an encrypted column, and a request\nheld open around the clock must not be what keeps an account's vault\nunlocked: it does not touch the vault at all. It answers about the\ncaller's own rows only (every probe is scoped by user id).\n\nEach look is one statement on a pooled connection, which goes back to\nthe pool between looks (the commit): a waiting phone never holds one of\na worker's ten connections for the length of its wait.",
+        "operationId": "sync_wait_sync_wait_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "title": "Since"
+            }
+          },
+          {
+            "name": "entity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity"
+            }
+          },
+          {
+            "name": "timeout",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 300,
+              "minimum": 1,
+              "default": 55,
+              "title": "Timeout"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sync/blobs/{sha256}": {
       "get": {
         "tags": [
@@ -11842,7 +11940,7 @@
           "maps"
         ],
         "summary": "Estimate Region",
-        "description": "Precise download-size estimate for a bbox: the exact byte size of the\nbasemap (z13-15 detail) + DEM extracts, via `pmtiles extract --dry-run`.",
+        "description": "Precise download-size estimate for a bbox: the exact byte size of the\nbasemap (z13-15 detail) + DEM extracts, via `pmtiles extract --dry-run`.\n\nAn admin's, like the download it sizes: it asks the tile sources over the\ninternet, and only an admin can act on the answer. A member's phone sizes\nground the server already has from the pack manifest instead.",
         "operationId": "estimate_region_maps_regions_estimate_get",
         "security": [
           {
@@ -11888,6 +11986,7 @@
           "maps"
         ],
         "summary": "Download Region",
+        "description": "Start building an area on the server, or say it is already here.\n\nA new area is an admin's to add (auth.require_admin says why): gigabytes\nfetched and built, kept for every account. An area the server already has\nanswers any account, as before, because that answer is how a member's\nphone saves it: the phone asks here first, and an \"exists\" sends it to the\narea's packs (RegionsViewModel.download).",
         "operationId": "download_region_maps_regions_download_post",
         "requestBody": {
           "content": {
@@ -12252,7 +12351,7 @@
           "maps"
         ],
         "summary": "Search Poi",
-        "description": "Search for a place, a kind of place, a coordinate or a street corner.\n\nFour shapes of question reach this one box, and answering all of them as\n\"find a place whose name looks like this\" is what makes a search feel dumb:\n\n  39.75,-150.22     a position → a pin, no lookup at all\n  Maple and Cedar   a street corner → where those two actually cross\n  coffee            a category → cafes, nearest first\n  coffee near Fairview  a category somewhere else → cafes near that place\n  Granite Peak      a name → the existing full-text/fuzzy search\n\nThey are tried in that order, cheapest and most specific first, and each\nfalls through to the next when it does not apply. Anything unrecognised is\na name search, which is what this endpoint always did.",
+        "description": "Search for a place, a kind of place, a coordinate or a street corner.\n\nFive shapes of question reach this one box, and answering all of them as\n\"find a place whose name looks like this\" is what makes a search feel dumb:\n\n  39.75,-150.22     a position → a pin, no lookup at all\n  123 Maple St      an address → the house, or an estimate on that street\n  Maple and Cedar   a street corner → where those two actually cross\n  coffee            a category → cafes, nearest first\n  coffee near Fairview  a category somewhere else → cafes near that place\n  cafes in LA       likewise, the place a town or state however written\n  Granite Peak      a name → the existing full-text/fuzzy search\n\nThey are tried in that order, cheapest and most specific first, and each\nfalls through to the next when it does not apply. Anything unrecognised is\na name search, which is what this endpoint always did.",
         "operationId": "search_poi_maps_poi_search_get",
         "security": [
           {
@@ -12402,7 +12501,7 @@
           "maps"
         ],
         "summary": "Offline Poi",
-        "description": "Every POI in `bbox`, compact, for the phone's own offline search index.\n\nUnlike `/search` this carries no ranking and no viewport bias — there is no\nlive database behind an offline query to widen a search against later, so\nthe export has to be everything a phone might plausibly want to find, not\njust what today's map viewport would draw. `id` is `poi_search`'s own\nprimary key, carried so the phone can de-duplicate a point that two\noverlapping region downloads both happen to cover.\n\n`detail` is `kind_detail`, only where it says more than `kind` (GNIS's\n\"Summit\" under \"peak\" does not; OSM's \"pizza\" under \"restaurant\" does):\nthe category table matches either, and most rows would otherwise carry\ntheir kind twice. `categories` and `filler` are that table, so the phone\nreads \"cafes\" offline exactly as `/search` does online. `corners` are the\nstreet corners in the box, so \"High St and Monroe Ave\" is found offline.",
+        "description": "Every POI in `bbox`, compact, for the phone's own offline search index.\n\nUnlike `/search` this carries no ranking and no viewport bias — there is no\nlive database behind an offline query to widen a search against later, so\nthe export has to be everything a phone might plausibly want to find, not\njust what today's map viewport would draw. `id` is `poi_search`'s own\nprimary key, carried so the phone can de-duplicate a point that two\noverlapping region downloads both happen to cover.\n\n`detail` is `kind_detail`, only where it says more than `kind` (GNIS's\n\"Summit\" under \"peak\" does not; OSM's \"pizza\" under \"restaurant\" does):\nthe category table matches either, and most rows would otherwise carry\ntheir kind twice. `categories` and `filler` are that table, so the phone\nreads \"cafes\" offline exactly as `/search` does online. `corners` are the\nstreet corners in the box, so \"High St and Monroe Ave\" is found offline,\nand `addresses` its house numbers, so \"123 Maple Street\" is. `pending`\nsays an area under the box is still being indexed, so what is here is\nnot yet everything.",
         "operationId": "offline_poi_maps_poi_offline_get",
         "security": [
           {
@@ -12475,7 +12574,7 @@
           "maps"
         ],
         "summary": "Reindex Streets",
-        "description": "Rebuild the street-corner index, in the background.\n\nWith no path, every downloaded area's corners are built again, each from\nits extracts' named roads and only inside its own box (the map queue's\nbackfill_corners, one area a pass) — the same index an area gets when it\nis downloaded. A path rebuilds from that one file, whole, for checking an\nextract by hand. See app.services.street_junctions for the reasoning.",
+        "description": "Rebuild the street-corner index, in the background.\n\nWith no path, every downloaded area's corners are built again, each from\nits extracts' named roads and only inside its own box (the map queue's\nbackfill_area_indexes, one area a pass) — the same index an area gets when it\nis downloaded. A path rebuilds from that one file, whole, for checking an\nextract by hand. See app.services.street_junctions for the reasoning.",
         "operationId": "reindex_streets_maps_poi_streets_reindex_post",
         "security": [
           {
@@ -14408,6 +14507,11 @@
         ],
         "summary": "Serve Font",
         "operationId": "serve_font_fonts__stack___range__pbf_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "stack",
@@ -14467,7 +14571,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/sprite/{name}.{ext}": {
@@ -14477,6 +14586,11 @@
         ],
         "summary": "Serve Sprite",
         "operationId": "serve_sprite_sprite__name___ext__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "name",
@@ -14535,66 +14649,6 @@
         }
       }
     },
-    "/maps/trail-logos": {
-      "get": {
-        "tags": [
-          "maps"
-        ],
-        "summary": "List Trail Logos",
-        "description": "Manifest of which trail emblems were successfully sourced.",
-        "operationId": "list_trail_logos_maps_trail_logos_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/maps/trail-logos/{logo_id}.png": {
-      "get": {
-        "tags": [
-          "maps"
-        ],
-        "summary": "Get Trail Logo",
-        "operationId": "get_trail_logo_maps_trail_logos__logo_id__png_get",
-        "parameters": [
-          {
-            "name": "logo_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Logo Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/tiles/version": {
       "get": {
         "tags": [
@@ -14611,7 +14665,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/maps/style.json": {
@@ -14621,6 +14680,11 @@
         ],
         "summary": "Map Style",
         "operationId": "map_style_maps_style_json_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "base_url",
@@ -14671,6 +14735,11 @@
         "summary": "Backdrop Style",
         "description": "The plain basemap that sits behind GPS overlays, in a light or dark palette.\n\nThe web builds this in the browser (`components/map/basemapStyle.js`) for\nits dashboard heatmap and activity maps. The phone's dashboard heatmap\nneeds the same thing: the planning style above is a single light document,\nso a phone in dark mode drew a white map in the middle of a dark screen.\nBuilt from the same module, so the two clients cannot drift apart.",
         "operationId": "backdrop_style_maps_backdrop_json_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "theme",
@@ -23159,6 +23228,11 @@
           "map_enabled": {
             "type": "boolean",
             "title": "Map Enabled",
+            "default": false
+          },
+          "maps_on": {
+            "type": "boolean",
+            "title": "Maps On",
             "default": false
           },
           "wildfire_enabled": {

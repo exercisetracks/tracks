@@ -127,3 +127,18 @@ every activity.
 They genuinely disagree. Collapsing them would change what the web app shows,
 which is a product decision rather than a refactor. Both are in the spec, both
 are named, and all three clients now at least disagree identically.
+
+## The server schema snapshot
+
+`openapi.json` is the server's API schema, which the phone's
+`ApiContractTest` checks every path it calls against. It is written from the
+app itself, because the server publishes no schema: `/docs`, `/redoc` and
+`/openapi.json` are off (`app/main.py`), so a crawler finding a Tracks server
+is not handed a map of every route and parameter. With the containers up:
+
+```bash
+docker exec backend python -c "import json; from app.main import app; print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))" > spec/openapi.json
+```
+
+Refresh it when the phone starts calling a new route; the contract test says
+so when it is stale.
