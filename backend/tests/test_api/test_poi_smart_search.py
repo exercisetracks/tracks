@@ -399,6 +399,73 @@ class TestAddresses:
         resp = client.get(f"/maps/poi/search?q=120 Harbor Blvd&{_BBOX}", headers=headers)
         assert _texts(resp) == ["120 Harbor Lane"]
 
+    def test_a_number_past_every_mapped_house_finds_the_street(self, client, headers, db):
+        """A number no neighbour brackets found nothing at all. The street is
+        still worth going to, and the label says the number was not found
+        on it, so nobody takes the point for the house."""
+        _address(db, "100", "Maple Street", 40.000, -150.27, city="Fairview")
+        _address(db, "102", "Maple Street", 40.0002, -150.27, city="Fairview")
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=9000 Maple St&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["text"] for f in features] == ["Maple Street"]
+        assert features[0]["properties"]["kind"] == "street"
+        assert features[0]["place_name"].startswith("Maple Street, Street · 9000 not found")
+
+    def test_a_street_with_no_houses_is_found_by_its_corners(self, client, headers, db):
+        """Most streets have no house mapped on them at all; where one meets
+        another, the map still knows where it runs."""
+        _junction(db, 1, ["North Park Boulevard", "Elm Street"], 40.03, -150.26)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=3211 N Park Blvd&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["text"] for f in features] == ["North Park Boulevard"]
+        assert features[0]["center"] == [-150.26, 40.03]
+
+    def test_only_the_street_of_those_words_is_offered(self, client, headers, db):
+        """An address-shaped name is not a street that merely contains its
+        words: "12 Maple" is not Maple Grove Road, and with no Maple Street
+        the ordinary search answers."""
+        _junction(db, 1, ["Maple Grove Road", "Elm Street"], 40.03, -150.26)
+        _poi(db, "12 Maple", kind="restaurant", lat=40.02, lng=-150.27)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=12 Maple&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["12 Maple"]
+
+    def test_the_street_is_looked_for_in_the_town_named(self, client, headers, db):
+        """Main Street runs through every town: "…, Ashby" is Ashby's, not
+        the one nearer the map, and the list says which town it is in."""
+        _poi(db, "Ashby", kind="locality", lat=41.0, lng=-151.0, min_zoom=10)
+        _poi(db, "Fairview", kind="locality", lat=40.02, lng=-150.27, min_zoom=10)
+        _junction(db, 1, ["Main Street", "Elm Street"], 41.001, -151.001)
+        _junction(db, 2, ["Main Street", "Oak Street"], 40.021, -150.271)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=900 Main St, Ashby&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["center"] for f in features] == [[-151.001, 41.001]]
+        assert features[0]["properties"]["context"] == "Ashby"
+
+    def test_one_street_is_offered_once_per_stretch(self, client, headers, db):
+        """Corners every block along one street are one answer, nearest the
+        map; the same street's name in a town far off is another."""
+        for i in range(5):
+            _junction(db, 10 + i, ["Cedar Avenue", f"{i + 1}th Street"], 40.02 + i * 0.001, -150.27)
+        _junction(db, 20, ["Cedar Avenue", "Elm Street"], 40.5, -150.9)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=77 Cedar Ave&{_BBOX}", headers=headers)
+
+        centers = [f["center"] for f in resp.json()["features"]]
+        assert centers == [[-150.27, 40.024], [-150.9, 40.5]]
+
 
 class TestIntersections:
     def test_two_streets_that_meet(self, client, headers, db):

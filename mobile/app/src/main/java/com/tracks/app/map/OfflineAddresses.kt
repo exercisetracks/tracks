@@ -16,15 +16,26 @@ import kotlin.math.hypot
  * (backend/app/routes/poi/query_shapes.py), and [find] is
  * `addresses.find_address` (backend/app/routes/poi/addresses.py) — the
  * mapped house, else an estimate between its neighbours on the same street,
- * same side first. Street words are [OfflineCorners.streetTokens], as there,
- * with directionals written one way ([OfflineCorners.matchWord]).
+ * same side first — and [street] is its `_the_street`, the street itself when
+ * no house on it can be placed. Street words are [OfflineCorners.streetTokens],
+ * as there, with directionals written one way ([OfflineCorners.matchWord]).
  */
 internal object OfflineAddresses {
 
     data class Query(val number: String, val street: String, val locality: String?)
 
-    /** A found house, or an estimate ([approximate]) where nobody mapped it. */
-    data class Hit(val label: String, val lat: Double, val lng: Double, val approximate: Boolean)
+    /**
+     * A found house, or an estimate ([approximate]) where nobody mapped it;
+     * or, with [missing] (the number asked for), the street that number was
+     * not found on.
+     */
+    data class Hit(
+        val label: String,
+        val lat: Double,
+        val lng: Double,
+        val approximate: Boolean,
+        val missing: String? = null,
+    )
 
     /** "123 Maple St, Springfield" → (123, Maple St, Springfield), or null. */
     fun splitAddress(query: String): Query? {
@@ -56,16 +67,7 @@ internal object OfflineAddresses {
         limit: Int,
     ): List<Hit> {
         val kind = OfflineCorners.streetType(query.street)
-        val tries = variants(query).map { Triple(it.first, it.second, false) }.toMutableList()
-        // Last, a directional the map left off: only a street of exactly the
-        // other words, so "N Park Blvd" may be Park Boulevard, never South
-        // Park Boulevard or Old Park Road (the server's undirected try).
-        val first = tries.firstOrNull()
-        if (first != null) {
-            val bare = first.first.filterNot(OfflineCorners::isDirectional)
-            if (bare.isNotEmpty() && bare.size < first.first.size) tries += Triple(bare, query.locality, true)
-        }
-        for ((tokens, place, undirected) in tries) {
+        for ((tokens, place, undirected) in tries(query)) {
             val onStreet = houses.filter {
                 if (undirected) it.tokens == tokens.toSet() else it.tokens.containsAll(tokens)
             }
@@ -76,6 +78,73 @@ internal object OfflineAddresses {
             if (estimated.isNotEmpty()) return estimated
         }
         return emptyList()
+    }
+
+    /**
+     * The street itself, when [find] placed no house on it: the number is past
+     * every one mapped, or the street has none. Where it runs nearest
+     * [nearLat]/[nearLng], from its houses and the corners it makes; once per
+     * stretch ([STREET_SPACING_M]), so Main Street in two towns is two answers.
+     *
+     * As the server's `_the_street`: only a street of exactly the words asked
+     * for ("12 Maple" is never Maple Grove Road), not one of another type, nor
+     * one recorded in another town than the one named. The server also keeps
+     * the street to the reach of a town it can find in its gazetteer; the
+     * phone carries no towns, and goes by nearness alone.
+     */
+    fun street(
+        houses: List<Tokenised>,
+        corners: List<OfflineCorners.Tokenised>,
+        query: Query,
+        nearLat: Double?,
+        nearLng: Double?,
+        limit: Int,
+    ): List<Hit> {
+        val kind = OfflineCorners.streetType(query.street)
+        for ((tokens, place, _) in tries(query)) {
+            val words = tokens.toSet()
+            val found = mutableListOf<Triple<String, Double, Double>>()
+            houses.filter { it.tokens == words }
+                .filter { place == null || it.address.city.isNullOrEmpty() || matchesPlace(it.address.city, place) }
+                .forEach { found += Triple(it.address.street, it.address.lat, it.address.lng) }
+            corners.filter { it.tokens.containsAll(words) }.forEach { c ->
+                c.corner.names.filter { name ->
+                    OfflineCorners.streetTokens(name).map(OfflineCorners::matchWord).toSet() == words
+                }.forEach { found += Triple(it, c.corner.lat, c.corner.lng) }
+            }
+            val ofKind = found.filter { (name, _, _) ->
+                val type = OfflineCorners.streetType(name)
+                kind == null || type == null || type == kind
+            }.sortedBy { (_, lat, lng) -> distance2(lat, lng, nearLat, nearLng) }
+            val picked = mutableListOf<Triple<String, Double, Double>>()
+            for (f in ofKind) {
+                if (picked.any { it.first.equals(f.first, ignoreCase = true) &&
+                        metres(it.second, it.third, f.second, f.third) < STREET_SPACING_M }) continue
+                picked += f
+                if (picked.size == limit) break
+            }
+            if (picked.isNotEmpty()) {
+                return picked.map { (name, lat, lng) -> Hit(name, lat, lng, approximate = false, missing = query.number) }
+            }
+        }
+        return emptyList()
+    }
+
+    /**
+     * The readings of the street to try, in order: its words and the town
+     * ([variants]), then, last, a directional the map left off — only a
+     * street of exactly the other words, so "N Park Blvd" may be Park
+     * Boulevard, never South Park Boulevard or Old Park Road (the server's
+     * undirected try).
+     */
+    private fun tries(query: Query): List<Triple<List<String>, String?, Boolean>> {
+        val tries = variants(query).map { Triple(it.first, it.second, false) }.toMutableList()
+        val first = tries.firstOrNull()
+        if (first != null) {
+            val bare = first.first.filterNot(OfflineCorners::isDirectional)
+            if (bare.isNotEmpty() && bare.size < first.first.size) tries += Triple(bare, query.locality, true)
+        }
+        return tries
     }
 
     /** "N" alone is a direction, not a street: as one it found the number
@@ -162,9 +231,11 @@ internal object OfflineAddresses {
         return if (approximate) "≈ $label" else label
     }
 
-    private fun metres(a: OfflineAddress, b: OfflineAddress): Double {
-        val k = cos(Math.toRadians((a.lat + b.lat) / 2))
-        return hypot((a.lat - b.lat) * 111_320, (a.lng - b.lng) * 111_320 * k)
+    private fun metres(a: OfflineAddress, b: OfflineAddress): Double = metres(a.lat, a.lng, b.lat, b.lng)
+
+    private fun metres(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val k = cos(Math.toRadians((lat1 + lat2) / 2))
+        return hypot((lat1 - lat2) * 111_320, (lng1 - lng2) * 111_320 * k)
     }
 
     private fun distance2(lat: Double, lng: Double, nearLat: Double?, nearLng: Double?): Double {
@@ -181,4 +252,7 @@ internal object OfflineAddresses {
     /** The server's `_MAX_SPAN_M` and `_NEAR_NUMBERS`. */
     private const val MAX_SPAN_M = 3000.0
     private const val NEAR_NUMBERS = 10
+
+    /** The server's `_STREET_SPACING_M`: one street's stretches this far apart are two answers. */
+    private const val STREET_SPACING_M = 2000.0
 }

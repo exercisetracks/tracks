@@ -121,7 +121,7 @@ def search_poi(
     "find a place whose name looks like this" is what makes a search feel dumb:
 
       39.75,-150.22     a position → a pin, no lookup at all
-      123 Maple St      an address → the house, or an estimate on that street
+      123 Maple St      an address → the house, an estimate, or the street
       Maple and Cedar   a street corner → where those two actually cross
       coffee            a category → cafes, nearest first
       coffee near Fairview  a category somewhere else → cafes near that place
@@ -143,17 +143,18 @@ def search_poi(
         if position:
             return _collection([_pin_feature(*position)])
 
-        # 2. An address, if that street has houses in a downloaded area.
+        # 2. An address, if that street is in a downloaded area: the house,
+        #    an estimate of where it is, or else the street itself.
         address = split_address(raw)
         if address:
             number, street, locality = address
-            where = anchor
+            where, moved = anchor, None
             if locality:
                 # The postcode says nothing the town does not.
                 town = " ".join(w for w in locality.replace(",", " ").split() if not w.isdigit())
                 moved = _resolve_place(db, town, anchor) if town else None
                 where = moved.anchor if moved else anchor
-            found = find_address(db, number, street, locality, where, limit)
+            found = find_address(db, number, street, locality, where, limit, town=moved)
             if found:
                 return _collection(found)
 

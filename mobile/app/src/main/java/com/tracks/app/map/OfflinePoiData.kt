@@ -166,7 +166,8 @@ class OfflinePoiData(context: Context) {
      * The best matches for [query] among whatever has been downloaded.
      *
      * An address ("123 Maple St") is answered with the house, or an estimate
-     * between its neighbours, when that street has numbered houses here.
+     * between its neighbours, when that street has numbered houses here, or
+     * else with the street itself, from its houses and corners.
      * Two streets ("High St and Monroe Ave") are answered with the corners
      * where they meet, when there are any — otherwise, as on the server, the
      * query goes on to be read as a name ("bed and breakfast").
@@ -183,6 +184,7 @@ class OfflinePoiData(context: Context) {
             val address = OfflineAddresses.splitAddress(query)
             address?.let { q ->
                 val found = OfflineAddresses.find(addresses(), q, nearLat, nearLng, limit)
+                    .ifEmpty { OfflineAddresses.street(addresses(), corners(), q, nearLat, nearLng, limit) }
                 if (found.isNotEmpty()) return@withContext PoiSearch(null, found.map { it.asHit() })
             }
             OfflineCorners.splitIntersection(query)?.let { (first, second) ->
@@ -198,7 +200,8 @@ class OfflinePoiData(context: Context) {
                 // turn ("cafe" in "Cafe Meadow") rather than an empty list.
                 if (ranked.isNotEmpty()) return@withContext PoiSearch(query.trim(), ranked.take(limit).map { it.asHit() })
             }
-            // A house that could not be placed still names a street.
+            // No house and no street of those words here: the street's words
+            // may still be a place's name.
             val named = rankOfflinePoi(points, query, limit, nearLat, nearLng)
                 .ifEmpty { address?.let { rankOfflinePoi(points, it.street, limit, nearLat, nearLng) }.orEmpty() }
             PoiSearch(null, named.map { it.asHit() })
@@ -298,7 +301,13 @@ class OfflinePoiData(context: Context) {
 
     private fun OfflineAddresses.Hit.asHit() = PoiHit(
         name = label,
-        description = if (approximate) "Address (estimated)" else "Address",
+        // As the server labels them: the street, saying which number was not
+        // found on it, so nobody takes the point for the house.
+        description = when {
+            missing != null -> "Street · $missing not found"
+            approximate -> "Address (estimated)"
+            else -> "Address"
+        },
         lat = lat,
         lng = lng,
     )

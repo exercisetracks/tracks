@@ -17,7 +17,7 @@ through when one finds nothing:
 
 1. **Coordinates** → a pin.
 2. **An address** ("123 Maple St, Fairview") → the mapped house, else an
-   estimate between its neighbours (`addresses.py`).
+   estimate between its neighbours, else the street itself (`addresses.py`).
 3. **A street corner** ("Maple and Cedar") → where the two meet (`streets.py`).
 4. **"… in <place>"**, "… near <place>" → the rest is searched there, and
    only there (`places.py`, below).
@@ -82,8 +82,22 @@ the town in a postal address and the one on the map differ, and people
 misremember a street's type.
 
 Only houses someone mapped in OpenStreetMap can be found or estimated
-from. A street with none mapped near the number finds nothing, however
-real the street is, and in much of the US most houses are not mapped.
+from, and in much of the US most houses are not mapped. When no house on
+the street can be placed — the number is past every one mapped, or the
+street has none — the answer is the street itself: where it runs nearest
+the map, or nearest the town named, from the houses on it and the corners
+it makes. It is labelled as the street, with the number not found on it
+("Maple Street", and under it "Street · 9000 not found"), so nobody takes
+the point for the house. Only a street of exactly the words asked for is offered, so an
+address-shaped name ("5 Points") is not taken for the street that merely
+contains them (Five Points Road), and the ordinary search answers it.
+The same street is offered once per stretch (2 km apart), so Main Street
+in two towns is two answers and a long street is one. A town named after
+a comma that the gazetteer knows keeps the street to that town's reach,
+doubled, because a postal town's addresses run on past the place itself.
+The phone answers the same offline from the houses and corners it
+downloaded (`OfflineAddresses.street`), but carries no towns, so it goes
+by nearness alone.
 
 ## Somewhere else: "cafes in LA"
 

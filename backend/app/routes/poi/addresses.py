@@ -21,6 +21,12 @@ A directional matches either spelling ("N" or "North", streets.word_options).
 As a last try one the map left off is dropped, but only for a street that has
 no directional at all: "N Park Blvd" may be a Park Boulevard mapped without
 its "North", never South Park Boulevard.
+
+When no house on the street can be placed, the answer is the street itself
+(_the_street): where it runs nearest the map, or the town named, labelled
+as the street with the number not found on it. A street is better than
+nothing, which is what such a search answered before, and the label keeps
+anyone from taking it for the house.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ from sqlalchemy import text
 
 from app.services.street_addresses import number_value
 
+from .context import add_context
 from .query_shapes import postcode_of
 from .streets import is_directional, street_tokens, street_type, word_options, words_where
 
@@ -77,7 +84,7 @@ def _label(number: str, street: str, city: str | None, approximate: bool) -> str
 def _feature(fid: str, number: str, street: str, city, lat: float, lng: float,
              approximate: bool) -> dict:
     label = _label(number, street, city, approximate)
-    return {
+    feature = {
         "type": "Feature",
         "geometry": {"type": "Point", "coordinates": [lng, lat]},
         "id": fid,
@@ -95,6 +102,44 @@ def _feature(fid: str, number: str, street: str, city, lat: float, lng: float,
             "center": [lng, lat],
         },
     }
+    if not city:
+        # No town in the label: the list says where it is instead
+        # (context.add_context, in find_address).
+        feature["properties"]["needs_context"] = True
+    return feature
+
+
+def _street_feature(name: str, number: str, lat: float, lng: float) -> dict:
+    """The street, when the house on it could not be placed: named as the
+    street, and saying which number was not found, so nobody takes the
+    point for the house."""
+    detail = f"Street · {number} not found"
+    return {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [lng, lat]},
+        "id": f"street.{name}.{lat:.4f},{lng:.4f}",
+        "place_name": f"{name}, {detail}",
+        "place_type": ["street"],
+        "text": name,
+        "center": [lng, lat],
+        "properties": {
+            "name": name,
+            "place_name": f"{name}, {detail}",
+            "place_type": ["street"],
+            "category": "Street",
+            "kind": "street",
+            "center": [lng, lat],
+            "needs_context": True,
+        },
+    }
+
+
+def _with_context(db, features: list[dict]) -> list[dict]:
+    """The town of each feature whose label names none."""
+    bare = [f for f in features if f["properties"].pop("needs_context", False)]
+    if bare:
+        add_context(db, bare)
+    return features
 
 
 def _street_variants(street: str, locality: str | None):
@@ -120,17 +165,29 @@ def _a_street(tokens: list[str]) -> bool:
 
 
 def find_address(db, number: str, street: str, locality: str | None, anchor,
-                 limit: int) -> list[dict]:
+                 limit: int, town=None) -> list[dict]:
     """Features for "<number> <street>[, <locality>]": the mapped house(s),
-    else an estimate on each street of that name, else nothing."""
+    else an estimate on each street of that name, else the street itself,
+    else nothing. `town` is the place the locality was resolved to, when it
+    was (places.Place): the street is then looked for there."""
     variants = list(_street_variants(street, locality))
     if not variants:
         return []
     kind = street_type(street)
+    tried = []
     for words, where, in_town, undirected in _tries(db, variants):
+        tried.append((words, where, in_town))
         found = _find(db, number, word_options(words), where, anchor, limit, in_town, undirected, kind)
         if found:
-            return found
+            return _with_context(db, found)
+    # A town that had to match the houses' says nothing about a street
+    # without them, so those readings are not the street's.
+    for words, where, in_town in tried:
+        if in_town:
+            continue
+        found = _the_street(db, number, word_options(words), where, anchor, limit, kind, town)
+        if found:
+            return _with_context(db, found)
     return []
 
 
@@ -316,3 +373,81 @@ def _between(value: int, houses) -> tuple[float, float] | None:
         h = min(near, key=lambda h: abs(h["number_value"] - value))
         return (h["lat"], h["lng"])
     return None
+
+
+# One street, stretches this far apart are offered as two: Main Street runs
+# through every town, and each town's is its own answer.
+_STREET_SPACING_M = 2000
+
+
+def _a_town_reaches(town, lat: float, lng: float) -> bool:
+    """Whether a point is in the town the query named. Twice the town's own
+    reach (places.Place): a postal town's addresses run on past the place."""
+    if town is None:
+        return True
+    if town.box is not None:
+        return town.holds(lat, lng)
+    return _metres((town.lat, town.lng), (lat, lng)) <= 2 * town.reach_km * 1000
+
+
+def _same_street(name: str, words: list[list[str]]) -> bool:
+    """Whether a street name is the street of these words, no more and no
+    fewer: "12 Maple" is Maple Street, never Maple Grove Road."""
+    tokens = set(street_tokens(name))
+    return (all(tokens & set(options) for options in words)
+            and tokens <= {w for options in words for w in options})
+
+
+def _the_street(db, number, words, place, anchor, limit, kind=None, town=None) -> list[dict]:
+    """The street itself, when no house on it could be placed: the number is
+    past every one mapped, or the street has none mapped at all.
+
+    Where it runs nearest the anchor — the map, or the town named — from
+    the houses on it and the corners it makes. Only a street of exactly
+    the words asked for, so an address-shaped name ("5 Points") does not
+    turn into the street that merely contains them (Five Points Road),
+    and not a street of another type, nor one recorded in another town
+    than the one named (as _estimated).
+    """
+    order, params = _order(anchor)
+    where, more, binds = words_where(words, undirected=True)
+    houses = db.execute(text(f"""
+        SELECT street AS name, city, postcode, lat, lng
+        FROM street_addresses
+        WHERE {where}
+        ORDER BY {order}
+        LIMIT 200
+    """).bindparams(*binds), {**more, **params}).fetchall()
+    # A corner holds the words of every street meeting there, so the street
+    # of exactly these words is picked out of its names.
+    where, more, binds = words_where(words)
+    corners = db.execute(text(f"""
+        SELECT names, lat, lng
+        FROM street_junctions
+        WHERE {where}
+        ORDER BY {order}
+        LIMIT 200
+    """).bindparams(*binds), {**more, **params}).fetchall()
+
+    found: list[tuple[str, float, float]] = []
+    for h in (r._mapping for r in houses):
+        if place and h["city"] and not _matches_place(h, place):
+            continue
+        found.append((h["name"], h["lat"], h["lng"]))
+    for c in corners:
+        found += [(name, c.lat, c.lng) for name in c.names if _same_street(name, words)]
+    found = [(name, lat, lng) for name, lat, lng in found
+             if (not kind or street_type(name) in (None, kind)) and _a_town_reaches(town, lat, lng)]
+    if anchor is not None:
+        clat, clng, _span = anchor
+        found.sort(key=lambda f: _metres((f[1], f[2]), (clat, clng)))
+
+    picked: list[tuple[str, float, float]] = []
+    for name, lat, lng in found:
+        if any(p[0].lower() == name.lower() and _metres((p[1], p[2]), (lat, lng)) < _STREET_SPACING_M
+               for p in picked):
+            continue
+        picked.append((name, lat, lng))
+        if len(picked) == limit:
+            break
+    return [_street_feature(name, number, lat, lng) for name, lat, lng in picked]

@@ -3,6 +3,7 @@
 package com.tracks.app.map
 
 import com.tracks.core.api.OfflineAddress
+import com.tracks.core.api.OfflineCorner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,6 +23,12 @@ class OfflineAddressesTest {
 
     private fun find(houses: List<OfflineAddresses.Tokenised>, query: String) =
         OfflineAddresses.find(houses, OfflineAddresses.splitAddress(query)!!, 40.0, -150.27, 10)
+
+    private fun corner(lat: Double, lng: Double, vararg names: String) =
+        OfflineCorners.Tokenised(OfflineCorner(++nextId, lat, lng, names.toList()))
+
+    private fun street(houses: List<OfflineAddresses.Tokenised>, corners: List<OfflineCorners.Tokenised>, query: String) =
+        OfflineAddresses.street(houses, corners, OfflineAddresses.splitAddress(query)!!, 40.0, -150.27, 10)
 
     @Test
     fun `an address is split into number, street and town`() {
@@ -99,5 +106,42 @@ class OfflineAddressesTest {
         val lane = listOf(house("100", "Harbor Lane", 40.000, -150.27), house("120", "Harbor Lane", 40.002, -150.27))
         assertTrue(find(lane, "110 Harbor Blvd").isEmpty())
         assertEquals(listOf("120 Harbor Lane"), find(lane, "120 Harbor Blvd").map { it.label })
+    }
+
+    @Test
+    fun `a number past every mapped house finds the street`() {
+        val houses = listOf(house("100", "Maple Street", 40.000, -150.27, "Fairview"), house("102", "Maple Street", 40.0002, -150.27, "Fairview"))
+        assertTrue(find(houses, "9000 Maple St").isEmpty())
+        val hits = street(houses, emptyList(), "9000 Maple St")
+        assertEquals(listOf("Maple Street"), hits.map { it.label })
+        assertEquals("9000", hits[0].missing)
+    }
+
+    @Test
+    fun `a street with no houses is found by its corners`() {
+        val hits = street(emptyList(), listOf(corner(40.03, -150.26, "North Park Boulevard", "Elm Street")), "3211 N Park Blvd")
+        assertEquals(listOf("North Park Boulevard"), hits.map { it.label })
+        assertEquals(40.03, hits[0].lat, 1e-9)
+    }
+
+    @Test
+    fun `only the street of those words is offered`() {
+        assertTrue(street(emptyList(), listOf(corner(40.03, -150.26, "Maple Grove Road", "Elm Street")), "12 Maple").isEmpty())
+    }
+
+    @Test
+    fun `one street is offered once per stretch`() {
+        val corners = (0 until 5).map { corner(40.0 + it * 0.001, -150.27, "Cedar Avenue", "${it + 1}th Street") } +
+            corner(40.5, -150.9, "Cedar Avenue", "Elm Street")
+        val hits = street(emptyList(), corners, "77 Cedar Ave")
+        assertEquals(listOf(40.0 to -150.27, 40.5 to -150.9), hits.map { it.lat to it.lng })
+    }
+
+    @Test
+    fun `no street in another named town or of another type`() {
+        val ashby = listOf(house("100", "Harbor Boulevard", 41.000, -151.0, "Ashby"))
+        assertTrue(street(ashby, emptyList(), "9000 Harbor Blvd, Fairview").isEmpty())
+        assertEquals(listOf("Harbor Boulevard"), street(ashby, emptyList(), "9000 Harbor Blvd, Ashby").map { it.label })
+        assertTrue(street(listOf(house("100", "Harbor Lane", 40.000, -150.27)), emptyList(), "9000 Harbor Blvd").isEmpty())
     }
 }
