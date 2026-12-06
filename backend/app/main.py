@@ -259,42 +259,23 @@ def _ensure_user_settings() -> None:
         db.close()
 
 
-def _maps_on() -> bool:
-    """Whether the admin has turned maps on: nothing map-related is fetched
-    from anywhere before that."""
-    from app.models.user_settings import UserSettings as _US
-    db = SessionLocal()
-    try:
-        us = db.query(_US).first()
-        return bool(us and us.map_enabled)
-    finally:
-        db.close()
-
-
 def _recover_map_data() -> None:
     """Re-trigger any map data downloads that should be running but aren't.
 
-    Called at startup after the DB is ready: map_enabled=True in settings but
+    Called at startup after the DB is ready: maps are on (maps_switch) but
     the planet overview is missing (e.g. the map-data bind-mount was wiped).
     Areas whose tiles are gone are the build queue's to recover
     (map_builds.recover_missing_masters).
     """
     import threading
-    from app.models.user_settings import UserSettings as _US
     from app.services.global_overview import start_map_download
     from app.services.global_dem import start_dem_download
+    from app.services.maps_switch import maps_on
 
     data_dir = Path(settings.map_data_dir)
 
     # ── Global tile recovery ──────────────────────────────────────────────────
-    db = SessionLocal()
-    try:
-        us = db.query(_US).first()
-        map_enabled = us.map_enabled if us else False
-    finally:
-        db.close()
-
-    if map_enabled:
+    if maps_on():
         # Treat the overview as present if EITHER the z0-12 basemap or the legacy
         # z0-7 file exists, so the multi-GB z0-12 upgrade is never auto-triggered
         # by startup recovery — it's pulled explicitly when the operator opts in.
@@ -504,8 +485,9 @@ async def lifespan(app: FastAPI):
         poi_tiles.ensure_built()
 
         # The long trails: built when missing, out of date or a month old, and
-        # checked again every few hours, once the admin has turned maps on.
+        # checked again every few hours, once an account has turned maps on.
         from app.services.global_routes import keep_fresh, routes_current
+        from app.services.maps_switch import maps_on
         from app.services.route_profile import precompute_route_profiles
 
         def _precompute_profiles():
@@ -514,7 +496,7 @@ async def lifespan(app: FastAPI):
             except Exception:
                 logger.exception("Route profile precompute failed")
 
-        keep_fresh(_maps_on)
+        keep_fresh(maps_on)
         if routes_current():
             # Routes already built — precompute any still-missing section profiles
             # so the detail panel opens instantly (idempotent; skips cached ones).

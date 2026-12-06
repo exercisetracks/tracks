@@ -275,7 +275,13 @@ def update_settings(
         from app.api.training_plan import refresh_plans_for_user_force
         refresh_plans_for_user_force(user.id)
 
-    # Trigger map tile download when the user first enables maps
+    # Trigger map tile download when the user first enables maps. Any account
+    # may, not only the admin: the switch is in every account's settings, and
+    # the maps are the server's, one copy for everyone (app.services.maps_switch
+    # reads the switch the same way). What it fetches is public data from fixed
+    # sources (Protomaps, Mapterhorn, OpenStreetMap's Overpass mirrors), sending
+    # nothing about anyone, so what an account can spend is the server's disk
+    # and bandwidth, about 3.5 GB once. Any account may download an area too.
     if data.get("map_enabled"):
         start_map_download()
         start_dem_download()

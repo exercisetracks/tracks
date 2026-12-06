@@ -290,13 +290,12 @@ def reset_basemap(user=Depends(require_auth)):
     import shutil
     from pathlib import Path
 
-    from app.database import SessionLocal
-    from app.models.user_settings import UserSettings
     from app.services.global_dem import start_dem_download
     from app.services.global_overview import start_map_download
     from app.services.global_routes import (
         forget_partial_build, start_global_routes_build, supersede_global_routes_build,
     )
+    from app.services.maps_switch import maps_on
 
     if not getattr(user, "is_admin", False):
         raise HTTPException(403, "Only an admin can delete the map data")
@@ -309,12 +308,7 @@ def reset_basemap(user=Depends(require_auth)):
     if busy or busy_global:
         raise HTTPException(409, "A map download is still running — wait for it to finish or cancel it first")
 
-    db = SessionLocal()
-    try:
-        us = db.query(UserSettings).first()
-        enabled = bool(us and us.map_enabled)
-    finally:
-        db.close()
+    enabled = maps_on()
 
     # Before the files go: a build that finishes between the two would put
     # its archive back after the delete. From scratch: a reset is for data
