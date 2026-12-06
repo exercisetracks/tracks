@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 
-vi.mock('../api/client', () => ({ api: { getRegions: vi.fn(), getTileVersion: vi.fn() } }));
+vi.mock('../api/client', () => ({ api: { getRegions: vi.fn(), getTileVersion: vi.fn() }, authHeaders: () => ({}) }));
 // The tile-version watcher's refresh is another test's subject (MapFirstLoad);
 // here it would only need a fuller fake map.
 vi.mock('../pages/maps/hooks/regionDownloadUtils', async (importOriginal) => ({

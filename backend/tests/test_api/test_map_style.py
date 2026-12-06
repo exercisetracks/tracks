@@ -16,6 +16,12 @@ from tests.test_services.test_tile_coverage import write_archive
 
 
 @pytest.fixture(autouse=True)
+def signed_in(user):
+    """The style needs a sign-in (main.py); before setup, require_auth lets
+    the one account through, which is all the tests below need."""
+
+
+@pytest.fixture(autouse=True)
 def map_archives(tmp_path, monkeypatch):
     """A fully-downloaded install, unless a test says otherwise.
 
@@ -46,15 +52,17 @@ class TestServesTheStyle:
         assert style["layers"]
         assert style["sources"]
 
-    def test_is_public(self, client, user, db):
-        """MapLibre fetches it alongside /fonts and /sprite, which are public
-        for the same reason — and a client that can't authenticate can't fetch
-        a single tile through it anyway."""
-        client.post("/auth/setup", json={
+    def test_needs_a_sign_in(self, client, user, db):
+        """Its sources' zoom ranges follow the areas this server has, and both
+        clients send their token with it as with every map request."""
+        token = client.post("/auth/setup", json={
             "username": "admin", "name": "Admin", "password": "testpass123",
             "enable_garmin_sync": False,
-        })
-        assert client.get("/maps/style.json").status_code == 200
+        }).json()["access_token"]
+        assert client.get("/maps/style.json").status_code == 401
+        resp = client.get("/maps/style.json", headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 200
+        assert resp.headers["cache-control"] == "private, max-age=300"
 
     def test_placeholder_is_substituted(self, client):
         """Left in place, every client would request a literal ?v=__TILE_VERSION__

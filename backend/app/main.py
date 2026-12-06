@@ -16,6 +16,27 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+
+class _QuietTileChecks(logging.Filter):
+    """Leaves Caddy's sign-in check before each map tile out of the access log.
+
+    Caddy asks /auth/check before every tile it serves (api/auth.py), dozens a
+    screen, and logged like any other request those buried everything else in
+    the log. A refusal is still logged: a 401 there is worth seeing. The args
+    are uvicorn's access-log record: client, method, path, version, status.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5:
+            path, status = args[2], args[4]
+            if isinstance(path, str) and path.split("?", 1)[0] == "/auth/check" and status == 204:
+                return False
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_QuietTileChecks())
+
 from app.api import (
     activities, coaching, devices, health, meals, medications, metrics, music,
     users, training_plan, fit_upload, workouts, device_sync, sync_agents,
@@ -564,10 +585,14 @@ app.include_router(courses_api.router,          dependencies=_auth_dep)
 app.include_router(courses_api.course_sync_router)   # sync-secret guarded, like sync_router
 from app.routes.waypoints_sync import waypoint_sync_router  # noqa: E402
 app.include_router(waypoint_sync_router)              # sync-secret guarded, like course_sync_router
-app.include_router(fonts.router)             # public, fetched by MapLibre
-app.include_router(sprite.router)            # public, fetched by MapLibre
-app.include_router(tiles.router)             # public, fetched by frontend for cache busting
-app.include_router(map_style.router)          # public, the style document both clients render from
+# What MapLibre fetches needs a sign-in like everything else: both clients
+# send their token with every map request (the web's transformRequest, the
+# phone's MapSignIn), and the tiles beside these are checked the same
+# way by Caddy (/auth/check).
+app.include_router(fonts.router,             dependencies=_auth_dep)  # the map's glyphs
+app.include_router(sprite.router,            dependencies=_auth_dep)  # the map's icon sheet
+app.include_router(tiles.router)             # its one route checks the sign-in itself
+app.include_router(map_style.router,         dependencies=_auth_dep)  # the style both clients render from
 app.include_router(contours.router,          dependencies=_auth_dep)  # contour regeneration trigger
 app.include_router(gnis_routes.router,          dependencies=_auth_dep)
 

@@ -26,17 +26,26 @@ def sheet(tmp_path, monkeypatch):
     return d
 
 
+@pytest.fixture(autouse=True)
+def signed_in(user):
+    """The sheet needs a sign-in (main.py); before setup, require_auth lets
+    the one account through, which is all these need. Refusals are in
+    test_signed_in_maps."""
+
+
 def _version(client):
     return client.get("/sprite/version").json()["version"]
 
 
 def test_the_current_version_is_cached_forever(client):
-    """Those bytes never change under that URL, so there is no reason to ask again."""
+    """Those bytes never change under that URL, so there is no reason to ask
+    again. Privately: it was fetched with a sign-in, and a shared cache must not
+    hand it to a request without one."""
     v = _version(client)
     for f in ("usgs.json", "usgs.png", "usgs@2x.json", "usgs@2x.png"):
         resp = client.get(f"/sprite/{f}", params={"v": v})
         assert resp.status_code == 200, f
-        assert resp.headers["cache-control"] == "public, max-age=31536000, immutable", f
+        assert resp.headers["cache-control"] == "private, max-age=31536000, immutable", f
 
 
 def test_a_rebuild_changes_the_version(client, sheet):
@@ -65,8 +74,3 @@ def test_no_version_while_the_sheet_is_missing(client, sheet):
     """Mid-build there is no pair to name; the client falls back to revalidating."""
     (sheet / "usgs.png").unlink()
     assert _version(client) is None
-
-
-def test_the_version_is_public(client):
-    """MapLibre fetches the sheet with no credentials, and so must the version."""
-    assert client.get("/sprite/version").status_code == 200

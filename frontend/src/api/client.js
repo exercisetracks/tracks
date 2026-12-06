@@ -3,6 +3,18 @@
 import { BASE_URL } from "../apiBase";
 export const TOKEN_KEY = "tracks_token";
 
+/**
+ * The sign-in as a header, for requests this client does not make itself:
+ * everything MapLibre fetches (tiles, glyphs, the icon sheet) and the map
+ * files fetched beside it. The server serves none of them without it (Caddy
+ * asks /auth/check before every tile). Empty when signed out, so the request
+ * is still made and the server's 401 is what answers it.
+ */
+export function authHeaders() {
+  const token = localStorage.getItem(TOKEN_KEY);
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 // In-memory response cache for idempotent GET requests.
 // Keys are method+path; entries auto-expire after their TTL.
 const _cache = new Map();

@@ -102,7 +102,14 @@ func TestEveryGoldenTileIsAnsweredAsThePythonAnsweredIt(t *testing.T) {
 				t.Fatalf("status %d, want %d (body %q)", rec.Code, c.Status, rec.Body.String())
 			}
 			for _, k := range []string{"cache-control", "content-type", "content-encoding"} {
-				if got, want := rec.Header().Get(k), c.Headers[k]; got != want {
+				want := c.Headers[k]
+				if k == "cache-control" {
+					// Changed on purpose since the Python: tiles need a
+					// sign-in now, so the year-long copy is the browser's
+					// alone (docs/merged-tiles-spec.md, deviation 10).
+					want = strings.Replace(want, "public, ", "private, ", 1)
+				}
+				if got := rec.Header().Get(k); got != want {
 					t.Errorf("%s: %q, want %q", k, got, want)
 				}
 			}

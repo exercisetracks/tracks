@@ -28,12 +28,10 @@ meant to run on your network behind your own HTTPS reverse proxy
   except PostgreSQL runs as an unprivileged user, and nothing mounts the
   Docker socket. The opt-in USB bridge gets `/dev/bus/usb` only, not a
   privileged container.
-- **Map tiles are served without a sign-in.** The tiles are public map data,
-  but which areas a server holds tells anyone who can reach it roughly where
-  its people live and train. The list of areas needs a sign-in and the map
-  files' details are not served, but the tiles themselves can still be
-  crawled. If that matters to you, reach Tracks over a VPN rather than
-  exposing it to the internet.
+- **The map needs a sign-in too.** Tiles, map labels, map icons and the map
+  style are served only to a signed-in account. The tiles are public map
+  data, but which areas a server holds tells anyone who can reach it roughly
+  where its people live and train.
 - **Only an admin changes the server's maps.** Turning maps on, adding a new
   area and the server-wide rebuilds (contours, place names, the street
   index) each download or build gigabytes for every account, so they are an

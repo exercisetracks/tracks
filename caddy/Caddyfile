@@ -2,7 +2,9 @@
 #
 # Routing: /api/tiles/merged/* -> tiles-merged (the web map's joined tile);
 # /api/tiles/version -> backend; the rest of /api/tiles/* -> go-pmtiles (map
-# tiles); /api/* -> backend; /* -> frontend SPA.
+# tiles); /api/* -> backend; /* -> frontend SPA. Every tile needs a sign-in,
+# checked here (the signed-in snippet) because the tile servers have no
+# accounts; the backend checks its own routes.
 #
 # Basemap is ONE logical source split by zoom across two physical files so the
 # giant z0-12 overview is never rewritten on a region download:
@@ -70,6 +72,25 @@
 	file_server
 }
 
+# A sign-in before any tile, as the API asks for one. The tile servers know
+# nothing of accounts, so Caddy asks the backend first: /auth/check is
+# require_auth exactly, and its 204 lets the request on to the tile server,
+# while any other answer (401: no token, someone else's, or one revoked by a
+# sign-out or a password change) goes back to the client as it is. Tiles were
+# public, and which areas a server has tiles for is roughly where its people
+# live: a crawl of low-zoom tiles showed that to anyone who could reach the
+# port. Both clients send their token with every map request (the web's
+# transformRequest, the phone's MapSignIn). Before setup the check
+# answers 204, as every route is open then.
+#
+# It costs a round trip to the backend per tile, which the map makes dozens of
+# at a time; the check is kept to one token decode and two indexed lookups.
+(signed-in) {
+	forward_auth {$TRACKS_BACKEND:backend:8000} {
+		uri /auth/check
+	}
+}
+
 :80 {
 	# Compress everything compressible (JS/CSS/HTML/JSON/SVG). Tiles already
 	# arrive gzip-encoded from go-pmtiles (tippecanoe pre-compresses inside the
@@ -129,14 +150,17 @@
 	# imported the new bundle and the map page died on a SyntaxError. Vite
 	# sends its own no-cache for these; the built bundle has none of them.
 	#
-	# Nor the map's sprite sheet: it is rebuilt in place under the same name,
-	# and the backend decides per URL which copies may be kept (see
-	# app.routes.sprite). Marked immutable here, a browser held an old image
-	# against a new manifest and drew every map icon one slot over.
+	# Nor anything under /api/: what the API serves decides its own caching,
+	# and it is fetched with a sign-in, which `public` would let a shared cache
+	# hand to requests without one. The map's sprite sheet above all: it is
+	# rebuilt in place under the same name, and the backend decides per URL
+	# which copies may be kept (see app.routes.sprite). Marked immutable here,
+	# a browser held an old image against a new manifest and drew every map
+	# icon one slot over.
 	@staticAssets {
 		path *.js *.css *.woff2 *.png *.jpg *.svg *.ico
 		not path /src/* /node_modules/* /@vite/* /@fs/* /@id/* /@react-refresh
-		not path /api/sprite/*
+		not path /api/*
 	}
 	header @staticAssets Cache-Control "public, max-age=31536000, immutable"
 
@@ -150,12 +174,14 @@
 	# stale ?v= with 409 and no-store. A header set here would overwrite those,
 	# and an immutable 409 would keep a blank tile in the browser for a year.
 	handle /api/tiles/merged/* {
+		import signed-in
 		uri replace /api/ /
 		reverse_proxy {$TRACKS_MERGED:tiles-merged:8081}
 	}
 
 	# The tile versions the web map puts on its URLs, merged included, are the
-	# backend's to say: it is what rewrites the archives.
+	# backend's to say: it is what rewrites the archives. It checks the sign-in
+	# itself, like every backend route.
 	handle /api/tiles/version {
 		uri replace /api/ /
 		reverse_proxy {$TRACKS_BACKEND:backend:8000}
@@ -163,6 +189,7 @@
 
 	@bm_detail path_regexp ^/api/tiles/basemap/1[3-5]/
 	handle @bm_detail {
+		import signed-in
 		uri replace /api/tiles/basemap/ /master_basemap_detail/
 		reverse_proxy {$TRACKS_TILES:go-pmtiles:8080} {
 			@b204 status 204
@@ -187,7 +214,12 @@
 		# every tile here is a 404, and a cached 404 outlives the download: the
 		# map opened during setup came back blank in exactly the view it was
 		# first opened at, for days, while everywhere panned to later was fine.
-		header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" {
+		#
+		# Private, as every tile is now: it was fetched with a sign-in, and
+		# `public` lets a shared cache in front of Tracks hand it to requests
+		# without one.
+		import signed-in
+		header Cache-Control "private, max-age=86400, stale-while-revalidate=604800" {
 			match status 2xx
 		}
 		uri replace /api/tiles/basemap/ /planet_basemap/
@@ -229,8 +261,11 @@
 		# as a tile loaded with no data. Do not rewrite them to 404 (an older
 		# block here meant to, but its mid-path wildcard never matched): an
 		# errored tile is never cached, so every view would fetch it again.
+		#
+		# Private, for the reason under @bm_over.
+		import signed-in
 		@versioned_tile query v=*
-		header @versioned_tile Cache-Control "public, max-age=31536000, immutable" {
+		header @versioned_tile Cache-Control "private, max-age=31536000, immutable" {
 			match status 2xx
 		}
 		@unversioned_tile not query v=*

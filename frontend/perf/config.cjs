@@ -14,10 +14,11 @@
 //   3. the running server's installed areas (GET /api/maps/regions), centre of
 //      the first one's bbox.
 //
-// The regions endpoint needs a sign-in once setup is done. The harness signs
-// in with TRACKS_PERF_TOKEN (a bearer token) or TRACKS_PERF_USER and
-// TRACKS_PERF_PASSWORD, and keeps the token only in memory: the browser page
-// itself runs signed out and is handed the list instead (perf.jsx).
+// The regions endpoint needs a sign-in once setup is done, and so does every
+// map file. The harness signs in with TRACKS_PERF_TOKEN (a bearer token) or
+// TRACKS_PERF_USER and TRACKS_PERF_PASSWORD, and keeps the token only in
+// memory: the browser page itself runs signed out and is handed the list
+// instead (perf.jsx), and the proxy signs the map files it relays (proxy.cjs).
 const fs = require("fs");
 const path = require("path");
 
@@ -81,4 +82,4 @@ async function resolveSite() {
   return { center, regions: regions || [], from };
 }
 
-module.exports = { APP, RESULTS, resolveSite, bboxCentre };
+module.exports = { APP, RESULTS, resolveSite, bboxCentre, token };

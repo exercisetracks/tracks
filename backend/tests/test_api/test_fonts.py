@@ -12,6 +12,13 @@ from app.config import settings
 from app.routes import fonts
 
 
+@pytest.fixture(autouse=True)
+def signed_in(user):
+    """Glyphs need a sign-in (main.py); before setup, require_auth lets the
+    one account through, which is all these need. Refusals are in
+    test_signed_in_maps."""
+
+
 @pytest.fixture
 def font_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "map_data_dir", str(tmp_path))

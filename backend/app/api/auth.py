@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 
 import redis
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
@@ -239,6 +239,25 @@ def status(db: Session = Depends(get_db)):
         return StatusResponse(configured=False)
     us = db.query(UserSettings).filter_by(user_id=admin.id).first()
     return StatusResponse(configured=bool(us and us.password_hash))
+
+
+@router.get("/check", status_code=204, response_class=Response,
+            dependencies=[Depends(require_auth)])
+def check() -> Response:
+    """204 for a request that is signed in, 401 for one that is not.
+
+    Caddy asks this before it serves a map tile (caddy/Caddyfile, the
+    `signed-in` snippet): the tile servers know nothing of accounts, and which
+    areas a server has tiles for is roughly where its people live. It is
+    require_auth exactly, so a tile is refused wherever the API would refuse
+    the same token: expired, revoked by a sign-out or a password change, or its
+    account deleted. Before setup it is open, as every route is (require_auth's
+    open mode).
+
+    Kept to the one check: no body, no query. Every tile on screen costs one
+    of these, and the map asks for dozens at a time.
+    """
+    return Response(status_code=204)
 
 
 def _create_authenticated_token(db: Session, user: User, password: str) -> tuple[str, str]:

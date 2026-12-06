@@ -87,9 +87,12 @@ const { chromium } = require('playwright');
 
 ## Useful Diagnostics
 
+Tiles are served only to a signed-in request, so these take the same JWT
+as the page (`$TOKEN`, made as under Quick Start).
+
 **Check tile data schema** (what source-layers and kinds exist at a tile):
 ```bash
-curl -s http://localhost:4080/api/tiles/master/$Z/$X/$Y.mvt -o _t.mvt
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:4080/api/tiles/master/$Z/$X/$Y.mvt -o _t.mvt
 docker exec backend python3 -c "
 import gzip; from mapbox_vector_tile import decode
 d = open('/map-data/_t.mvt','rb').read()
@@ -105,7 +108,7 @@ for ln, ld in dec.items():
 **Check tile HTTP status**:
 ```bash
 curl -s -o /dev/null -w "HTTP %{http_code} Size: %{size_download}\n" \
-  "http://localhost:4080/api/tiles/master/$Z/$X/$Y.mvt"
+  -H "Authorization: Bearer $TOKEN" "http://localhost:4080/api/tiles/master/$Z/$X/$Y.mvt"
 ```
 
 **Calculate tile coordinates for a lon/lat**:
@@ -125,4 +128,4 @@ for z in [7, 8, 10, 12]:
 - **WebGL errors in headless**: Use SwiftShader flags (see args above). WebGL readPixels may return all zeros — the `page.screenshot()` captures the actual rendered output.
 - **Tile 404s**: go-pmtiles expects correct file extension matching archive type (.mvt for MVT, .webp for WebP, .png for PNG).
 - **Caddy issues**: `docker restart tracks-caddy` if tile routing breaks. Check logs: `docker logs tracks-caddy --tail 20`.
-- **Auth failure**: Token key is `tracks_token` in localStorage. Must match a valid user in the database.
+- **Auth failure**: Token key is `tracks_token` in localStorage. Must match a valid user in the database. Without it every tile, glyph and the sprite come back 401 and the map is blank.

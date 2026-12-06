@@ -17,7 +17,9 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
 
         path = request.url.path
         if path.startswith("/fonts/"):
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            # Private: glyphs are fetched with a sign-in (main.py), and a
+            # shared cache must not answer requests that carry none.
+            response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
         elif path.startswith("/maps/poi/features"):
             # Map-icon POIs for a bbox+zoom. The exact same URL recurs constantly
             # (button zoom round-trips, zoom-out-and-back), and the data only

@@ -10,6 +10,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 
 vi.mock('../api/client', () => ({
   api: { getTileVersion: vi.fn(), getRegions: vi.fn() },
+  authHeaders: () => ({}),
 }));
 
 import { api } from '../api/client';

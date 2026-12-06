@@ -29,9 +29,10 @@ map past that zoom rather than overzoom the last real level. See
 `services/tile_coverage.py` for why that failure is so much louder here than in
 the browser.
 
-Public, like the other endpoints MapLibre fetches (`/fonts`, `/sprite`,
-`/tiles/version`) — a style document is layer styling, and a client that can't
-authenticate can't fetch a single tile through it anyway.
+Signed in, like everything else MapLibre fetches (`/fonts`, `/sprite`,
+`/tiles/version`, and the tiles, which Caddy checks): both clients send their
+token with every map request. The style itself is layer styling, but its
+sources' zoom ranges follow what this server has downloaded.
 """
 
 import json
@@ -211,7 +212,8 @@ def _serve(path: Path, base_url: str | None) -> Response:
         # merged, and the tile version inside it already busts tile caches.
         # Short cache: long enough to skip a refetch on every map open, short
         # enough that a region download shows up promptly.
-        headers={"Cache-Control": "public, max-age=300"},
+        # Private: fetched with a sign-in, so no shared cache may keep it.
+        headers={"Cache-Control": "private, max-age=300"},
     )
 
 

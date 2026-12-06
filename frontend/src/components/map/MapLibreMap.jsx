@@ -4,12 +4,25 @@ import { useEffect, useRef } from "react";
 import maplibregl from "../../lib/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { buildBasemapStyle } from "./basemapStyle";
+import { authHeaders } from "../../api/client";
 
 // Reusable self-hosted MapLibre basemap for the activity / route / heatmap maps.
 // Replaces the old react-leaflet + external raster tiles. The parent receives the
 // map instance via `onReady(map)` and attaches its own overlays (route lines,
 // markers, custom layers). onReady fires after every style load, so overlays can
 // be (idempotently) re-added when the theme switches.
+
+/**
+ * These maps' transformRequest. MapLibre's tile/glyph workers can't resolve
+ * root-relative "/api/..." URLs (no page base in the worker), so they are made
+ * absolute against the current origin — the maps page does the same
+ * (webTransformRequest) — and carry the sign-in, without which the server
+ * serves no tile or glyph. Any other URL is left alone and sent nothing.
+ */
+export function miniMapRequest(url, origin = window.location.origin) {
+  return url.startsWith("/api/") ? { url: origin + url, headers: authHeaders() } : undefined;
+}
+
 export default function MapLibreMap({
   theme = "light",
   onReady,
@@ -59,11 +72,7 @@ export default function MapLibreMap({
       maxZoom,
       interactive,
       attributionControl: false,
-      // MapLibre's tile/glyph workers can't resolve root-relative "/api/..."
-      // URLs (no page base in the worker), so make them absolute against the
-      // current origin — same approach the maps page uses.
-      transformRequest: (url) =>
-        url.startsWith("/api/") ? { url: window.location.origin + url } : undefined,
+      transformRequest: (url) => miniMapRequest(url),
     });
     mapRef.current = map;
     themeRef.current = theme;

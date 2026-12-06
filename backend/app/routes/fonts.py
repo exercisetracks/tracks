@@ -43,7 +43,9 @@ CDN_BASE = "https://protomaps.github.io/basemaps-assets/fonts"
 _STACK = re.compile(r"^[A-Za-z0-9 _-]{1,64}$")
 _RANGE = re.compile(r"^\d{1,5}-\d{1,5}$")
 
-_CACHE_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
+# Private: fetched with a sign-in (main.py), and `public` would let a shared
+# cache in front of Tracks keep a copy and hand it to requests without one.
+_CACHE_HEADERS = {"Cache-Control": "private, max-age=31536000, immutable"}
 
 
 @router.get("/{stack}/{range}.pbf")

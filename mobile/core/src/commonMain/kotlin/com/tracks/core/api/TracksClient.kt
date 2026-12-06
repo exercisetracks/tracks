@@ -504,13 +504,20 @@ class TracksClient(
      * is the PNG those rectangles index into.
      */
     suspend fun spriteManifest(): String =
-        http.get(url("/sprite/usgs.json")).bodyAsText()
+        mapFile(authorized { http.get(url("/sprite/usgs.json")) { bearer(it) } }).bodyAsText()
 
     suspend fun spriteSheet(): ByteArray =
-        http.get(url("/sprite/usgs.png")).body()
+        mapFile(authorized { http.get(url("/sprite/usgs.png")) { bearer(it) } }).body()
 
+    // Signed in, like every map file: the server serves the style, the
+    // sprite, glyphs and tiles only to an account (MapSignIn says why).
     suspend fun mapStyleJson(): String =
-        styleDocument(http.get(url(Endpoints.MAP_STYLE)) { parameter("base_url", origin()) })
+        styleDocument(authorized { token ->
+            http.get(url(Endpoints.MAP_STYLE)) {
+                bearer(token)
+                parameter("base_url", origin())
+            }
+        })
 
     /**
      * The backdrop behind the dashboard heatmap, in the app's theme. Not the
@@ -518,9 +525,12 @@ class TracksClient(
      * its heatmap over this one.
      */
     suspend fun backdropStyleJson(dark: Boolean): String =
-        styleDocument(http.get(url(Endpoints.MAP_BACKDROP)) {
-            parameter("theme", if (dark) "dark" else "light")
-            parameter("base_url", origin())
+        styleDocument(authorized { token ->
+            http.get(url(Endpoints.MAP_BACKDROP)) {
+                bearer(token)
+                parameter("theme", if (dark) "dark" else "light")
+                parameter("base_url", origin())
+            }
         })
 
     /**
@@ -533,6 +543,15 @@ class TracksClient(
     private suspend fun styleDocument(response: HttpResponse): String {
         check(response.status.isSuccess()) { "Map style: HTTP ${response.status.value}" }
         return response.bodyAsText()
+    }
+
+    /**
+     * A map file's response, or a throw: the sheet's callers decode whatever
+     * comes back, and a refusal's JSON parsed as an empty sprite manifest.
+     */
+    private fun mapFile(response: HttpResponse): HttpResponse {
+        check(response.status.isSuccess()) { "Map file: HTTP ${response.status.value}" }
+        return response
     }
 
     // ── Dashboard ────────────────────────────────────────────────────────────
@@ -1834,14 +1853,7 @@ class TracksClient(
         }
     }
 
-    private fun origin(): String {
-        // base_url must be scheme + host with no path; the server rejects
-        // anything else rather than mint a style pointing somewhere unexpected.
-        val withoutScheme = baseUrl.substringAfter("://", baseUrl)
-        val host = withoutScheme.substringBefore('/')
-        val scheme = baseUrl.substringBefore("://", "https")
-        return "$scheme://$host"
-    }
+    private fun origin(): String = apiOrigin(baseUrl)
 
     private suspend fun token(): String =
         tokens.load().accessToken ?: throw NotAuthenticatedException()
@@ -1890,6 +1902,30 @@ class TracksClient(
      * Try to make the session usable again. Returns false if the user has to do
      * something.
      */
+    /**
+     * A working access token in place of [refused], which the server turned
+     * away, or null when the person has to sign in again.
+     *
+     * For requests this client does not make: MapLibre fetches tiles, glyphs
+     * and the sprite over its own HTTP client, signed with the token from
+     * [TokenStore] (the app's MapSignIn). Under the same lock as [recover], so
+     * the dozens of tiles a map asks for at once, refused together, renew the
+     * token once: the first refreshes, and the rest find a token other than
+     * the one they were refused with and take it. Each refreshing would spend
+     * the refresh token again, and rotation would revoke the family as a
+     * replay. Only identity is renewed here: a map file needs no vault.
+     */
+    suspend fun renewAccessToken(refused: String): String? = recoveryLock.withLock {
+        val stored = tokens.load()
+        val current = stored.accessToken ?: return@withLock null
+        if (current != refused) return@withLock current
+        val refresh = stored.refreshToken ?: run {
+            onSessionState(SessionState.LoggedOut)
+            return@withLock null
+        }
+        if (refresh(refresh)) tokens.load().accessToken else null
+    }
+
     private suspend fun recover(failed: HttpResponse): Boolean = recoveryLock.withLock {
         val stored = tokens.load()
 
@@ -1971,6 +2007,21 @@ class TracksClient(
          *  network, small enough to be invisible on a phone's heap. */
         const val DOWNLOAD_CHUNK = 64 * 1024
     }
+}
+
+/**
+ * The origin of an API base URL: its scheme and host, with any port. This is
+ * the `base_url` the phone sends for the map style, so every URL in the
+ * server's style (tiles, glyphs, the sprite) starts with it. The app's
+ * MapSignIn signs requests to this origin and to no other.
+ */
+fun apiOrigin(baseUrl: String): String {
+    // base_url must be scheme + host with no path; the server rejects
+    // anything else rather than mint a style pointing somewhere unexpected.
+    val withoutScheme = baseUrl.substringAfter("://", baseUrl)
+    val host = withoutScheme.substringBefore('/')
+    val scheme = baseUrl.substringBefore("://", "https")
+    return "$scheme://$host"
 }
 
 /** What [TracksClient.changePassword] did beyond changing the password. */

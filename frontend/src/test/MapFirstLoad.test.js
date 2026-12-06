@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getWorkerCount } from 'maplibre-gl';
 
-vi.mock('../api/client', () => ({ api: { getTileVersion: vi.fn() } }));
+vi.mock('../api/client', () => ({ api: { getTileVersion: vi.fn() }, authHeaders: () => ({}) }));
 
 import { api } from '../api/client';
 import { workerCountFor } from '../lib/maplibre';

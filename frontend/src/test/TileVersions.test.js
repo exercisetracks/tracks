@@ -7,7 +7,7 @@
 // whole world (docs/map-performance-audit.md, F5).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../api/client', () => ({ api: { getTileVersion: vi.fn() } }));
+vi.mock('../api/client', () => ({ api: { getTileVersion: vi.fn() }, authHeaders: () => ({}) }));
 
 import { api } from '../api/client';
 import {
@@ -103,16 +103,17 @@ describe('the map\'s transformRequest', () => {
   // The DEM, the other archives, the sprite and the glyphs each have one
   // version for all their tiles; rewriting theirs would ask for a version
   // the server never made.
+  // headers: the sign-in (authHeaders, mocked empty here); SignedInMap.test.js has it.
   it('leaves every URL that is not a merged tile alone', () => {
     setTileVersions(answer(MANIFEST));
     expect(webTransformRequest('/api/tiles/master_dem/9/88/180.webp?v=17', 'Tile', ORIGIN))
-      .toEqual({ url: `${ORIGIN}/api/tiles/master_dem/9/88/180.webp?v=17` });
+      .toEqual({ url: `${ORIGIN}/api/tiles/master_dem/9/88/180.webp?v=17`, headers: {} });
     expect(webTransformRequest('/api/tiles/master_contours/9/88/180.mvt?v=17', 'Tile', ORIGIN))
-      .toEqual({ url: `pmt://${ORIGIN}/api/tiles/master_contours/9/88/180.mvt?v=17` });
+      .toEqual({ url: `pmt://${ORIGIN}/api/tiles/master_contours/9/88/180.mvt?v=17`, headers: {} });
     expect(webTransformRequest('/api/tiles/basemap/9/88/180.mvt', 'Tile', ORIGIN))
-      .toEqual({ url: `pmt://${ORIGIN}/api/tiles/basemap/9/88/180.mvt` });
+      .toEqual({ url: `pmt://${ORIGIN}/api/tiles/basemap/9/88/180.mvt`, headers: {} });
     expect(webTransformRequest('/api/map/sprite.json?v=3', 'SpriteJSON', ORIGIN))
-      .toEqual({ url: `${ORIGIN}/api/map/sprite.json?v=3` });
+      .toEqual({ url: `${ORIGIN}/api/map/sprite.json?v=3`, headers: {} });
     expect(webTransformRequest('https://elsewhere.example/a.mvt', 'Tile', ORIGIN)).toBeUndefined();
   });
 });

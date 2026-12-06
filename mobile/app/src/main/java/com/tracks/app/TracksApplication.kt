@@ -20,6 +20,7 @@ import com.tracks.core.replica.ReplicaStore
 import java.security.SecureRandom
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.random.asKotlinRandom
@@ -136,6 +137,10 @@ class TracksApplication : Application() {
      * [MapLibre.getInstance] has to run first even here, before any
      * `MapView` exists to normally trigger it — found by shipping this
      * without it and crashing on every cold start.
+     *
+     * The same client is where MapLibre's requests are answered from the map
+     * packs on this phone (PackInterceptor) and signed for the server
+     * (MapSignIn), so both apply to every map, the car's included.
      */
     private fun raiseMapTileConcurrency() {
         MapLibre.getInstance(this)
@@ -143,13 +148,28 @@ class TracksApplication : Application() {
             maxRequests = 48
             maxRequestsPerHost = 24
         }
+        // Signed in to the server, as every map file must be now; see MapSignIn.
+        val signIn = com.tracks.app.map.MapSignIn(
+            apiBase = {
+                if (::container.isInitialized) container.apiBase.value.ifBlank { container.serverUrl.value } else null
+            },
+            token = {
+                if (::container.isInitialized) runBlocking { container.tokens.load().accessToken } else null
+            },
+            renew = { refused ->
+                if (::container.isInitialized) runBlocking { container.client().renewAccessToken(refused) } else null
+            },
+        )
         HttpRequestUtil.setOkHttpClient(
             OkHttpClient.Builder()
                 .dispatcher(dispatcher)
-                // Saved map packs answer first; see PackInterceptor.
+                // Saved map packs answer first; see PackInterceptor. What
+                // they cannot answer is signed for the server after them.
                 .addInterceptor(com.tracks.app.map.packs.PackInterceptor {
                     if (::container.isInitialized) container.packs else null
                 })
+                .addInterceptor(signIn)
+                .authenticator(signIn)
                 .build()
         )
     }

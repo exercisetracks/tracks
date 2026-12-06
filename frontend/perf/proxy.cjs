@@ -27,7 +27,7 @@
 // `node proxy.cjs` to browse through it.
 const http = require("http");
 const net = require("net");
-const { APP } = require("./config.cjs");
+const { APP, token } = require("./config.cjs");
 
 const PORT = +(process.env.TRACKS_PERF_PORT || 4090);
 const up = new URL(APP);
@@ -39,6 +39,12 @@ const mode = { cache: false, delay: 0, rate: 0 };
 // When the modelled link is next free, in ms (rate=).
 let linkFree = 0;
 const memo = new Map();
+// The server serves map files (tiles, glyphs, the sprite, the style) only to
+// a signed-in request, and the page runs signed out: the harness's token stays
+// in this process (config.cjs). So what the page asks of /api/ is signed here,
+// with the harness's token when it has one. Without one every tile is refused
+// and a run measures nothing but 401s.
+const signedIn = token().catch(() => null);
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
@@ -84,28 +90,32 @@ const server = http.createServer((req, res) => {
       finish(m.status, m.body.length, true);
     }, m.body.length);
   }
-  const p = http.request({ ...UP, method: req.method, path: req.url, headers: { ...req.headers, host: HOST }, agent }, (r) => {
-    const chunks = [];
-    r.on("data", (c) => chunks.push(c));
-    r.on("end", () => {
-      const body = Buffer.concat(chunks);
-      const headers = { ...r.headers };
-      delete headers["transfer-encoding"];
-      headers["content-length"] = body.length;
-      if (cacheable && [200, 204, 404].includes(r.statusCode)) memo.set(req.url, { status: r.statusCode, headers, body });
-      later(() => {
-        res.writeHead(r.statusCode, headers);
-        res.end(body);
-        finish(r.statusCode, body.length, false);
-      }, body.length);
+  signedIn.then((t) => {
+    const sent = { ...req.headers, host: HOST };
+    if (t && req.url.startsWith("/api/") && !sent.authorization) sent.authorization = `Bearer ${t}`;
+    const p = http.request({ ...UP, method: req.method, path: req.url, headers: sent, agent }, (r) => {
+      const chunks = [];
+      r.on("data", (c) => chunks.push(c));
+      r.on("end", () => {
+        const body = Buffer.concat(chunks);
+        const headers = { ...r.headers };
+        delete headers["transfer-encoding"];
+        headers["content-length"] = body.length;
+        if (cacheable && [200, 204, 404].includes(r.statusCode)) memo.set(req.url, { status: r.statusCode, headers, body });
+        later(() => {
+          res.writeHead(r.statusCode, headers);
+          res.end(body);
+          finish(r.statusCode, body.length, false);
+        }, body.length);
+      });
     });
+    p.on("error", (e) => {
+      res.writeHead(502);
+      res.end(String(e));
+      finish(502, 0);
+    });
+    req.pipe(p);
   });
-  p.on("error", (e) => {
-    res.writeHead(502);
-    res.end(String(e));
-    finish(502, 0);
-  });
-  req.pipe(p);
 });
 
 // Vite's HMR websocket, passed straight through.

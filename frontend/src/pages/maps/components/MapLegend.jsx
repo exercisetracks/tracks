@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { COLORS } from "../style/palette";
 import { FILL_BY_CAT } from "../style/layers/publiclands";
-import { spriteFile, spriteVersion } from "../utils/sprite";
+import { fetchSpriteImage, fetchSpriteManifest, spriteVersion } from "../utils/sprite";
 
 // USGS-quad legend. A floating button toggles a scrollable panel that mirrors
 // the official 7.5' topographic symbol sheet, scoped to what this map renders.
@@ -19,14 +19,11 @@ async function loadSprite() {
   const ratio = dpr > 1 ? "@2x" : "";
   const version = await spriteVersion();
   return Promise.all([
-    fetch(spriteFile(version, ratio, "json")).then((r) => r.json()),
-    new Promise((resolve, reject) => {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = spriteFile(version, ratio, "png");
+    fetchSpriteManifest(version, ratio).then((m) => {
+      if (!m) throw new Error("no sprite manifest");
+      return m;
     }),
+    fetchSpriteImage(version, ratio),
   ]).then(([manifest, sheet]) => ({ manifest, sheet, dpr }));
 }
 

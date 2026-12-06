@@ -20,7 +20,7 @@
 //   • ensureDemSource        — lazily add the DEM + hillshade layers once data exists
 //   • sameFilter             — two layer filters compared by what they say (pure)
 // ---------------------------------------------------------------------------
-import { api } from "../../../api/client";
+import { api, authHeaders } from "../../../api/client";
 import { buildSourceUrl, buildDemSources, TILESET_NAMES } from "../style/sources";
 import { buildHillshade, hillshadeBeforeId } from "../style/layers/hillshade";
 import { MERGED_SOURCE } from "../style";
@@ -58,6 +58,7 @@ export async function waitForTilesHealthy(isActive, timeoutMs = 15000) {
       const r = await fetch(`/api/tiles/basemap/0/0/0.mvt?h=${Date.now()}`, {
         method: "GET",
         cache: "no-store",
+        headers: authHeaders(),
       });
       if (r.ok) return true;
     } catch {}

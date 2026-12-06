@@ -57,8 +57,9 @@ func main() {
 	// All interfaces by default, because Caddy reaches this from another
 	// container in the development stack. The development compose publishes it
 	// on 127.0.0.1 only, for debugging, like the stack's other debug ports; the
-	// all-in-one image binds it to 127.0.0.1 with MERGED_ADDR. The tiles are
-	// public either way (server/handler.go).
+	// all-in-one image binds it to 127.0.0.1 with MERGED_ADDR. Nothing here
+	// checks a sign-in: Caddy does, in front of it (server/handler.go), so
+	// only Caddy may reach it.
 	addr := flag.String("addr", env("MERGED_ADDR", ":8081"), "listen address (env MERGED_ADDR)")
 	tileMB := flag.Int("tile-cache-mb", envInt("MERGED_TILE_CACHE_MB", 256), "joined-tile cache bound in MB, 0 for none (env MERGED_TILE_CACHE_MB)")
 	dirMB := flag.Int("dir-cache-mb", envInt("MERGED_DIR_CACHE_MB", 64), "leaf-directory cache bound in MB (env MERGED_DIR_CACHE_MB)")

@@ -14,13 +14,11 @@ the web map's sources that are not merged (the relief's), and the single
 fallback when `cells` is null. Only the web map reads any of this: the phone's
 style carries no versions (map_style._serve says why).
 
-Unlike the tiles, this needs a sign-in. `cells` lists every z8 cell this
-server has map data in: to anyone who could reach the server, one request said
-where its people had downloaded their areas, which is roughly where they live
-and train. The web map asks with its sign-in. The tiles themselves stay open
-(Caddy sends them to the tile servers without asking the backend), so this
-takes away the list, not the areas: a crawl of low-zoom tiles still finds
-them (docs/security.md tells installs so, and what to do about it).
+It needs a sign-in, as the tiles do (Caddy asks /auth/check before a tile
+server sees the request). `cells` lists every z8 cell this server has map data
+in, and when it answered anyone, one request said where a server's people had
+downloaded their areas, which is roughly where they live and train. The web
+map asks with its sign-in.
 
 The merged tiles are not served here: /api/tiles/merged/* is the Go tile
 server's (go-pmtiles/merged, the tiles-merged service; Caddy routes it), which

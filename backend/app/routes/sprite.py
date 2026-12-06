@@ -33,7 +33,9 @@ router = APIRouter(prefix="/sprite", tags=["sprite"])
 CDN_BASE = "https://protomaps.github.io/basemaps-assets/sprites/v4"
 
 _REVALIDATE = "no-cache"
-_FOREVER = "public, max-age=31536000, immutable"
+# Private, like everything fetched with a sign-in: `public` lets a shared
+# cache in front of Tracks hand its copy to a request that has none.
+_FOREVER = "private, max-age=31536000, immutable"
 
 
 @router.get("/version")

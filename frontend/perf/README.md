@@ -94,6 +94,11 @@ starts, first match wins:
    `TRACKS_PERF_PASSWORD`. The token stays in the driver; the page runs signed
    out and is handed the list.
 
+The same sign-in is needed for the map itself: the server serves tiles,
+glyphs and the sprite only to a signed-in request, so the proxy adds the
+harness's token to what the page asks of `/api/`. Without one, every tile is
+refused and the numbers measure nothing.
+
 Pick somewhere with roads, towns and public land, and keep it: numbers from two
 centres are not comparable. **A centre is usually where someone lives.** Keep it
 in `local.json` or the environment, never in a tracked file, a commit message

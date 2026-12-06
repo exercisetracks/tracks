@@ -9,6 +9,12 @@
 // the public-works symbol, a peak with the park's. So each URL carries the
 // sheet's content hash (`?v=`), and the two halves are only ever cached as a
 // pair. The backend's app.routes.sprite has the server side of this.
+//
+// Every file is served only to a signed-in request, so all of them are
+// fetched here with the sign-in: an <img> cannot send it, which is why the
+// image comes through fetchSpriteImage rather than an Image's src.
+
+import { authHeaders } from "../../../api/client";
 
 const BASE = "/api/sprite/usgs";
 
@@ -21,7 +27,7 @@ let versionPromise = null;
  */
 export function spriteVersion() {
   if (!versionPromise) {
-    versionPromise = fetch("/api/sprite/version", { cache: "no-store" })
+    versionPromise = fetch("/api/sprite/version", { cache: "no-store", headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => j?.version ?? null)
       .catch(() => null);
@@ -36,3 +42,31 @@ export const spriteBase = (version) => `${BASE}${query(version)}`;
 
 /** One file of the sheet, e.g. `spriteFile(v, "@2x", "png")`. */
 export const spriteFile = (version, ratio, ext) => `${BASE}${ratio}.${ext}${query(version)}`;
+
+/** The sheet's manifest for one pixel ratio, or null when it is not served. */
+export function fetchSpriteManifest(version, ratio) {
+  return fetch(spriteFile(version, ratio, "json"), { headers: authHeaders() })
+    .then((r) => (r.ok ? r.json() : null));
+}
+
+/**
+ * The sheet's image for one pixel ratio, to draw from on a canvas. Fetched
+ * with the sign-in and handed to the Image as a blob: URL (which the page's
+ * Content-Security-Policy allows for images), so it is same-origin and leaves
+ * a canvas it is drawn on readable.
+ */
+export async function fetchSpriteImage(version, ratio) {
+  const r = await fetch(spriteFile(version, ratio, "png"), { headers: authHeaders() });
+  if (!r.ok) throw new Error(`sprite image: HTTP ${r.status}`);
+  const src = URL.createObjectURL(await r.blob());
+  try {
+    return await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}

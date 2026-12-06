@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import maplibregl from "../../../lib/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api } from "../../../api/client";
+import { api, authHeaders } from "../../../api/client";
 import { buildStyle, MERGED_SOURCE } from "../style";
 import { buildSourceUrl, buildDemSources } from "../style/sources";
 import { buildHillshade, hillshadeBeforeId } from "../style/layers/hillshade";
@@ -184,6 +184,12 @@ function answerWithin(fetch, waitMs, accept) {
  * vector tiles go through the pmt protocol, whose handler turns a 204 into "no
  * tile" rather than an error.
  *
+ * Every request to this server's `/api/` carries the sign-in (authHeaders):
+ * the tiles, glyphs and icon sheet are served only to a signed-in request,
+ * since which areas a server has tiles for says roughly where its people live.
+ * The icon sheet's URL is absolute (webStyle), so same-origin absolute URLs
+ * are matched too; nothing is sent to any other origin.
+ *
  * Merged tiles also get their own version here (tileVersions.versionedTileUrl),
  * not in the source's URL template: the template is one string for every tile,
  * so a version in it changes every tile's URL at once, and setTiles reloads the
@@ -194,11 +200,15 @@ function answerWithin(fetch, waitMs, accept) {
  * exactly what MapLibre will ask for.
  */
 export function webTransformRequest(url, resourceType, origin = window.location.origin) {
-  if (!url.startsWith("/api/")) return undefined;
-  if (resourceType === "Tile" && url.includes(".mvt")) {
-    return { url: `${PMT_PROTOCOL}://${origin}${versionedTileUrl(url)}` };
+  const path = url.startsWith("/api/") ? url
+    : url.startsWith(`${origin}/api/`) ? url.slice(origin.length)
+      : null;
+  if (path === null) return undefined;
+  const headers = authHeaders();
+  if (resourceType === "Tile" && path.includes(".mvt")) {
+    return { url: `${PMT_PROTOCOL}://${origin}${versionedTileUrl(path)}`, headers };
   }
-  return { url: origin + url };
+  return { url: origin + path, headers };
 }
 
 /**
