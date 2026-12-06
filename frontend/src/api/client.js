@@ -219,6 +219,8 @@ export const api = {
   suggestRegionName: (bbox) => get(`/maps/regions/suggest-name?bbox=${bbox.join(",")}`, { noCache: true }),
   estimateRegion:  (bbox)  => get(`/maps/regions/estimate?bbox=${bbox.join(",")}`, { noCache: true }),
   downloadRegion:  (d)     => post("/maps/regions/download", d),
+  // Admin-only on the server, like every job that fetches for the whole server.
+  startGnisDownload: ()    => post("/maps/gnis/download"),
   deleteRegion:    (id)    => del(`/maps/regions/${id}`),
   snapRoute:       (d)     => post("/maps/route/snap", d),
   directions:      (d, o)  => post("/maps/route/directions", d, o),

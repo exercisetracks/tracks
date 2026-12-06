@@ -485,7 +485,7 @@ async def lifespan(app: FastAPI):
         poi_tiles.ensure_built()
 
         # The long trails: built when missing, out of date or a month old, and
-        # checked again every few hours, once an account has turned maps on.
+        # checked again every few hours, once an admin has turned maps on.
         from app.services.global_routes import keep_fresh, routes_current
         from app.services.maps_switch import maps_on
         from app.services.route_profile import precompute_route_profiles

@@ -5,7 +5,9 @@
 import logging
 import threading
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from app.auth import require_admin
 
 from app.services.gnis_downloader import download_gnis_zip, gnis_import_status, import_gnis_to_db
 
@@ -23,7 +25,9 @@ def status():
     return gnis_import_status()
 
 
-@router.post("/download")
+# Admin only (auth.require_admin): it fetches the whole USGS file and rebuilds
+# the server's place index from it, for every account.
+@router.post("/download", dependencies=[Depends(require_admin)])
 def trigger_download():
     """Download and import USGS GNIS data (background thread)."""
     global _download_in_progress

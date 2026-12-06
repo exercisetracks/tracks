@@ -61,8 +61,10 @@ Tracks generates its own secrets and database, and keeps them in the
   on:
   - When you turn maps on (during setup, or later in Settings), Tracks
     downloads a global basemap (about 16 GB) and terrain overview (about
-    3 GB). With maps off, nothing is downloaded.
-  - Detailed regions add more as you download them.
+    3 GB). With maps off, nothing is downloaded. Maps are the server's, so
+    only an admin turns them on, and every account uses them.
+  - Detailed regions add more as an admin downloads them. Any account can
+    save a region the server already has to a phone.
 
 To keep maps on a bigger disk, use a folder instead of the volume, e.g.
 `-v /mnt/storage/tracks-maps:/map-data` (`TRACKS_MAPS` in `.env`).

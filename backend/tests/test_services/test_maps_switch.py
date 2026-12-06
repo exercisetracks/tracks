@@ -5,7 +5,8 @@
 The long-trail refresh, startup recovery and the basemap reset each read one
 settings row, `.first()`, in no particular order. With a second account on the
 server, the row read was whichever Postgres kept first, so those jobs could go
-by an account that never touched the switch."""
+by an account that never touched the switch. The switch is an admin's: the
+maps are the server's, and so is what they cost."""
 
 from app.models.activity import User
 from app.models.user_settings import UserSettings
@@ -22,7 +23,7 @@ def _account(db, name: str, maps: bool, admin: bool = False) -> UserSettings:
     return us
 
 
-def test_maps_are_off_until_an_account_turns_them_on(db):
+def test_maps_are_off_until_an_admin_turns_them_on(db):
     """Nothing map-related is fetched before someone opts in."""
     assert maps_on(db) is False
     _account(db, "Admin", maps=False, admin=True)
@@ -30,12 +31,18 @@ def test_maps_are_off_until_an_account_turns_them_on(db):
     assert maps_on(db) is False
 
 
-def test_any_accounts_switch_turns_the_servers_maps_on(db):
-    """The switch is in every account's settings, and turning it on from any
-    of them starts the downloads; the jobs that follow those up have to agree,
-    or a member's maps are downloaded once and never refreshed."""
+def test_a_members_switch_does_not_turn_the_servers_maps_on(db):
+    """The switch is in every account's settings, and a phone syncs whatever
+    it holds into them; PATCH refuses a member's change, but a member's phone
+    can still write one. Gigabytes of the server's disk must not follow it."""
     _account(db, "Admin", maps=False, admin=True)
     _account(db, "Member", maps=True)
+    assert maps_on(db) is False
+
+
+def test_an_admins_switch_turns_them_on_for_everyone(db):
+    _account(db, "Admin", maps=True, admin=True)
+    _account(db, "Member", maps=False)
     assert maps_on(db) is True
 
 

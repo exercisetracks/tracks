@@ -124,7 +124,14 @@ export default function RegionDownloader({
           onCancel={() => setConfirming(null)}
         />
       )}
-      {!drawing ? (
+      {/* A new area is gigabytes of the server's disk, fetched and built for
+          every account, so only an admin can start one (the server refuses a
+          member's too). Members still see, zoom to and use what is here. */}
+      {!drawing && !user?.is_admin ? (
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center">
+          New areas are downloaded by this server&apos;s admin.
+        </p>
+      ) : !drawing ? (
         <button
           onClick={onStart}
           className="btn btn-primary btn-sm w-full gap-2"

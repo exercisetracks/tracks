@@ -154,6 +154,15 @@ data class RegionsUiState(
      */
     val notice: String? = null,
     val error: String? = null,
+    /**
+     * Whether this account may add new ground to the server, which only its
+     * admin may (the server refuses anyone else): a member's phone saves the
+     * areas the server already has. Null until the server says, and with no
+     * server; both buttons are offered then, and the server's answer stands.
+     */
+    val addsGround: Boolean? = null,
+    /** Whether the server already has all of the framed ground (the pack manifest); null until known. */
+    val serverHasIt: Boolean? = null,
 )
 
 /**
@@ -214,6 +223,8 @@ class RegionsViewModel(
             // failures (no network, a server hiccup) do not outlive the moment.
             packs.retryFailed()
             reloadServer()
+            runCatching { container.client().currentUser().isAdmin }
+                .onSuccess { admin -> _state.update { it.copy(addsGround = admin) } }
             _state.update { it.copy(loading = false) }
             pickUpRequests()
             migrateLegacy()
@@ -258,13 +269,16 @@ class RegionsViewModel(
             }
             _state.update {
                 it.copy(estimating = false, estimateBytes = bytes,
-                        suggestedName = name.await()?.takeIf(String::isNotBlank), error = null)
+                        suggestedName = name.await()?.takeIf(String::isNotBlank), error = null,
+                        serverHasIt = m?.let { fullyCovered })
             }
         }
     }
 
     fun clearEstimate() {
-        _state.update { it.copy(estimateBytes = null, suggestedName = null, tooLarge = false, error = null) }
+        _state.update {
+            it.copy(estimateBytes = null, suggestedName = null, tooLarge = false, error = null, serverHasIt = null)
+        }
     }
 
     /**

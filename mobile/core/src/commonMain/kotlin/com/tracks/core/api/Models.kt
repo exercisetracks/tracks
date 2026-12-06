@@ -135,6 +135,12 @@ data class PasswordChangeResponse(
 data class CurrentUser(
     val id: Int,
     val username: String? = null,
+    /**
+     * An admin decides what the server downloads for everyone: its maps and
+     * new map areas. The server refuses those to anyone else, so a member's
+     * screens show what the server has rather than switches it would refuse.
+     */
+    @SerialName("is_admin") val isAdmin: Boolean = false,
 )
 
 @Serializable
@@ -992,6 +998,13 @@ data class UserSettings(
      * done, so an older server never sends anyone back through them.
      */
     @SerialName("setup_complete") val setupComplete: Boolean = true,
+    /**
+     * Whether this server's maps are on, which is an admin's switch, not this
+     * account's: `map_enabled` above is only the account's own, and a
+     * member's does nothing (the server reads only an admin's). Null from a
+     * server older than the rule, where each account's own switch was it.
+     */
+    @SerialName("maps_on") val mapsOn: Boolean? = null,
 ) {
     val imperial: Boolean get() = units.equals("imperial", ignoreCase = true)
 

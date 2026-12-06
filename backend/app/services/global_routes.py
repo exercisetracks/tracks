@@ -474,7 +474,7 @@ def _refresh_due(maps_on) -> bool:
 def keep_fresh(maps_on) -> None:
     """Build the long trails whenever they are missing, out of date or a month
     old, now and every few hours for as long as the server runs, while
-    `maps_on()` says an account has turned maps on (app.services.maps_switch).
+    `maps_on()` says an admin has turned maps on (app.services.maps_switch).
     Until then nothing is fetched: a fresh install calls out to no one before
     its admin opts in.
 

@@ -47,6 +47,7 @@ import com.tracks.app.ui.profile.BodyForm
 import com.tracks.app.ui.profile.LookForm
 import com.tracks.app.ui.profile.PrivacyForm
 import com.tracks.app.ui.profile.ProfileState
+import com.tracks.app.ui.profile.rememberServerMaps
 import com.tracks.app.ui.profile.SetField
 import com.tracks.app.ui.profile.StrengthForm
 import com.tracks.app.ui.profile.ToggleRow
@@ -184,9 +185,10 @@ fun SettingsScreen(
         // (it is what hands the watch app its credentials), so it needs both.
         if (hasDevice && linked) music()
 
+        val serverMaps = rememberServerMaps(container, linked)
         if (profile.loaded) {
             SettingsCard("Privacy & connectivity") {
-                PrivacyForm(profile, onSet, hasDevice) { AiCoachingRow(container, linked) }
+                PrivacyForm(profile, onSet, hasDevice, serverMaps) { AiCoachingRow(container, linked) }
             }
         }
 

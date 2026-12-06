@@ -197,10 +197,18 @@ def change_password(
     }
 
 
+def _settings_out(db: Session, us: UserSettings) -> UserSettingsOut:
+    """An account's settings as every settings route answers them: its own
+    switches, and beside them whether the server's maps are on, which only an
+    admin's switch decides (app.services.maps_switch)."""
+    from app.services.maps_switch import maps_on
+    return UserSettingsOut.model_validate(us).model_copy(update={"maps_on": maps_on(db)})
+
+
 @router.get("/me/settings", response_model=UserSettingsOut)
 def get_settings(user: User = Depends(require_auth), db: Session = Depends(get_db)):
     us = _get_or_create_settings(db, user.id)
-    return us
+    return _settings_out(db, us)
 
 
 _CLEARABLE_SETTINGS = frozenset({"ai_provider", "ai_model", "ai_endpoint", "phone_route"})
@@ -225,6 +233,13 @@ def update_settings(
     for field in _CLEARABLE_SETTINGS & update.model_fields_set:
         if getattr(update, field) is None:
             data[field] = None
+
+    # The maps are the server's, so their switch is an admin's
+    # (app.services.maps_switch). Refused rather than dropped, so a client
+    # that offers it to a member learns why nothing changed; the value a
+    # whole form sends back unchanged is not a change.
+    if "map_enabled" in data and data["map_enabled"] != us.map_enabled and not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only an admin can turn the server's maps on or off")
 
     # Handle AI API key separately — encrypt before storing, never expose plaintext
     ai_api_key = data.pop("ai_api_key", None)
@@ -275,14 +290,14 @@ def update_settings(
         from app.api.training_plan import refresh_plans_for_user_force
         refresh_plans_for_user_force(user.id)
 
-    # Trigger map tile download when the user first enables maps. Any account
-    # may, not only the admin: the switch is in every account's settings, and
-    # the maps are the server's, one copy for everyone (app.services.maps_switch
-    # reads the switch the same way). What it fetches is public data from fixed
-    # sources (Protomaps, Mapterhorn, OpenStreetMap's Overpass mirrors), sending
-    # nothing about anyone, so what an account can spend is the server's disk
-    # and bandwidth, about 3.5 GB once. Any account may download an area too.
-    if data.get("map_enabled"):
+    # Start the map downloads when an admin turns maps on. An admin's only (a
+    # member's change was refused above, and a member's form sending back an
+    # unchanged "on" must not start anything): the maps are the server's, one
+    # copy for every account, and turning them on spends its disk and
+    # bandwidth, about 3.5 GB once, fetched from fixed public sources
+    # (Protomaps, Mapterhorn, OpenStreetMap's Overpass mirrors) with nothing
+    # about anyone sent. Adding an area is an admin's too (auth.require_admin).
+    if data.get("map_enabled") and user.is_admin:
         start_map_download()
         start_dem_download()
         # The long trails too, rather than at the refresh's next check hours
@@ -291,7 +306,7 @@ def update_settings(
         if not routes_current():
             start_global_routes_build()
 
-    return us
+    return _settings_out(db, us)
 
 
 @router.post("/me/settings/recalculate", response_model=UserSettingsOut)
@@ -301,7 +316,7 @@ def recalculate_settings(
 ):
     """Re-derive threshold HR and FTP from activity history."""
     recalculate_auto_values(db, user.id)
-    return _get_or_create_settings(db, user.id)
+    return _settings_out(db, _get_or_create_settings(db, user.id))
 
 
 def _clear_data_for(db: Session, uid: int) -> None:

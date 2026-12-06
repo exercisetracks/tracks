@@ -143,9 +143,12 @@ fun RegionsSheet(
  */
 @Composable
 fun SelectionBar(
-    vm: RegionsViewModel,
     state: RegionsUiState,
     bounds: LatLngBounds?,
+    /** Save the framed area to this phone: RegionsViewModel.download. */
+    onSave: (LatLngBounds, String) -> Unit,
+    /** Build it on the server and stop there: RegionsViewModel.downloadServerOnly. */
+    onServerOnly: (LatLngBounds, String) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -153,6 +156,12 @@ fun SelectionBar(
     LaunchedEffect(state.suggestedName) {
         if (name.isBlank()) name = state.suggestedName.orEmpty()
     }
+
+    // A member's phone saves only ground the server already has: new ground
+    // is the admin's to add, and the server refuses anyone else. Said before
+    // the tap rather than as a failure after it.
+    val member = state.addsGround == false
+    val adminsGround = member && state.serverHasIt == false
 
     Surface(
         modifier = modifier.fillMaxWidth().padding(12.dp),
@@ -166,6 +175,9 @@ fun SelectionBar(
         ) {
             Text(
                 when {
+                    adminsGround ->
+                        "Your server does not have all of this area. Its admin adds new " +
+                            "ground; this phone can save the areas it already has."
                     state.tooLarge ->
                         "That is more ground than one download can cover — several " +
                             "states is the limit. Drag the corners in."
@@ -180,7 +192,7 @@ fun SelectionBar(
 
             // Whether it fits, said before the tap: in the storage limit the
             // person chose, with the volume's reserve kept free.
-            state.estimateBytes?.let { bytes ->
+            state.estimateBytes?.takeIf { !adminsGround }?.let { bytes ->
                 val room = (state.budgetBytes - state.usedBytes).coerceAtLeast(0)
                 Text(
                     if (bytes > room) "More than this phone has room for (${formatBytes(room)} free). " +
@@ -204,10 +216,11 @@ fun SelectionBar(
                 NeutralButton("Cancel", onClick = onDone)
                 // Build it on the server only: full detail with signal, no
                 // space taken here. Saved to the phone later from its row.
-                TonalButton(
+                // An admin's alone: it only ever adds ground to the server.
+                if (!member) TonalButton(
                     "Server only",
                     onClick = {
-                        bounds?.let { vm.downloadServerOnly(it, name.ifBlank { state.suggestedName ?: "Saved area" }) }
+                        bounds?.let { onServerOnly(it, name.ifBlank { state.suggestedName ?: "Saved area" }) }
                         name = ""
                         onDone()
                     },
@@ -221,9 +234,7 @@ fun SelectionBar(
                     // a promise the app cannot keep.
                     "Save to phone",
                     onClick = {
-                        bounds?.let {
-                            vm.download(it, name.ifBlank { state.suggestedName ?: "Saved area" })
-                        }
+                        bounds?.let { onSave(it, name.ifBlank { state.suggestedName ?: "Saved area" }) }
                         name = ""
                         onDone()
                     },
@@ -231,8 +242,9 @@ fun SelectionBar(
                     // size and the name are advisory — the server geocodes its
                     // own name when none is given — and waiting on two network
                     // calls before the button lights up is what made starting a
-                    // download feel broken.
-                    enabled = bounds != null && !state.tooLarge,
+                    // download feel broken. Except for a member, once the
+                    // manifest says the server lacks some of the ground.
+                    enabled = bounds != null && !state.tooLarge && !adminsGround,
                     modifier = Modifier.weight(1f),
                 )
             }

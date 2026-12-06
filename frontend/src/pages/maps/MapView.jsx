@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import { useMapInit } from "./hooks/useMapInit";
 import { useWheelZoom } from "../../components/map/useWheelZoom";
 import { useMapSettings } from "./hooks/useMapSettings";
+import { useAuth } from "../../auth/AuthContext";
 import { useDownloadStatus, progressLabel } from "./hooks/useDownloadStatus";
 import { useLayerToggles } from "./hooks/useLayerToggles";
 import { useRegionDownload } from "./hooks/useRegionDownload";
@@ -57,7 +58,7 @@ import MapLegend from "./components/MapLegend";
  * hurts readability rather than helping, so they are kept here and commented.
  *
  * Self-contained concerns HAVE been pulled into hooks with tiny interfaces:
- *   • useMapSettings()        — one-shot settings fetch (map_enabled + units).
+ *   • useMapSettings()        — one-shot settings fetch (maps_on + units).
  *   • useDownloadStatus(regs) — global-download polling + toast status buckets.
  * plus the pre-existing per-feature hooks (useMapInit, useLayerToggles,
  * useRegionDownload, usePointInfo, useMapItems, useItemEditor, …).
@@ -103,6 +104,7 @@ export default function MapView() {
   // zooming shouldn't wait for the style to finish loading.
   useWheelZoom(map);
   const { settings, settingsLoaded } = useMapSettings();
+  const { user } = useAuth() || {};
 
   const { groups, toggles, setVisibility, applyInitial } = useLayerToggles(map);
   const region = useRegionDownload(map);
@@ -468,7 +470,21 @@ export default function MapView() {
   // wrapper is `contents`: it has no box, so the panel positions as before.
   const grab = (id) => ({ className: "contents", onPointerDownCapture: () => touchPanel(id) });
 
-  if (settingsLoaded && !settings?.map_enabled) {
+  // The server's maps, not this account's switch: only an admin's turns them
+  // on (backend app.services.maps_switch), and then they are on for everyone.
+  // A member is told who can, rather than sent to a switch they cannot use.
+  const mapsOn = settings?.maps_on ?? settings?.map_enabled;
+  if (settingsLoaded && !mapsOn && !user?.is_admin) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center bg-[#f2efe9] gap-4 p-7 text-center">
+        <h2 className="text-lg font-semibold text-slate-600">Maps are off on this server</h2>
+        <p className="text-sm text-slate-400 max-w-sm leading-relaxed">
+          This server&apos;s admin turns map tiles on, for every account at once.
+        </p>
+      </div>
+    );
+  }
+  if (settingsLoaded && !mapsOn) {
     return (
       <div className="h-full flex flex-col items-center justify-center bg-[#f2efe9] gap-4 p-7 text-center">
         <svg className="w-12 h-12 text-slate-300" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24">

@@ -118,15 +118,38 @@ class TestAlreadyHave:
         assert answer is not None and answer["status"] == "queued"
 
 
+@pytest.fixture
+def admin(user, db):
+    """The open-mode account, made an admin: adding an area is an admin's
+    (auth.require_admin), and before setup require_auth answers as the admin."""
+    user.is_admin = True
+    db.flush()
+    return user
+
+
+@pytest.fixture
+def member(client, user):
+    """A signed-in account that is not an admin."""
+    resp = client.post("/auth/setup", json={
+        "username": "admin", "name": "Admin", "password": "testpass123",
+        "enable_garmin_sync": False})
+    admin = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    made = client.post("/users/", headers=admin, json={
+        "username": "member", "name": "Member", "password": "testpass123"})
+    assert made.status_code == 201, made.text
+    login = client.post("/auth/login", json={"username": "member", "password": "testpass123"})
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
 class TestDownloadEndpoint:
-    def test_a_new_area_is_downloaded(self, client, user, registry):
+    def test_a_new_area_is_downloaded(self, client, admin, registry):
         resp = client.post("/maps/regions/download", json={"bbox": STATE})
         assert resp.status_code == 200
         assert resp.json()["status"] == "downloading"
         assert len(registry["created"]) == 1
         assert registry["started"] == ["kick"]
 
-    def test_an_area_already_installed_starts_nothing(self, client, user, registry):
+    def test_an_area_already_installed_starts_nothing(self, client, admin, registry):
         registry["regions"].append(registry["region"]())
         resp = client.post("/maps/regions/download", json={"bbox": TOWN})
 
@@ -136,7 +159,7 @@ class TestDownloadEndpoint:
         assert body["region"]["id"] == 1
         assert registry["created"] == []
 
-    def test_a_second_request_joins_the_download_in_flight(self, client, user, registry):
+    def test_a_second_request_joins_the_download_in_flight(self, client, admin, registry):
         registry["regions"].append(registry["region"](status="downloading"))
         resp = client.post("/maps/regions/download", json={"bbox": TOWN})
 
@@ -144,7 +167,7 @@ class TestDownloadEndpoint:
         assert resp.json()["region"]["id"] == 1
         assert registry["created"] == [], "one area, not two"
 
-    def test_neighbouring_areas_get_names_that_tell_them_apart(self, client, user, registry):
+    def test_neighbouring_areas_get_names_that_tell_them_apart(self, client, admin, registry):
         west = client.post("/maps/regions/download",
                            json={"bbox": [-153.0, 38.0, -152.0, 39.0]}).json()
         east = client.post("/maps/regions/download",
@@ -152,7 +175,43 @@ class TestDownloadEndpoint:
         assert west["region"]["name"] == "Example State"
         assert east["region"]["name"] == "Example State (2)"
 
-    def test_a_name_the_user_chose_is_kept(self, client, user, registry):
+    def test_a_name_the_user_chose_is_kept(self, client, admin, registry):
         resp = client.post("/maps/regions/download",
                            json={"bbox": STATE, "name": "Ski trip"})
         assert resp.json()["region"]["name"] == "Ski trip"
+
+
+class TestAMembersRequest:
+    """A member saves areas the server has to their phone through this route,
+    and must still be able to; only adding to the server is refused."""
+
+    def test_a_new_area_is_refused(self, client, member, registry):
+        resp = client.post("/maps/regions/download", json={"bbox": STATE}, headers=member)
+
+        assert resp.status_code == 403
+        assert registry["created"] == []
+
+    def test_an_area_the_server_has_is_answered(self, client, member, registry):
+        """The phone asks here first, and "exists" sends it to the area's packs
+        (RegionsViewModel.download); a refusal would leave a member unable to
+        take any area offline."""
+        registry["regions"].append(registry["region"]())
+        resp = client.post("/maps/regions/download", json={"bbox": TOWN}, headers=member)
+
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "exists"
+
+    def test_a_download_in_flight_is_answered_too(self, client, member, registry):
+        registry["regions"].append(registry["region"](status="downloading"))
+        resp = client.post("/maps/regions/download", json={"bbox": TOWN}, headers=member)
+
+        assert resp.json()["status"] == "downloading"
+        assert registry["created"] == []
+
+    def test_a_failed_area_is_not_restarted(self, client, member, registry):
+        """A retry fetches and builds like a new area does."""
+        registry["regions"].append(registry["region"](status="error", bbox=TOWN))
+        resp = client.post("/maps/regions/download", json={"bbox": TOWN}, headers=member)
+
+        assert resp.status_code == 403
+        assert registry["regions"][0]["status"] == "error"

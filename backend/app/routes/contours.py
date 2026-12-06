@@ -8,7 +8,9 @@ Contour tiles are served automatically by go-pmtiles from
 
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from app.auth import require_admin
 
 from app.services.contour_generator import regenerate_contours
 
@@ -17,7 +19,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/contours", tags=["contours"])
 
 
-@router.post("/regenerate")
+# Admin only (auth.require_admin): it rewrites the server's contour archive for
+# every account, in this request, for as long as the whole DEM takes.
+@router.post("/regenerate", dependencies=[Depends(require_admin)])
 def trigger_contour_regeneration():
     """Regenerate contour tiles from the master DEM archive.
 

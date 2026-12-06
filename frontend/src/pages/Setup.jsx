@@ -28,6 +28,7 @@ export default function Setup() {
   const { completeOnboarding, authStatus, user } = useAuth();
   const navigate = useNavigate();
   const isOnboarding = authStatus === "needs_onboarding";
+  const admin = !isOnboarding || Boolean(user?.is_admin);
 
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -82,7 +83,9 @@ export default function Setup() {
       if (Object.keys(habits).length) settings.activity_frequency = habits;
       settings.agps_enabled = agps.agpsEnabled;
       settings.weather_enabled = agps.weatherEnabled;
-      settings.map_enabled = agps.mapEnabled;
+      // The server's downloads are an admin's to start (StepData says why):
+      // a fresh setup is the admin's; onboarding is whoever was signed in.
+      if (admin) settings.map_enabled = agps.mapEnabled;
       settings.wildfire_enabled = agps.wildfireEnabled;
       // Appearance — saved to localStorage since theme is client-side
       if (look.colorScheme) localStorage.setItem("tracks_color_scheme", look.colorScheme);
@@ -100,8 +103,8 @@ export default function Setup() {
         }
         settings.setup_complete = true;
         await api.updateSettings(settings);
-        if (agps.gnisEnabled) {
-          fetch("/api/maps/gnis/download", { method: "POST" }).catch(() => {});
+        if (admin && agps.gnisEnabled) {
+          api.startGnisDownload().catch(() => {});
         }
         await completeOnboarding();
         navigate("/", { replace: true });
@@ -110,8 +113,8 @@ export default function Setup() {
         localStorage.setItem(TOKEN_KEY, data.access_token);
         settings.setup_complete = true;
         await api.updateSettings(settings);
-        if (agps.gnisEnabled) {
-          fetch("/api/maps/gnis/download", { method: "POST" }).catch(() => {});
+        if (admin && agps.gnisEnabled) {
+          api.startGnisDownload().catch(() => {});
         }
         // Hold here — the recovery key is shown exactly once (see
         // RecoveryKeyReveal) and completeOnboarding()/navigate only fire
@@ -138,7 +141,7 @@ export default function Setup() {
     <StepStrength   key={3} data={strength} onChange={patchStrength} onNext={() => setStep(4)} onBack={() => setStep(2)} />,
     <StepHabits     key={4} data={habits}   onChange={setHabits}     onNext={() => setStep(5)} onBack={() => setStep(3)} />,
     <StepAGPS       key={5} data={agps}     onChange={patchAgps}     onNext={() => setStep(6)} onBack={() => setStep(4)} />,
-    <StepData       key={6} data={agps}     onChange={patchAgps}     onNext={() => setStep(7)} onBack={() => setStep(5)} />,
+    <StepData       key={6} data={agps}     onChange={patchAgps}     onNext={() => setStep(7)} onBack={() => setStep(5)} admin={admin} />,
     <StepAppearance key={7} data={look}     onChange={patchLook}     onNext={() => setStep(8)} onBack={() => setStep(6)} />,
     <StepAI         key={8} data={ai}       onChange={patchAI}       onFinish={finish}         onBack={() => setStep(7)} loading={loading} error={error} />,
   ];

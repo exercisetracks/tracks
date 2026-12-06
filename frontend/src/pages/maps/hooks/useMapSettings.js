@@ -4,9 +4,10 @@ import { useState, useEffect } from "react";
 import { api } from "../../../api/client";
 
 // Loads the user settings once on mount. MapView needs two things from these:
-// `map_enabled` (gates the whole page) and `units` (imperial/metric for the
-// panels). `settingsLoaded` flips true on either success OR failure so the page
-// can stop showing the loading state and fall through to the map even if the
+// `maps_on` (gates the whole page: whether the server's maps are on, which an
+// admin's switch decides) and `units` (imperial/metric for the panels).
+// `settingsLoaded` flips true on either success OR failure so the page can
+// stop showing the loading state and fall through to the map even if the
 // settings request errored. Self-contained: no map dependency, one fetch, one
 // cancel guard on unmount.
 export function useMapSettings() {

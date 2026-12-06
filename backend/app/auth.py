@@ -147,6 +147,22 @@ def require_auth(
     return user
 
 
+def require_admin(user: User = Depends(require_auth)) -> User:
+    """require_auth, and an admin: for what changes the server for everyone.
+
+    The maps above all. They are the server's, one copy for every account, and
+    so is what they cost: turning them on fetches the planet's overviews (about
+    3.5 GB), a new area is gigabytes fetched and built, and a reindex or a
+    contour rebuild takes the server's CPU for minutes. Every account uses the
+    maps; an admin decides what the server downloads and rebuilds. Anything
+    that only reads what is already there (tiles, packs, search) stays open to
+    every account.
+    """
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only an admin can do this on the server")
+    return user
+
+
 def token_is_live(db: Session, user: User, payload: dict) -> bool:
     """Whether a correctly signed, unexpired token has since been revoked.
 

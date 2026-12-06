@@ -112,8 +112,13 @@ class UserSettingsOut(BaseModel):
     # Weather everywhere it is fetched: races, map points, watch (Open-Meteo)
     weather_enabled: bool = True
 
-    # Map tiles — downloads global basemap and DEM tiles from third-party servers
+    # Map tiles — downloads global basemap and DEM tiles from third-party servers.
+    # This account's own switch; only an admin's counts (app.services.maps_switch).
     map_enabled: bool = False
+    # Whether the server's maps are on: an admin's switch, whoever is asking.
+    # Read-only, filled in by the settings routes (users._settings_out), and
+    # what the map page and a member's settings go by.
+    maps_on: bool = False
 
     # Live wildfire + smoke overlays (NIFC / NOAA feeds, fetched server-side)
     wildfire_enabled: bool = False

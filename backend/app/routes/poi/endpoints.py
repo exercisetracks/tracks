@@ -24,9 +24,10 @@ from __future__ import annotations
 import logging
 import math
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import bindparam, text
 
+from app.auth import require_admin
 from app.database import SessionLocal
 
 from .categories import match_category, vocabulary
@@ -697,7 +698,9 @@ def _indexes_pending(bbox) -> bool:
     return False
 
 
-@router.post("/reindex")
+# Admin only (auth.require_admin), as every rebuild of the server's map data
+# is: the index is everyone's, and a full reindex is minutes of the server's CPU.
+@router.post("/reindex", dependencies=[Depends(require_admin)])
 def reindex_poi():
     """Trigger a full POI reindex in the background (preserves GNIS data)."""
     import threading
@@ -708,7 +711,7 @@ def reindex_poi():
     return {"status": "reindexing"}
 
 
-@router.post("/streets/reindex")
+@router.post("/streets/reindex", dependencies=[Depends(require_admin)])
 def reindex_streets(pbf: str | None = Query(None, description="Path to an OSM .pbf")):
     """Rebuild the street-corner index, in the background.
 
@@ -724,9 +727,9 @@ def reindex_streets(pbf: str | None = Query(None, description="Path to an OSM .p
     from app.services import map_builds, map_store, region_registry
     from app.services.street_junctions import build_junctions
 
-    # Any signed-in user, like /reindex beside it: on a household server the
-    # cost is a rebuild from roads files already on disk (an extract is fetched
-    # again only when its roads file is missing), one area a queue pass.
+    # An admin's, like /reindex beside it (auth.require_admin): a rebuild of
+    # every area's corners from the roads files on disk, one area a queue pass,
+    # and an extract fetched again wherever a roads file is missing.
     if pbf is None:
         areas = [r["id"] for r in region_registry.list_active() if r["status"] == "installed"]
         for rid in areas:

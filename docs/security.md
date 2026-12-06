@@ -34,6 +34,11 @@ meant to run on your network behind your own HTTPS reverse proxy
   files' details are not served, but the tiles themselves can still be
   crawled. If that matters to you, reach Tracks over a VPN rather than
   exposing it to the internet.
+- **Only an admin changes the server's maps.** Turning maps on, adding a new
+  area and the server-wide rebuilds (contours, place names, the street
+  index) each download or build gigabytes for every account, so they are an
+  admin's to start. Every account can use the maps, search them and save
+  areas the server already has to a phone.
 - **The web server and tile server are built from source** with a current Go
   release, and a module they use is updated when a security advisory names
   it. The reasoning for each pin is in `caddy/server/go.mod` and

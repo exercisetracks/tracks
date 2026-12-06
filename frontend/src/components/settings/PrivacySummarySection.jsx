@@ -8,6 +8,7 @@
 // send.
 import { useState } from "react";
 import { api } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
 import { Section } from "./primitives";
 import Switch from "../ui/Switch";
 import AgpsConfigPanel from "./AgpsConfigPanel";
@@ -38,6 +39,11 @@ export default function PrivacySummarySection({ settings, onSaved }) {
   const agpsEnabled = settings?.agps_enabled ?? false;
   const weatherEnabled = settings?.weather_enabled ?? true;
   const mapEnabled = settings?.map_enabled ?? false;
+  // Whether the server's maps are on: an admin's switch decides it, for every
+  // account (backend app.services.maps_switch). A member sees it, not a switch.
+  const mapsOn = settings?.maps_on ?? mapEnabled;
+  const { user } = useAuth() || {};
+  const admin = Boolean(user?.is_admin);
   const wildfireEnabled = settings?.wildfire_enabled ?? false;
 
   async function toggle(field, next) {
@@ -70,10 +76,14 @@ export default function PrivacySummarySection({ settings, onSaved }) {
       panel: agpsEnabled ? <AgpsConfigPanel settings={settings} onSaved={onSaved} /> : null,
     },
     {
-      key: "map_enabled", name: "Map Tiles", on: mapEnabled, control: "toggle", tone: mapEnabled ? "ok" : "off",
-      desc: mapEnabled
-        ? "Basemap downloaded to your server once; tiles then served locally"
-        : "No external requests (enabling downloads ~3.5 GB once)",
+      key: "map_enabled", name: "Map Tiles", on: admin ? mapEnabled : mapsOn,
+      control: admin ? "toggle" : "status", statusText: mapsOn ? "On" : "Off",
+      tone: mapEnabled || mapsOn ? "ok" : "off",
+      desc: admin && mapEnabled ? "Basemap downloaded to your server once; tiles then served locally"
+        : mapsOn ? (admin ? "On for this server — another admin turned them on"
+          : "On for this server — turned on by its admin; tiles served locally")
+        : admin ? "No external requests (enabling downloads ~3.5 GB once)"
+        : "Off — this server's admin turns them on for every account",
       panel: (
         <div className="px-2.5 py-2.5 bg-slate-50/70 dark:bg-slate-800/30">
           <div className="rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 p-2.5">
@@ -84,6 +94,8 @@ export default function PrivacySummarySection({ settings, onSaved }) {
               (~3.5 GB, internet required). After that every map tile is served
               from your own server — tile coordinates and your location never
               leave your network as you browse.
+              {" "}The download is the server&apos;s, shared by every account on it,
+              so only an admin turns it on or off.
             </p>
           </div>
         </div>
@@ -160,7 +172,7 @@ export default function PrivacySummarySection({ settings, onSaved }) {
                           onChange={v => toggle(r.key, v)} />
                 ) : (
                   <span className={`text-[11px] font-medium ${toneCls[r.tone]}`}>
-                    {r.on ? (aiIsLocal ? "Local" : "Connected") : "Off"}
+                    {r.statusText ?? (r.on ? (aiIsLocal ? "Local" : "Connected") : "Off")}
                   </span>
                 )}
                 {/* A row without a panel (AGPS while off) keeps the chevron's

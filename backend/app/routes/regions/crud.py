@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 
-from app.auth import require_auth
+from app.auth import require_admin, require_auth
 from app.models.activity import User
 
 from app.config import settings
@@ -45,10 +45,14 @@ def suggest_name(bbox: str):
     return {"name": geocode.suggest_region_name(parse_bbox(bbox))}
 
 
-@router.get("/regions/estimate")
+@router.get("/regions/estimate", dependencies=[Depends(require_admin)])
 def estimate_region(bbox: str):
     """Precise download-size estimate for a bbox: the exact byte size of the
-    basemap (z13-15 detail) + DEM extracts, via `pmtiles extract --dry-run`."""
+    basemap (z13-15 detail) + DEM extracts, via `pmtiles extract --dry-run`.
+
+    An admin's, like the download it sizes: it asks the tile sources over the
+    internet, and only an admin can act on the answer. A member's phone sizes
+    ground the server already has from the pack manifest instead."""
     parts = parse_bbox(bbox)
     if not settings.pmtiles_source_url:
         raise HTTPException(400, "PMTILES_SOURCE_URL is not configured")
@@ -110,7 +114,7 @@ def _covers(outer: list[float], inner: list[float]) -> bool:
             and outer[3] >= inner[3] - _COVER_SLACK)
 
 
-def _already_have(bbox: list[float]) -> dict | None:
+def _already_have(bbox: list[float], resume_failed: bool = True) -> dict | None:
     """An existing area that answers this request, if there is one.
 
     * A queued or building area whose box covers this one: join it.
@@ -120,6 +124,9 @@ def _already_have(bbox: list[float]) -> dict | None:
       area covering most of it.
     * A failed area with this same box: it is queued again and resumes from
       its last finished phase instead of a fresh area starting from nothing.
+      Only with `resume_failed`, which download_region passes for an admin:
+      a retry is a build like any other, and a member's request never starts
+      one (auth.require_admin).
 
     Without this, asking for ground you already had downloaded it again, and
     the list filled with identically named copies.
@@ -134,6 +141,8 @@ def _already_have(bbox: list[float]) -> dict | None:
     if covered is not None and covered.buffer(_COVER_SLACK).covers(want):
         installed = [r for r in rows if r["status"] == "installed"]
         return max(installed, key=lambda r: region_registry.region_geom(r).intersection(want).area)
+    if not resume_failed:
+        return None
     for r in rows:
         if r["status"] == "error" and _covers(r["bbox"], bbox) and _covers(bbox, r["bbox"]):
             region_registry.clear_attempts(r["id"])
@@ -160,7 +169,15 @@ def _distinct_name(name: str) -> str:
 
 
 @router.post("/regions/download")
-def download_region(data: dict):
+def download_region(data: dict, user: User = Depends(require_auth)):
+    """Start building an area on the server, or say it is already here.
+
+    A new area is an admin's to add (auth.require_admin says why): gigabytes
+    fetched and built, kept for every account. An area the server already has
+    answers any account, as before, because that answer is how a member's
+    phone saves it: the phone asks here first, and an "exists" sends it to the
+    area's packs (RegionsViewModel.download).
+    """
     bbox = parse_bbox(data.get("bbox"))
     name = (data.get("name") or "").strip()[:MAX_NAME_LEN]
 
@@ -174,11 +191,14 @@ def download_region(data: dict):
             # Answer with what's already here before building anything. Every
             # answer hands back an area the caller can watch exactly as if it
             # had just been started.
-            existing = _already_have(bbox)
+            existing = _already_have(bbox, resume_failed=user.is_admin)
             if existing is not None:
                 status = "exists" if existing["status"] == "installed" else "downloading"
                 map_builds.kick()
                 return {"status": status, "region": existing}
+
+            if not user.is_admin:
+                raise HTTPException(403, "Only an admin can add map areas to the server")
 
             # Refused before a row exists, so a blocked host leaves no failed
             # area behind to delete — just the reason, where the box was drawn.

@@ -917,9 +917,10 @@ fun MapScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                     SelectionBar(
-                        vm = regionsVm,
                         state = regions,
                         bounds = selection,
+                        onSave = regionsVm::download,
+                        onServerOnly = regionsVm::downloadServerOnly,
                         onDone = {
                             choosingArea = false
                             selection = null

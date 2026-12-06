@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -424,9 +425,18 @@ fun TrainingPrefsForm(state: ProfileState, set: SetField) {
  *
  * [aiRow] is AI coaching, passed in because it is configured on the server
  * over the network rather than through the synced settings row.
+ *
+ * [serverMaps] is the server's maps as a member sees them (rememberServerMaps),
+ * shown in place of the map switch; null keeps the switch.
  */
 @Composable
-fun PrivacyForm(state: ProfileState, set: SetField, hasDevice: Boolean, aiRow: @Composable () -> Unit) {
+fun PrivacyForm(
+    state: ProfileState,
+    set: SetField,
+    hasDevice: Boolean,
+    serverMaps: ServerMaps? = null,
+    aiRow: @Composable () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
         Text(
             "Nothing leaves your hardware unless it is turned on here. Tracks sends no telemetry or analytics.",
@@ -446,7 +456,26 @@ fun PrivacyForm(state: ProfileState, set: SetField, hasDevice: Boolean, aiRow: @
             )
         }
         val map = state.bool("map_enabled", false)
-        ConnectivityRow(
+        if (serverMaps != null) {
+            // A member's: the server's maps are its admin's to turn on, and the
+            // server ignores a member's switch (backend maps_switch), so this
+            // says what the server has rather than offering one.
+            ConnectivityRow(
+                "Map tiles",
+                if (serverMaps.on) "On for this server — turned on by its admin"
+                else "Off — this server's admin turns them on for every account",
+                if (serverMaps.on) Tone.Ok else Tone.Off,
+                checked = null,
+                panel = {
+                    PanelNote(
+                        "The worldwide basemap and elevation data are downloaded to the server once " +
+                            "(about 3.5 GB) and shared by every account on it, so only its admin turns them " +
+                            "on or off. Every tile is then served from the server — your location and map " +
+                            "view never leave your network.",
+                    )
+                },
+            )
+        } else ConnectivityRow(
             "Map tiles",
             if (map) "Downloaded to your server once, then served from it" else "No outside requests",
             if (map) Tone.Ok else Tone.Off,
@@ -455,8 +484,9 @@ fun PrivacyForm(state: ProfileState, set: SetField, hasDevice: Boolean, aiRow: @
             panel = {
                 PanelNote(
                     "Turning this on downloads the worldwide basemap and elevation data from Protomaps " +
-                        "and Mapterhorn to your server, once (about 3.5 GB). After that every tile is served " +
-                        "from your own server — your location and map view never leave your network.",
+                        "and Mapterhorn to your server, once (about 3.5 GB), for every account on it. After " +
+                        "that every tile is served from your own server — your location and map view never " +
+                        "leave your network.",
                 )
             },
         )
@@ -492,6 +522,34 @@ fun PrivacyForm(state: ProfileState, set: SetField, hasDevice: Boolean, aiRow: @
             },
         )
     }
+}
+
+/**
+ * The server's maps, as a member's phone shows them: on or off, by its admin.
+ * The switch is the admin's alone (the server refuses anyone else's), so a
+ * member is shown what the server has instead of a switch.
+ */
+data class ServerMaps(val on: Boolean)
+
+/**
+ * [ServerMaps] for this account, or null to show the switch: for an admin,
+ * a phone with no server, a server from before the rule (it sends no
+ * `maps_on`), and until the server answers. A member offline still sees the
+ * switch then, and what it saves is only the account's own setting, which
+ * the server does not act on. Asked each time Settings opens, like the AI
+ * coaching row: two small requests.
+ */
+@Composable
+fun rememberServerMaps(container: com.tracks.app.AppContainer, linked: Boolean): ServerMaps? {
+    var maps by remember(linked) { mutableStateOf<ServerMaps?>(null) }
+    LaunchedEffect(linked) {
+        if (!linked) return@LaunchedEffect
+        maps = runCatching {
+            val client = container.client()
+            if (client.currentUser().isAdmin) null else client.userSettings().mapsOn?.let(::ServerMaps)
+        }.getOrNull()
+    }
+    return maps
 }
 
 /** The explanation inside an opened [ConnectivityRow]. */

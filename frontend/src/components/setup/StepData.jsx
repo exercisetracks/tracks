@@ -4,12 +4,22 @@
 // map tiles, weather forecasts, live wildfire/smoke overlays, and USGS
 // GNIS POI data. Reads/writes mapEnabled/weatherEnabled/wildfireEnabled/
 // gnisEnabled on the shared `agps` draft slice.
+//
+// The map tiles and the GNIS data are downloads to the server, for every
+// account on it, so only an admin is offered them (`admin`): the server
+// refuses both from a member, and a member's setup would fail on the first.
 import { ToggleCard } from "./primitives";
 
-export default function StepData({ data, onChange, onNext, onBack }) {
+export default function StepData({ data, onChange, onNext, onBack, admin = true }) {
   return (
     <div className="space-y-3">
-      <ToggleCard
+      {!admin && (
+        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+          Map tiles and place names are downloaded to this server by its admin,
+          for every account.
+        </p>
+      )}
+      {admin && <ToggleCard
         checked={data.mapEnabled}
         onChange={v => onChange("mapEnabled", v)}
         title="Map tiles"
@@ -24,7 +34,7 @@ export default function StepData({ data, onChange, onNext, onBack }) {
           ["-", "Large download (~3.5 GB) — needs a stable connection"],
           ["-", "Fetches tiles from Protomaps and Mapterhorn — not fully offline"],
         ]}
-      />
+      />}
 
       <ToggleCard
         checked={data.weatherEnabled}
@@ -61,7 +71,7 @@ export default function StepData({ data, onChange, onNext, onBack }) {
         ]}
       />
 
-      <ToggleCard
+      {admin && <ToggleCard
         checked={data.gnisEnabled}
         onChange={v => onChange("gnisEnabled", v)}
         title="USGS POI data"
@@ -77,7 +87,7 @@ export default function StepData({ data, onChange, onNext, onBack }) {
           ["+", "Public domain — accurate, authoritative coordinates"],
           ["-", "US coverage only · ~300 MB · requires internet"],
         ]}
-      />
+      />}
 
       <div className="flex gap-3 pt-1">
         <button type="button" onClick={onBack}
