@@ -19,22 +19,20 @@ RUN apt-get update \
     && strip /usr/local/bin/tippecanoe /usr/local/bin/tile-join \
     && rm -rf /tmp/tippecanoe /var/lib/apt/lists/*
 
-# go-pmtiles' CLI, for `pmtiles extract` when a region is downloaded. Fetched
-# here rather than in the runtime image so it can be stripped with this
-# stage's binutils: the release binary carries its symbol table and DWARF,
-# a third of its size, and nothing here ever debugs it.
-#
-# The release asset is named for the machine (x86_64 / arm64), so it is read
-# from the build's own `uname -m` rather than hard-coded: an arm64 image (a
-# Raspberry Pi, an ARM NAS) otherwise carries an x86 binary that cannot run.
-ARG PMTILES_VERSION=1.31.2
-RUN set -e; apt-get update && apt-get install -y --no-install-recommends curl; \
-    arch="$(uname -m)"; if [ "$arch" = "aarch64" ]; then arch=arm64; fi; \
-    curl -fsSL -o /tmp/pmtiles.tar.gz \
-       "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_${arch}.tar.gz" \
-    && tar -xzf /tmp/pmtiles.tar.gz -C /usr/local/bin pmtiles \
-    && strip /usr/local/bin/pmtiles \
-    && rm -rf /tmp/pmtiles.tar.gz /var/lib/apt/lists/*
+# ── go-pmtiles build stage ───────────────────────────────────────────────────
+# go-pmtiles' CLI: `pmtiles extract` when a region is downloaded, and in the
+# all-in-one image the tile server too (deploy/Dockerfile links it). Built from
+# source at the release go-pmtiles/go.mod names, with the dependencies it lists
+# — a copy of the tiles image's list, which says why the release binary is
+# not used. Static and stripped, so it runs on the Debian runtime below as it
+# is, and on whichever machine the image is built for (arm64 included).
+FROM golang:1.27.4-alpine3.24 AS pmtiles
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+WORKDIR /src
+COPY go-pmtiles/go.mod go-pmtiles/go.sum ./
+RUN v="$(go list -m -f '{{.Version}}' github.com/protomaps/go-pmtiles)" \
+    && go build -trimpath -ldflags="-s -w -X main.version=${v#v}" -o /out/pmtiles \
+       github.com/protomaps/go-pmtiles
 
 # ── ffmpeg build stage ───────────────────────────────────────────────────────
 # app.services.music_transcode needs ffprobe and an mp3 encoder, nothing more.
@@ -89,7 +87,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates libmp3lame0 osmium-tool libsqlite3-0 zlib1g gosu \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=tippecanoe /usr/local/bin/tippecanoe /usr/local/bin/tile-join /usr/local/bin/pmtiles /usr/local/bin/
+COPY --from=tippecanoe /usr/local/bin/tippecanoe /usr/local/bin/tile-join /usr/local/bin/
+COPY --from=pmtiles /out/pmtiles /usr/local/bin/pmtiles
 COPY --from=ffmpeg /opt/ffmpeg /opt/ffmpeg
 ENV PATH="/opt/ffmpeg/bin:${PATH}"
 RUN echo /opt/ffmpeg/lib > /etc/ld.so.conf.d/ffmpeg.conf && ldconfig

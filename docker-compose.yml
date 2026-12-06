@@ -114,10 +114,11 @@ services:
   # go-pmtiles serve — fetches tiles from PMTiles archives via byte-range reads.
   # Caddy routes /api/tiles/* directly here (no Python middleman), all but the
   # merged tile (tiles-merged, below) and /api/tiles/version. The image
-  # wraps the upstream binary in reload-wrapper.sh, which restarts the serve
-  # process when region_merger.py writes /map-data/.reload-trigger (clears the
-  # tile cache and re-opens the atomically-replaced archives). Serve args live
-  # in the image CMD.
+  # builds go-pmtiles from source (go-pmtiles/Dockerfile) and wraps it in
+  # reload-wrapper.sh, which restarts the serve process when
+  # region_merger.py writes /map-data/.reload-trigger (clears the tile cache
+  # and re-opens the atomically-replaced archives). Serve args live in the
+  # image CMD.
   go-pmtiles:
     container_name: go-pmtiles
     build: ./go-pmtiles
@@ -204,9 +205,17 @@ services:
   # proxy at. Routes /api/* to the backend and everything else to the frontend,
   # so the whole app lives on a single origin. Plain HTTP — the operator's proxy
   # terminates TLS. See caddy/Caddyfile.
+  #
+  # Caddy itself is built from source, as the released tracks-web image builds
+  # it (caddy/Dockerfile's server stage; caddy/server/go.mod says why), so the
+  # Caddy tested here is the one installs run. The Caddyfile is mounted rather
+  # than built in, so an edit needs only `docker compose restart caddy`.
   caddy:
     container_name: tracks-caddy
-    image: caddy:2-alpine
+    build:
+      context: .
+      dockerfile: caddy/Dockerfile
+      target: server
     restart: unless-stopped
     depends_on:
       - backend

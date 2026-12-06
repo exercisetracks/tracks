@@ -90,8 +90,9 @@ COPY --from=tiles /usr/local/bin/reload-wrapper.sh /usr/local/bin/reload-wrapper
 # one built on alpine runs here on Debian as it is.
 COPY --from=tiles /usr/local/bin/tracks-merged /usr/local/bin/tracks-merged
 COPY --from=garminsync /usr/local/bin/sync.py /opt/garmin-sync/sync.py
-# The tile server is the same go-pmtiles build the backend already carries for
-# extracts (both pinned to one version), so it is linked rather than copied.
+# The tile server is the go-pmtiles the backend already carries for extracts,
+# built from the same module list as the tiles image's (backend/go-pmtiles,
+# held to it by a test), so it is linked rather than copied.
 RUN ln -s /usr/local/bin/pmtiles /usr/local/bin/go-pmtiles
 
 COPY rootfs/ /

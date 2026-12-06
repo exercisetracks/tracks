@@ -202,7 +202,7 @@ The Go server (`go-pmtiles/merged/`) gives the Python's answer everywhere above 
 
 ### How it is served
 
-- **Image.** The binary, `tracks-merged`, is built in `go-pmtiles/Dockerfile` (a pinned `golang` stage, static, `-trimpath -ldflags="-s -w"`) and carried in the tiles image beside go-pmtiles, whose default command it does not change. It adds about 34 MB to that image and to the all-in-one.
+- **Image.** The binary, `tracks-merged`, is built in `go-pmtiles/Dockerfile` (a pinned `golang` stage, static, `-trimpath -ldflags="-s -w"`) and carried in the tiles image beside go-pmtiles, whose default command it does not change. It adds about 35 MB to that image and to the all-in-one.
 - **Development** (`docker-compose.yml`): its own service, `tiles-merged`, from the same Dockerfile with the entrypoint replaced, on port 8081 (`127.0.0.1:8078` on the host), `/map-data` mounted read-only, health on `/healthz`. Not a second process in the go-pmtiles container, whose `reload-wrapper.sh` restarts everything under it on every region merge and would empty this server's caches for nothing: it re-stats the archives itself.
 - **All-in-one** (`deploy/`): supervisor program `tiles-merged`, as `HOST_UID`, on `127.0.0.1:8081` (`tracks-run tiles-merged`).
 - **Caddy** sends `/api/tiles/merged/*` to `{$TRACKS_MERGED:tiles-merged:8081}` with `/api/` replaced by `/`, so the server sees the path the backend served. Caddy sets no `Cache-Control` there: the server's own (immutable, `no-cache`, and `no-store` on 409s and errors) pass through untouched. `/api/tiles/version` still goes to the backend, which is what hands out the versions.

@@ -111,9 +111,10 @@ SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
 # go.sum is written by the go tool and cannot hold a comment (go.mod carries
-# its own header). It lists checksums of the merged tile server's
-# dependencies, not their code.
-path = "go-pmtiles/merged/go.sum"
+# its own header). Each lists checksums of a Go build's dependencies, not
+# their code: the merged tile server and go-pmtiles (the backend's is a copy
+# of the first), and Caddy.
+path = ["go-pmtiles/merged/go.sum", "backend/go-pmtiles/go.sum", "caddy/server/go.sum"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Hawk Fugagli"
 SPDX-License-Identifier = "AGPL-3.0-or-later"

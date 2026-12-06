@@ -34,6 +34,10 @@ meant to run on your network behind your own HTTPS reverse proxy
   files' details are not served, but the tiles themselves can still be
   crawled. If that matters to you, reach Tracks over a VPN rather than
   exposing it to the internet.
+- **The web server and tile server are built from source** with a current Go
+  release, and a module they use is updated when a security advisory names
+  it. The reasoning for each pin is in `caddy/server/go.mod` and
+  `go-pmtiles/merged/go.mod`.
 - **Secrets are generated per install** on first start, so no two installs
   share one, and none uses a value published here.
 - **Run it behind HTTPS.** Tracks' own web server speaks plain HTTP and
