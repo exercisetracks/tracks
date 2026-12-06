@@ -328,7 +328,8 @@ def plan_race(db: Session, user: User, us: UserSettings | None, goal: TrainingGo
         snap["wind_added_sec"]   = round((wind_factor - 1.0) * base_seconds)
         return total_factor, net_wind_mps
 
-    if us is not None and not us.weather_enabled:
+    # No settings row is off, as the column's default is (models/user_settings).
+    if us is None or not us.weather_enabled:
         weather_snap   = None
         weather_factor = 1.0
         net_wind_mps   = 0.0

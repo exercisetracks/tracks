@@ -815,11 +815,7 @@ class AppContainer(private val context: Context) {
      */
     internal suspend fun syncWeatherLocation(): WeatherLocationSync.Fix? = runCatching {
         val row = sources.settingValues()
-        val enabled = when (val v = row["weather_enabled"]) {
-            is Boolean -> v
-            is String -> v.toBooleanStrictOrNull() ?: true
-            else -> true
-        }
+        val enabled = WeatherLocationSync.enabled(row["weather_enabled"])
         val stored = WeatherLocationSync.stored(row["weather_location"])
         val phone = if (enabled) WeatherLocationSync.phone(context) else null
         when (val change = WeatherLocationSync.change(stored, phone, enabled, rowExists = row.isNotEmpty())) {
@@ -1117,17 +1113,13 @@ class AppContainer(private val context: Context) {
      * Whether the Weather privacy switch allows a forecast request. Read from
      * the synced settings row on every call, not cached, so turning it off on
      * the web or here stops the next request rather than the next launch. A
-     * row that never set it gets the server's default, on.
+     * row that never set it is off ([WeatherLocationSync.enabled] says why).
      *
      * Security: this is the only thing standing between a tap on the map and a
      * coordinate leaving the phone, so every [openMeteo] call goes through it.
      */
     suspend fun weatherAllowed(): Boolean =
-        when (val v = runCatching { sources.settingValues() }.getOrNull()?.get("weather_enabled")) {
-            is Boolean -> v
-            is String -> v.toBooleanStrictOrNull() ?: true
-            else -> true
-        }
+        WeatherLocationSync.enabled(runCatching { sources.settingValues() }.getOrNull()?.get("weather_enabled"))
 
     val crypto: IngestCrypto = BouncyCastleIngestCrypto()
 

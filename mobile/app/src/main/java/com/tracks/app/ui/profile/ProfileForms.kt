@@ -490,19 +490,21 @@ fun PrivacyForm(
                 )
             },
         )
-        val weather = state.bool("weather_enabled", true)
+        // Off until chosen, as the gate reads it (WeatherLocationSync.enabled).
+        val weather = state.bool("weather_enabled", false)
         ConnectivityRow(
             "Weather",
-            if (weather) "Sends locations to Open-Meteo for forecasts" else "Locations stay on your server",
+            if (weather) "Sends locations to Open-Meteo for forecasts" else "No outside requests",
             if (weather) Tone.Info else Tone.Off,
             weather,
             onChange = { set("weather_enabled", it) },
             panel = {
                 PanelNote(
-                    "Your server asks Open-Meteo (free, no account) for weather at a race plan's location, " +
-                        "a point you tap on the map, and where this phone last was, for your watch's forecast. " +
-                        "Each request sends those coordinates and nothing else. Off, race plans pace without a " +
-                        "weather adjustment and the map shows no forecast.",
+                    "Open-Meteo (free, no account) is asked for weather at a point you tap on the map and " +
+                        "where this phone last was, for your watch's forecast — by this phone directly, so " +
+                        "forecasts work away from home — and, by your server, at a race plan's location. Each " +
+                        "request sends those coordinates and nothing else. Off, which it is until you turn it " +
+                        "on, race plans pace without a weather adjustment and the map shows no forecast.",
                 )
             },
         )

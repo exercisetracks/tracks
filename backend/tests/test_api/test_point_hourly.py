@@ -63,7 +63,12 @@ def headers(client):
         "enable_garmin_sync": False,
     })
     assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    auth = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    # Every case here is about a forecast, and forecasts are off until the
+    # account turns them on (test_weather_toggle covers the switch itself).
+    on = client.patch("/users/me/settings", headers=auth, json={"weather_enabled": True})
+    assert on.status_code == 200, on.text
+    return auth
 
 
 class TestHours:

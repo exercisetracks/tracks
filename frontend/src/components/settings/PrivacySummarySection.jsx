@@ -37,7 +37,8 @@ export default function PrivacySummarySection({ settings, onSaved }) {
   const aiIsLocal = aiProvider === "ollama";
   const aiIsRemote = aiProvider && !aiIsLocal;
   const agpsEnabled = settings?.agps_enabled ?? false;
-  const weatherEnabled = settings?.weather_enabled ?? true;
+  // Off until chosen, as on the server (models/user_settings.py says why).
+  const weatherEnabled = settings?.weather_enabled ?? false;
   const mapEnabled = settings?.map_enabled ?? false;
   // Whether the server's maps are on: an admin's switch decides it, for every
   // account (backend app.services.maps_switch). A member sees it, not a switch.
@@ -109,13 +110,16 @@ export default function PrivacySummarySection({ settings, onSaved }) {
           <div className="rounded-lg bg-sky-50 dark:bg-sky-900/20 border border-sky-200 dark:border-sky-800 p-2.5">
             <p className="text-xs font-medium text-sky-700 dark:text-sky-400">One switch for every forecast</p>
             <p className="text-xs text-sky-600 dark:text-sky-500 mt-0.5 leading-relaxed">
-              Your server asks Open-Meteo (free, no account) for weather at three
-              kinds of place: a race plan's location, for weather-adjusted pacing;
-              a point you tap on the map; and where your phone last was, for your
-              watch's forecast. That last one is stored on your server, rounded
-              to about a kilometre, and cleared when this is off. Each request sends <span className="font-medium">those coordinates</span>,
-              nothing else. Turning this off stops all three — race plans pace
-              without a weather adjustment and the map panel shows no forecast.
+              Open-Meteo (free, no account) is asked for weather at three kinds
+              of place: a race plan's location, for weather-adjusted pacing; a
+              point you tap on the map; and where your phone last was, for your
+              watch's forecast. Your server asks for the first two from here; the
+              phone asks Open-Meteo itself, so its forecasts work away from home.
+              Where the phone last was is stored on your server, rounded to about
+              a kilometre, and cleared when this is off. Each request sends <span className="font-medium">those coordinates</span>,
+              nothing else. Off, which it is until you turn it on, none are sent —
+              race plans pace without a weather adjustment and the map panel shows
+              no forecast.
             </p>
           </div>
         </div>

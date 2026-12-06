@@ -109,8 +109,9 @@ class UserSettingsOut(BaseModel):
         # absence of any saved progress as an empty map.
         return v or {}
 
-    # Weather everywhere it is fetched: races, map points, watch (Open-Meteo)
-    weather_enabled: bool = True
+    # Weather everywhere it is fetched: races, map points, watch (Open-Meteo).
+    # Off until chosen, as the column (models/user_settings.py says why).
+    weather_enabled: bool = False
 
     # Map tiles — downloads global basemap and DEM tiles from third-party servers.
     # This account's own switch; only an admin's counts (app.services.maps_switch).

@@ -270,13 +270,13 @@ def _weather_enabled(user_id: int) -> bool:
 
     Unlike wildfire, which only ever sends nationwide feed requests, every
     forecast carries the tapped (or trained-at) location, so this gates every
-    endpoint that calls the provider. No settings row yet means the column
-    default, which is on.
+    endpoint that calls the provider. No settings row yet means off, as the
+    column's default is: a location leaves only once someone chose to send it.
     """
     db = SessionLocal()
     try:
         us = db.query(UserSettings).filter_by(user_id=user_id).first()
-        return us is None or bool(us.weather_enabled)
+        return us is not None and bool(us.weather_enabled)
     finally:
         db.close()
 

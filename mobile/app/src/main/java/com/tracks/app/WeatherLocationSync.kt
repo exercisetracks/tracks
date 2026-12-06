@@ -78,6 +78,20 @@ internal object WeatherLocationSync {
     fun round2(v: Double): Double = round(v * 100) / 100
 
     /**
+     * Whether the synced `weather_enabled` value allows a forecast: only when
+     * someone set it on. Unset is off, as the server's column is: a forecast
+     * sends a location to Open-Meteo, the one outside service this phone talks
+     * to, and a location leaves only by choice. A phone with no server is
+     * never asked at setup, so reading unset as on would send its taps away
+     * unasked. Anything malformed, which sync could deliver, is off too.
+     */
+    fun enabled(value: Any?): Boolean = when (value) {
+        is Boolean -> value
+        is String -> value.toBooleanStrictOrNull() ?: false
+        else -> false
+    }
+
+    /**
      * The OS's most recent fix across every enabled provider, rounded, or null
      * without a location grant, with location off, or when Android withholds
      * it from a backgrounded app.

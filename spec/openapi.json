@@ -23236,7 +23236,7 @@
           "weather_enabled": {
             "type": "boolean",
             "title": "Weather Enabled",
-            "default": true
+            "default": false
           },
           "map_enabled": {
             "type": "boolean",

@@ -150,9 +150,17 @@ class UserSettings(Base, Synced):
     # Weather from Open-Meteo — every forecast Tracks fetches: race plans
     # (forecast/historical at the race pin), the map's point info, and the
     # watch's forecast. Each sends a location, so this one switch gates them
-    # all. Defaults on so new users get weather-aware pacing straight away. Set
-    # to false to keep location data fully local.
-    weather_enabled      = Column(Boolean, nullable=False, default=True)
+    # all.
+    #
+    # Privacy: off until the person turns it on. Open-Meteo is the one outside
+    # service a Tracks client talks to directly (the phone asks it for map and
+    # watch forecasts itself), and a location should leave only by choice. It
+    # was on by default, so an account made anywhere but the web's setup — by
+    # an admin, by a phone's sign-up, by the startup backfill — sent locations
+    # nobody had agreed to. Rows already stored keep their value. A row that
+    # does not exist counts as off too (routes_api._weather_enabled and the
+    # other gates), as it does on the phone.
+    weather_enabled      = Column(Boolean, nullable=False, default=False)
 
     # Where the phone last was, for forecasts that are not about a point the
     # user picked — today, the watch glance. {lat, lon, at}: rounded by the

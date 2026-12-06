@@ -43,9 +43,9 @@ def _set_weather(db, user, enabled):
 def _map_requests():
     today = str(date.today())
     return [
-        "/maps/point?lat=46.5&lon=-114.0",
-        "/maps/point/weather?lat=46.5&lon=-114.0",
-        f"/maps/point/hourly?lat=46.5&lon=-114.0&date={today}",
+        "/maps/point?lat=40.5&lon=-150.0",
+        "/maps/point/weather?lat=40.5&lon=-150.0",
+        f"/maps/point/hourly?lat=40.5&lon=-150.0&date={today}",
     ]
 
 
@@ -70,7 +70,31 @@ def test_a_map_point_still_gets_its_forecast_while_weather_is_on(client, user, d
     resp = client.get(path)
 
     assert resp.status_code == 200, resp.text
-    assert provider == [(46.5, -114.0)]
+    assert provider == [(40.5, -150.0)]
+
+
+def test_weather_is_off_until_someone_turns_it_on(client, user, db, provider):
+    """A forecast sends a location to Open-Meteo, so an account nobody chose
+    for — made by an admin, by a phone, by the startup backfill — must send
+    none. The fixture's row never set the switch, as such an account's would."""
+    fresh = UserSettings(user_id=user.id + 1000)
+    assert fresh.weather_enabled in (None, False)
+    assert db.query(UserSettings).filter_by(user_id=user.id).first().weather_enabled is False
+
+    for path in _map_requests():
+        assert client.get(path).json()["weather_disabled"] is True
+    assert provider == []
+
+
+def test_an_account_with_no_settings_row_sends_no_location(client, user, db, provider):
+    """No row is no choice made, and no choice is off: the gate must not
+    read a missing row as consent."""
+    db.query(UserSettings).filter_by(user_id=user.id).delete()
+    db.commit()
+
+    client.get("/maps/point/weather?lat=40.5&lon=-150.0")
+
+    assert provider == []
 
 
 def test_the_rest_of_point_info_survives_weather_being_off(client, user, db, provider):
@@ -78,9 +102,9 @@ def test_the_rest_of_point_info_survives_weather_being_off(client, user, db, pro
     off must not take the whole panel with it."""
     _set_weather(db, user, False)
 
-    body = client.get("/maps/point?lat=46.5&lon=-114.0").json()
+    body = client.get("/maps/point?lat=40.5&lon=-150.0").json()
 
-    assert body["lat"] == 46.5
+    assert body["lat"] == 40.5
     assert body["weather"] is None
 
 
@@ -112,26 +136,28 @@ def test_the_watch_forecast_is_for_where_the_phone_last_was(client, user, db, pr
     it rather than an activity start that may be weeks and a trip out of date."""
     token = _watch_token(client)
     us = db.query(UserSettings).filter_by(user_id=user.id).first()
-    us.weather_location = {"lat": 46.87, "lon": -113.99, "at": "2026-10-06T12:00:00Z"}
+    us.weather_enabled = True
+    us.weather_location = {"lat": 40.87, "lon": -149.99, "at": "2026-10-06T12:00:00Z"}
     db.commit()
 
     resp = client.get("/device-sync/weather", headers={"Authorization": f"Bearer {token}"})
 
     assert resp.status_code == 200, resp.text
-    assert provider == [(46.87, -113.99)]
+    assert provider == [(40.87, -149.99)]
 
 
 @pytest.mark.parametrize("bad", [
-    {"lat": "46.87", "lon": -113.99},
+    {"lat": "40.87", "lon": -149.99},
     {"lat": 95.0, "lon": 10.0},
     {"lat": True, "lon": 10.0},
-    ["46.87", "-113.99"],
+    ["40.87", "-149.99"],
 ])
 def test_a_malformed_synced_location_is_not_trusted(client, user, db, provider, bad):
     """The value arrives through sync from a client. With no activity to fall
     back to, a bad one means no forecast — never a request for nonsense."""
     token = _watch_token(client)
     us = db.query(UserSettings).filter_by(user_id=user.id).first()
+    us.weather_enabled = True
     us.weather_location = bad
     db.commit()
 

@@ -122,8 +122,9 @@ def watch_weather(
     # that gates race and map forecasts gates this one. 403, as for wildfire:
     # distinct from "nothing to locate by" and "provider down", and the phone
     # treats any failure as "keep what it had".
+    # No settings row is off, as the column's default is.
     us = db.query(UserSettings).filter_by(user_id=user.id).first()
-    if us is not None and not us.weather_enabled:
+    if us is None or not us.weather_enabled:
         raise HTTPException(
             status_code=403, detail="Weather is disabled — enable it in Settings")
 

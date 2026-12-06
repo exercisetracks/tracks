@@ -152,6 +152,14 @@ When a new route supersedes an old one, delete the old one or make it a
 fallback with a detectable trigger. When the phone and watch disagree about a
 session, rebuild the link rather than resetting state in place.
 
+**The phone talks to its server, and reads what the server built.** It
+reaches no host but the Tracks server unless the person chose it: Open-Meteo
+with Weather on (off until turned on), their own music server once connected,
+their network when they press Search. Data the server can build (map, terrain,
+search, routing) arrives as files the phone only reads; it builds no index,
+database or cache of its own from them. [docs/phone-network.md](docs/phone-network.md)
+is the list; `NetworkPolicyTest` fails on a connection or host it does not name.
+
 **The phone reports background work in one pill.** Sync, watch, download and
 backup progress, and every result, go through `StatusBoard` and are drawn by
 `StatusHost`. There are no snackbars, toasts or per-feature pills.
