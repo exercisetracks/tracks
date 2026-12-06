@@ -76,5 +76,17 @@ SERVER_VERSION = "1.10.0"
 # Nor for dropping /api/maps/trail-logos (1.10.0-experimental.4): trail
 # emblems moved into the sprite. An earlier phone asking for the manifest
 # gets a 404 and keeps its plain shields; nothing else depends on it.
+#
+# Nor for the map's sign-in, the admin's maps and the docs going dark: no
+# endpoint changed shape. Tiles, glyphs, the icon sheet and the style need a
+# sign-in now, which a phone from before never sends with its map requests:
+# against such a server its map is blank wherever no pack on it holds the
+# ground, until it is updated. Raising MIN_CLIENT_API_VERSION would tell it
+# so, but by locking it out of everything, sync included, for a map that
+# updating brings back. A member's map switch and new map areas are refused
+# (403), and `maps_on` is additive: a newer phone reads its absence as an
+# older server's rule, each account's own switch. /auth/check is Caddy's
+# alone, and no client read /openapi.json (the phone's contract test reads
+# spec/openapi.json).
 API_VERSION = 2
 MIN_CLIENT_API_VERSION = 2
