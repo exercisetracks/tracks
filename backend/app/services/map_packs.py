@@ -349,13 +349,20 @@ def pack_file(key: str, version: str) -> Path:
     return out
 
 
+def _index(s: str) -> int | None:
+    """A cell index spelt the one way manifest() spells it. int() alone took a
+    word as a 500, and took "+5", " 5" and "٥" as 5: each a key of its own,
+    so one cell's pack was cut and stored again for every spelling asked for."""
+    return int(s) if s.isascii() and s.isdigit() and str(int(s)) == s else None
+
+
 def _current_version(key: str) -> str | None:
     parts = key.split("/")
     if parts[0] == "shared" and len(parts) == 2 and parts[1] in SHARED:
         return shared_version(parts[1])
     if len(parts) == 4 and parts[0] == str(CELL_ZOOM) and parts[3] in CELL_LAYERS:
-        x, y = int(parts[1]), int(parts[2])
-        if not (0 <= x < 2 ** CELL_ZOOM and 0 <= y < 2 ** CELL_ZOOM):
+        x, y = _index(parts[1]), _index(parts[2])
+        if x is None or y is None or not (0 <= x < 2 ** CELL_ZOOM and 0 <= y < 2 ** CELL_ZOOM):
             return None
         areas = [a for a in region_registry.list_active() if a["status"] == "installed"]
         return cell_version(parts[3], x, y, areas)

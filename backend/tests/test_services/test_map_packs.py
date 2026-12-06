@@ -100,6 +100,17 @@ def test_a_pack_asked_for_by_an_old_version_is_refused(server):
         map_packs.pack_file("8/44/90/overlay", v)
 
 
+@pytest.mark.parametrize("x", ["+44", " 44", "044", "٤٤", "forty-four"])
+def test_a_cell_spelt_any_other_way_is_no_pack(server, x):
+    """The manifest spells a cell one way. int() took a word as a 500, and
+    took "+44" or "٤٤" as 44: a key of its own each, so one cell's pack was
+    cut and stored again for every spelling a client cared to ask for."""
+    m = map_packs.manifest(list(server["cell"]))
+    v = next(c for c in m["cells"] if c["cell"] == "8/44/90")["layers"]["overlay"]["version"]
+    with pytest.raises(LookupError):
+        map_packs.pack_file(f"8/{x}/90/overlay", v)
+
+
 def test_a_change_elsewhere_leaves_this_cells_packs_alone(server):
     """Saving the next state over must not invalidate every pack in the
     country — only cells near the area that changed."""
