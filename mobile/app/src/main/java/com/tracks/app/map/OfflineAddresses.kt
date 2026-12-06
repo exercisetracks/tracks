@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.tracks.app.map
 
-import com.tracks.core.api.OfflineAddress
-import com.tracks.core.api.OfflineRange
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -11,8 +9,8 @@ import kotlin.math.roundToLong
 
 /**
  * Address search with no server: "123 Maple St, Fairview" against the house
- * numbers downloaded with an area and, in the United States, the Census
- * Bureau's blocks ([OfflineRanges]).
+ * numbers in the search packs held and, in the United States, the Census
+ * Bureau's blocks ([OfflineGround], read by [OfflineSearch]).
  *
  * A port of the server's, which it must agree with or a house is found
  * online and not offline: [splitAddress] is `query_shapes.split_address`
@@ -22,8 +20,9 @@ import kotlin.math.roundToLong
  * between neighbours on the same street (same side first), and the block
  * whose range holds the number; one answer per stretch of a street, the best
  * it has in that order ([best]). [street] is its `_the_street`, the street
- * itself when no house on it can be placed. Street words are
- * [OfflineCorners.words], as there, written one way.
+ * itself when no house on it can be placed. A street is found by the words
+ * of what was typed ([OfflineCorners.words]) against those the server
+ * stored for it when it built the pack.
  *
  * The server also holds a block's answer to the town a query names, when its
  * gazetteer knows the town, and to a postcode by the block's ZIP codes. The
@@ -47,26 +46,6 @@ internal object OfflineAddresses {
         val missing: String? = null,
     )
 
-    /**
-     * The Census Bureau's blocks ([OfflineRanges]; a list in tests): those
-     * of a street whose words include all of [words] (with [exactly], a
-     * street of those words and no others), whose range holds [value] when
-     * there is one; nearest [nearLat]/[nearLng] first, [limit] at most.
-     */
-    fun interface Blocks {
-        fun of(
-            words: Set<String>,
-            exactly: Boolean,
-            value: Int?,
-            nearLat: Double?,
-            nearLng: Double?,
-            limit: Int,
-        ): List<OfflineRange>
-    }
-
-    /** Ground with no blocks: outside the United States, or none downloaded. */
-    val NO_BLOCKS = Blocks { _, _, _, _, _, _ -> emptyList() }
-
     /** "123 Maple St, Springfield" → (123, Maple St, Springfield), or null. */
     fun splitAddress(query: String): Query? {
         val m = HOUSE_NUMBER.matchEntire(query) ?: return null
@@ -83,20 +62,13 @@ internal object OfflineAddresses {
     fun numberValue(number: String): Int? =
         LEADING_NUMBER.find(number)?.groupValues?.get(1)?.toIntOrNull()
 
-    /** A house with its street's words worked out once, not on every search. */
-    class Tokenised(val address: OfflineAddress) {
-        val tokens: Set<String> = OfflineCorners.words(address.street)
-        val value: Int? = numberValue(address.number)
-    }
-
     /**
      * The house on each street of that name, mapped or placed, nearest
      * [nearLat]/[nearLng] after those in the town named; the first reading
      * of the street ([tries]) that places it anywhere.
      */
     fun find(
-        houses: List<Tokenised>,
-        blocks: Blocks,
+        ground: OfflineGround,
         query: Query,
         nearLat: Double?,
         nearLng: Double?,
@@ -105,10 +77,10 @@ internal object OfflineAddresses {
         val kind = OfflineCorners.streetType(query.street)
         for ((tokens, place, undirected) in tries(query)) {
             val words = tokens.toSet()
-            val onStreet = houses.filter { if (undirected) it.tokens == words else it.tokens.containsAll(words) }
+            val onStreet = ground.houses(words, exactly = undirected)
             val answers = exact(onStreet, query.number, place, nearLat, nearLng, limit) +
                 estimated(onStreet, query.number, place, kind, nearLat, nearLng, limit) +
-                ranged(blocks, words, undirected, query.number, kind, nearLat, nearLng)
+                ranged(ground, words, undirected, query.number, kind, nearLat, nearLng)
             if (answers.isNotEmpty()) return best(answers, nearLat, nearLng, limit)
         }
         return emptyList()
@@ -129,9 +101,7 @@ internal object OfflineAddresses {
      * phone carries no towns, and goes by nearness alone.
      */
     fun street(
-        houses: List<Tokenised>,
-        corners: List<OfflineCorners.Tokenised>,
-        blocks: Blocks,
+        ground: OfflineGround,
         query: Query,
         nearLat: Double?,
         nearLng: Double?,
@@ -141,18 +111,18 @@ internal object OfflineAddresses {
         for ((tokens, place, _) in tries(query)) {
             val words = tokens.toSet()
             val found = mutableListOf<Triple<String, Double, Double>>()
-            houses.filter { it.tokens == words }
-                .filter { place == null || it.address.city.isNullOrEmpty() || matchesPlace(it.address.city, place) }
-                .forEach { found += Triple(it.address.street, it.address.lat, it.address.lng) }
+            ground.houses(words, exactly = true)
+                .filter { place == null || it.city.isNullOrEmpty() || matchesPlace(it.city, place) }
+                .forEach { found += Triple(it.street, it.lat, it.lng) }
             // A corner holds the words of every street meeting there, so the
             // street of exactly these words is picked out of its names.
-            corners.filter { it.tokens.containsAll(words) }.forEach { c ->
-                c.corner.names.filter { OfflineCorners.words(it) == words }
-                    .forEach { found += Triple(it, c.corner.lat, c.corner.lng) }
+            ground.corners(words).forEach { c ->
+                c.names.filter { OfflineCorners.words(it) == words }
+                    .forEach { found += Triple(it, c.lat, c.lng) }
             }
             // Where few of a street's houses or corners are mapped, as in much
             // of the United States, its blocks still say where it runs.
-            blocks.of(words, exactly = true, value = null, nearLat, nearLng, BLOCKS_READ)
+            ground.blocks(words, exactly = true, value = null, nearLat, nearLng, BLOCKS_READ)
                 .forEach { found += Triple(it.street, it.lat, it.lng) }
             val ofKind = found.filter { (name, _, _) ->
                 val type = OfflineCorners.streetType(name)
@@ -321,10 +291,10 @@ internal object OfflineAddresses {
             metres(a.hit.lat, a.hit.lng, b.hit.lat, b.hit.lng) < STREET_SPACING_M
 
     private fun exact(
-        onStreet: List<Tokenised>, number: String, place: String?,
+        onStreet: List<OfflineAddress>, number: String, place: String?,
         nearLat: Double?, nearLng: Double?, limit: Int,
     ): List<Answer> {
-        val found = onStreet.map { it.address }
+        val found = onStreet
             .filter { it.number.equals(number, ignoreCase = true) }
             .sortedWith(compareBy<OfflineAddress> { !matchesPlace(it.city, place) }
                 .thenBy { distance2(it.lat, it.lng, nearLat, nearLng) })
@@ -343,26 +313,26 @@ internal object OfflineAddresses {
     }
 
     private fun estimated(
-        onStreet: List<Tokenised>, number: String, place: String?, kind: String?,
+        onStreet: List<OfflineAddress>, number: String, place: String?, kind: String?,
         nearLat: Double?, nearLng: Double?, limit: Int,
     ): List<Answer> {
         val value = numberValue(number) ?: return emptyList()
         // One street per (name, town): Maple Street in two towns is two streets.
         return onStreet.filter { it.value != null }
-            .groupBy { it.address.street to it.address.city }
+            .groupBy { it.street to it.city }
             .filter { (key, houses) ->
                 // As the server: no estimate on the street of that name in
                 // another named town, nor on a street of another type
                 // (Park Lane for Park Blvd). Mapped houses are not held to either.
                 val inTown = place == null || key.second.isNullOrEmpty() ||
-                    houses.any { matchesPlace(it.address.city, place) }
+                    houses.any { matchesPlace(it.city, place) }
                 val type = OfflineCorners.streetType(key.first)
                 inTown && (kind == null || type == null || type == kind)
             }
             .mapNotNull { (key, houses) ->
                 val (lat, lng) = between(value, houses) ?: return@mapNotNull null
                 Answer(Hit(label(number, key.first, key.second, true), lat, lng, true),
-                    ESTIMATED, houses.any { matchesPlace(it.address.city, place) }, key.first, key.second)
+                    ESTIMATED, houses.any { matchesPlace(it.city, place) }, key.first, key.second)
             }
             .sortedWith(compareBy<Answer> { !it.inPlace }.thenBy { distance2(it.hit.lat, it.hit.lng, nearLat, nearLng) })
             .take(limit)
@@ -374,13 +344,13 @@ internal object OfflineAddresses {
      * for an estimate. A block whose line will not decode is passed over.
      */
     private fun ranged(
-        blocks: Blocks, words: Set<String>, exactly: Boolean, number: String, kind: String?,
+        ground: OfflineGround, words: Set<String>, exactly: Boolean, number: String, kind: String?,
         nearLat: Double?, nearLng: Double?,
     ): List<Answer> {
         val value = numberValue(number) ?: return emptyList()
         // The nearest: Main Street's 100 block is in every town of a state,
         // more than are read.
-        return blocks.of(words, exactly, value, nearLat, nearLng, BLOCKS_READ).mapNotNull { b ->
+        return ground.blocks(words, exactly, value, nearLat, nearLng, BLOCKS_READ).mapNotNull { b ->
             val fraction = onBlock(value, b) ?: return@mapNotNull null
             val type = OfflineCorners.streetType(b.street)
             if (kind != null && type != null && type != kind) return@mapNotNull null
@@ -393,20 +363,19 @@ internal object OfflineAddresses {
 
     /** The server's `_between`: the nearest lower and higher numbers, same
      *  side of the road first, and the point that fraction of the way along. */
-    private fun between(value: Int, houses: List<Tokenised>): Pair<Double, Double>? {
+    private fun between(value: Int, houses: List<OfflineAddress>): Pair<Double, Double>? {
         for (sameSide in listOf(true, false)) {
             val pool = houses.filter { !sameSide || it.value!! % 2 == value % 2 }
             val lo = pool.filter { it.value!! < value }.maxByOrNull { it.value!! }
             val hi = pool.filter { it.value!! > value }.minByOrNull { it.value!! }
-            if (lo != null && hi != null && metres(lo.address, hi.address) <= MAX_SPAN_M) {
+            if (lo != null && hi != null && metres(lo, hi) <= MAX_SPAN_M) {
                 val f = (value - lo.value!!).toDouble() / (hi.value!! - lo.value)
-                return (lo.address.lat + (hi.address.lat - lo.address.lat) * f) to
-                    (lo.address.lng + (hi.address.lng - lo.address.lng) * f)
+                return (lo.lat + (hi.lat - lo.lat) * f) to (lo.lng + (hi.lng - lo.lng) * f)
             }
         }
         return houses.filter { abs(it.value!! - value) <= NEAR_NUMBERS }
             .minByOrNull { abs(it.value!! - value) }
-            ?.let { it.address.lat to it.address.lng }
+            ?.let { it.lat to it.lng }
     }
 
     private fun matchesPlace(city: String?, place: String?): Boolean {

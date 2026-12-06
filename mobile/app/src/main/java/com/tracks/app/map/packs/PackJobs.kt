@@ -61,10 +61,10 @@ object PackJobs {
         val store = (context.applicationContext as TracksApplication).container.packs
         val wifiOnly = store.state.value.settings.wifiOnly
         val waitingOnServer = com.tracks.app.map.PendingRegions.requests(context).isNotEmpty()
-        // Routing data and places come after an area's maps, so an area whose
-        // maps are all in can still have work: without this, a place download
-        // that failed was never asked for again.
-        if (store.pending().isEmpty() && !waitingOnServer && store.extrasDue().isEmpty()) return
+        // An area whose maps are all in can still have work: its routing
+        // data, or search packs the server was still indexing when it was
+        // saved. Without this, those were never asked for again.
+        if (store.pending().isEmpty() && !waitingOnServer && !store.extrasDue()) return
         if (userInitiated && Build.VERSION.SDK_INT >= 34) {
             val ok = runCatching {
                 val info = JobInfo.Builder(JOB_ID, ComponentName(context, PackJobService::class.java))
@@ -128,6 +128,7 @@ object PackJobs {
     internal suspend fun work(context: Context, notify: (Progress) -> Unit): Boolean {
         val container = (context.applicationContext as TracksApplication).container
         awaitServerBuilds(container, notify)
+        adoptSearch(container)
         val total = container.packs.state.value.pendingBytes
         var last = 0L
         val finished = container.packDownloader.run { _, _ ->
@@ -142,7 +143,7 @@ object PackJobs {
                 ))
             }
         }
-        fetchExtras(container)
+        fetchRouting(container)
         return finished
     }
 
@@ -204,36 +205,47 @@ object PackJobs {
         (15_000L shl failures.coerceAtMost(5)).coerceAtMost(5 * 60_000L)
 
     /**
-     * Routing data and the offline search index for every area whose packs are
-     * all in. Run here, by the job, rather than by the screen that started
-     * the download: that screen is usually closed long before a state's packs
-     * finish, and these used to be skipped whenever it was (audit F6).
-     *
-     * Both are asked for in pieces the server accepts ([offlineChunks]): its
-     * exports stop at 3° a side, and an area can be a state — which before
-     * this got neither, while being marked as having both. Best effort: a
-     * failure leaves a good offline map that routes and searches through the
-     * server instead, and is tried again next run.
+     * Search packs for every area still without them: saved before search
+     * packs existed, or while the server was still indexing its ground (the
+     * manifest said `pending`). Taken in from a fresh manifest of the area,
+     * then fetched below with its other packs. Best effort: an area the
+     * server cannot be asked about now searches through the server, and is
+     * asked about again next run.
      */
-    private suspend fun fetchExtras(container: com.tracks.app.AppContainer) {
-        for (area in container.packs.extrasDue()) {
+    private suspend fun adoptSearch(container: com.tracks.app.AppContainer) {
+        for (area in container.packs.searchDue()) {
+            val client = runCatching { container.client() }.getOrNull() ?: return
+            runCatching { client.packManifest(area.bbox.joinToString(",")) }
+                .onSuccess { container.packs.adoptSearch(area.id, it) }
+                .onFailure { Log.w(TAG, "Could not ask for an area's search packs", it) }
+        }
+    }
+
+    /**
+     * Routing data for every area whose packs are all in. Run here, by the
+     * job, rather than by the screen that started the download: that screen
+     * is usually closed long before a state's packs finish, and this used to
+     * be skipped whenever it was (audit F6).
+     *
+     * Asked for in pieces the server accepts ([offlineChunks]): its exports
+     * stop at 3° a side, and an area can be a state, which before this got
+     * none while being marked as having it. Best effort: a failure leaves a
+     * good offline map that routes through the server instead, and is tried
+     * again next run.
+     */
+    private suspend fun fetchRouting(container: com.tracks.app.AppContainer) {
+        for (area in container.packs.routingDue()) {
             val client = runCatching { container.client() }.getOrNull() ?: return
             val (w, so, e, n) = area.bbox
-            if (area.routingVersion < PackStore.ROUTING_VERSION) {
-                val routed = offlineChunks(w, so, e, n).all { (cw, cs, ce, cn) ->
-                    // Each piece's manifest lists the profiles again; files
-                    // already on disk at their size are not fetched twice.
-                    val last = runCatching {
-                        container.offlineRoutingData().download(client, cw, cs, ce, cn).lastOrNull()
-                    }.getOrNull()
-                    last is com.tracks.app.map.OfflineRoutingData.Progress.Done
-                }
-                if (routed) container.packs.markRouted(area.id)
+            val routed = offlineChunks(w, so, e, n).all { (cw, cs, ce, cn) ->
+                // Each piece's manifest lists the profiles again; files
+                // already on disk at their size are not fetched twice.
+                val last = runCatching {
+                    container.offlineRoutingData().download(client, cw, cs, ce, cn).lastOrNull()
+                }.getOrNull()
+                last is com.tracks.app.map.OfflineRoutingData.Progress.Done
             }
-            if (area.placesVersion < PackStore.PLACES_VERSION) {
-                val found = runCatching { container.offlinePoiData().download(client, w, so, e, n) }.getOrDefault(false)
-                if (found) container.packs.markPlaces(area.id)
-            }
+            if (routed) container.packs.markRouted(area.id)
         }
     }
 

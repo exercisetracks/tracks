@@ -17,14 +17,25 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.routes.regions.bbox import parse_bbox
-from app.services import map_packs
+from app.services import map_packs, search_packs
 
 router = APIRouter(prefix="/maps/packs", tags=["maps"])
 
+# None of these is in Caddy's list of types to compress, so a pack crosses
+# the wire as stored and a resumed download's Range means what it says.
+_MEDIA = {".zip": "application/zip", ".sqlite": "application/vnd.sqlite3"}
+
 
 @router.get("/manifest")
-def pack_manifest(bbox: str, prebuild: bool = True):
-    doc = map_packs.manifest(parse_bbox(bbox))
+def pack_manifest(bbox: str, prebuild: bool = True,
+                  search: int = Query(0, ge=0, description="The search pack format this phone reads; 0 for none")):
+    # Search packs only to a phone that reads them, and only laid out as it
+    # reads them. One from before them (1.10.0) keeps every pack a manifest
+    # names, and would fetch, fail to verify and fetch again on every start
+    # a file it cannot read; one that reads another format would search a
+    # file it misreads. Either is offered none, and searches through the
+    # server as it did before.
+    doc = map_packs.manifest(parse_bbox(bbox), search=search == search_packs.FORMAT)
     # A phone asking what to save is about to fetch it: start cutting now.
     if prebuild:
         map_packs.prebuild(doc)
@@ -45,7 +56,7 @@ def pack(key: str, v: str = Query(..., description="The version from the manifes
     sha = json.loads(meta.read_text())["sha256"]
     return FileResponse(
         path,
-        media_type="application/zip" if path.suffix == ".zip" else "application/vnd.pmtiles",
+        media_type=_MEDIA.get(path.suffix, "application/vnd.pmtiles"),
         # Content-addressed by version: the bytes at this URL never change, so
         # a resumed download (Range + If-Range) can trust what it already has.
         headers={"ETag": f'"{sha}"', "Cache-Control": "private, max-age=31536000, immutable",

@@ -119,12 +119,12 @@ class MapViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
             // The server answered, so this is a moment to fetch what a saved
-            // area is still missing (its places for offline search, chiefly
-            // after an update changes them). Otherwise that waits for the
+            // area is still missing (its search packs, chiefly after an update
+            // adds them, or its routing data). Otherwise that waits for the
             // downloads list to be opened, which some people never do. Once
             // a process: a fetch that keeps failing should not start the job
             // on every visit to this tab.
-            if (failure == null && linked && !extrasChecked && container.packs.extrasDue().isNotEmpty()) {
+            if (failure == null && linked && !extrasChecked && container.packs.extrasDue()) {
                 extrasChecked = true
                 com.tracks.app.map.packs.PackJobs.schedule(container.appContext, userInitiated = false)
             }

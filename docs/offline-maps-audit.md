@@ -189,7 +189,7 @@ Any master rewrite bumps the version:
 
 `OfflinePoiData` keeps one ever-growing JSON file, reads all of it into memory and rewrites it whole on each add. The server refuses POI exports more than a few degrees wide, so large areas silently get no offline search.
 
-*Status (2026-12):* the POI part is fixed differently from the plan. The phone asks for a large area's places, and its routing data, in pieces of under 3° (`offlineChunks`), and taking an area off the phone drops the places no other area covers. Areas record which version of each they hold, so a change to the export reaches areas saved before it. It is still one JSON file read whole into memory: a state is a few MB. The Census Bureau's address blocks, far too many for that, are a database of their own (`OfflineRanges`), read a street at a time.
+*Status (2026-12):* the POI part is fixed as the plan says, per cell. Each cell's places, corners, house numbers and Census blocks are a search pack the server builds (`search_packs.py`): a read-only SQLite file, downloaded, versioned and removed with the cell's other packs, and only read on the phone (`OfflineSearch`). The JSON file, and the blocks database the phone built itself, are gone; the phone deletes them on its first start after updating. Routing data is still asked for in pieces of under 3° (`offlineChunks`).
 
 **Fix.** Track everything per cell in a pack registry.
 

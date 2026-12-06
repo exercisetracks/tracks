@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.tracks.app.map
 
-import com.tracks.core.api.OfflineCorner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,7 +15,7 @@ import org.junit.Test
 class OfflineCornersTest {
 
     private fun corner(id: Long, lat: Double, lng: Double, vararg names: String) =
-        OfflineCorners.Tokenised(OfflineCorner(id, lat, lng, names.toList()))
+        OfflineCorner(id, lat, lng, names.toList())
 
     @Test
     fun `a corner is split on its joining word`() {
@@ -55,7 +54,7 @@ class OfflineCornersTest {
             corner(3, 40.02, -150.27, "High Street", "Elm Street"),
         )
         val (a, b) = OfflineCorners.splitIntersection("Intersection of high st and monroe ave")!!
-        val found = OfflineCorners.find(corners, a, b, 40.0, -150.3, 10)
+        val found = OfflineCorners.find(ListGround(corners = corners), a, b, 40.0, -150.3, 10)
         assertEquals(listOf(2L, 1L), found.map { it.id })
         assertEquals("High Street & Monroe Avenue", OfflineCorners.label(found.first()))
     }
@@ -65,20 +64,20 @@ class OfflineCornersTest {
         // As the server: the map spells out "North", people type "N".
         val corners = listOf(corner(7, 40.02, -150.27, "North Juniper Street", "West Alder Avenue"))
         val (a, b) = OfflineCorners.splitIntersection("N Juniper St & W Alder Ave")!!
-        assertEquals(listOf(7L), OfflineCorners.find(corners, a, b, null, null, 10).map { it.id })
+        assertEquals(listOf(7L), OfflineCorners.find(ListGround(corners = corners), a, b, null, null, 10).map { it.id })
         val south = listOf(corner(8, 40.02, -150.27, "South Juniper Street", "West Alder Avenue"))
-        assertTrue(OfflineCorners.find(south, a, b, null, null, 10).isEmpty())
+        assertTrue(OfflineCorners.find(ListGround(corners = south), a, b, null, null, 10).isEmpty())
     }
 
     @Test
     fun `a street that meets itself is not a corner`() {
         val corners = listOf(corner(1, 40.0, -150.0, "Main Street", "North Main Street"))
-        assertTrue(OfflineCorners.find(corners, "Main", "Main St", null, null, 10).isEmpty())
+        assertTrue(OfflineCorners.find(ListGround(corners = corners), "Main", "Main St", null, null, 10).isEmpty())
     }
 
     @Test
     fun `words that are only street types find nothing`() {
         val corners = listOf(corner(1, 40.0, -150.0, "Maple Street", "Broadway"))
-        assertTrue(OfflineCorners.find(corners, "street", "Broadway", null, null, 10).isEmpty())
+        assertTrue(OfflineCorners.find(ListGround(corners = corners), "street", "Broadway", null, null, 10).isEmpty())
     }
 }

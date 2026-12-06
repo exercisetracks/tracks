@@ -89,9 +89,10 @@ SERVER_VERSION = "1.10.0"
 # alone, and no client read /openapi.json (the phone's contract test reads
 # spec/openapi.json).
 #
-# Nor for /maps/poi/offline/ranges, the Census Bureau's blocks for the
-# phone's offline address search: a new route, which an older phone never
-# asks for. A newer phone against an older server gets a 404, takes it as
-# no blocks, and searches houses and corners as it did before.
+# Nor for search packs: the manifest offers them only to a phone that says
+# which layout it reads (`search=<format>`), so an older phone's manifests
+# are as they were, and /maps/poi/offline, which it still reads, stays. A
+# newer phone against an older server is offered none: it has its maps,
+# and searches offline only once that server is updated.
 API_VERSION = 2
 MIN_CLIENT_API_VERSION = 2

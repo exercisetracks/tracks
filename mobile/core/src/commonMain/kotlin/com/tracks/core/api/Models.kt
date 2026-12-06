@@ -535,158 +535,6 @@ data class PoiHit(
  */
 data class PoiSearch(val category: String?, val hits: List<PoiHit>, val place: String? = null)
 
-/**
- * The compact export behind offline place search — see [Endpoints.POI_OFFLINE].
- *
- * Carries none of `/search`'s ranking machinery, because there is nothing
- * offline to rank against a live database: this is the raw material a phone
- * indexes and scores for itself once downloaded, not a set of results.
- */
-@Serializable
-data class OfflinePoiExport(
-    val points: List<OfflinePoi> = emptyList(),
-    /** The server's category table, phrase → kinds; empty from a server older than it. */
-    val categories: Map<String, List<String>> = emptyMap(),
-    /** Words a category query may carry around the category: "nearest", "any". */
-    val filler: List<String> = emptyList(),
-    /** Street corners in the box; empty from a server older than them. */
-    val corners: List<OfflineCorner> = emptyList(),
-    /** House numbers in the box; empty from a server older than them. */
-    val addresses: List<OfflineAddress> = emptyList(),
-    /**
-     * An area under the box is still being indexed on the server, so this is
-     * not yet everything: keep it, and ask again on a later run.
-     */
-    val pending: Boolean = false,
-)
-
-/**
- * A house number on a street: `street_addresses`, keyed by its OSM element,
- * which two areas' exports of the same house agree on. Short names on the
- * wire and on disk, as the server sends them: a town holds tens of thousands.
- */
-@Serializable
-data class OfflineAddress(
-    val id: Long,
-    @SerialName("n") val number: String,
-    @SerialName("s") val street: String,
-    @SerialName("c") val city: String? = null,
-    val lat: Double,
-    val lng: Double,
-)
-
-private val OFFLINE_ADDRESS_LIST = ListSerializer(OfflineAddress.serializer())
-
-fun encodeOfflineAddresses(addresses: List<OfflineAddress>): String =
-    TracksJson.encodeToString(OFFLINE_ADDRESS_LIST, addresses)
-
-fun decodeOfflineAddresses(body: String): List<OfflineAddress> =
-    TracksJson.decodeFromString(OFFLINE_ADDRESS_LIST, body)
-
-/**
- * One block of one street from the Census Bureau's address ranges
- * (`/maps/poi/offline/ranges`), for placing a number nobody mapped: the
- * numbers along either side of the block, the first at the line's first
- * point (it may be the larger: 418 down to 406), each side's parity ("O",
- * "E" or "B"), the block as an encoded polyline at five decimal places, and
- * the point halfway along it. A side with no numbers is null.
- *
- * [id] is the server's, and is not stable: a rebuild of an area's blocks
- * numbers them anew (see the app's OfflineRanges). Short names on the wire,
- * as the server sends them: an area can hold hundreds of thousands.
- */
-@Serializable
-data class OfflineRange(
-    val id: Long,
-    @SerialName("s") val street: String,
-    @SerialName("l") val line: String,
-    val lat: Double,
-    val lng: Double,
-    @SerialName("lf") val leftFrom: Int? = null,
-    @SerialName("lt") val leftTo: Int? = null,
-    @SerialName("lp") val leftParity: String? = null,
-    @SerialName("rf") val rightFrom: Int? = null,
-    @SerialName("rt") val rightTo: Int? = null,
-    @SerialName("rp") val rightParity: String? = null,
-)
-
-/** A page of [OfflineRange]s, and the id to ask for the next after; null on the last. */
-@Serializable
-data class OfflineRangesPage(
-    val ranges: List<OfflineRange> = emptyList(),
-    val next: Long? = null,
-)
-
-/**
- * Where two or more named streets meet: `street_junctions`, keyed by the OSM
- * node id, which two areas' exports of the same corner agree on.
- */
-@Serializable
-data class OfflineCorner(
-    val id: Long,
-    val lat: Double,
-    val lng: Double,
-    val names: List<String>,
-)
-
-private val OFFLINE_CORNER_LIST = ListSerializer(OfflineCorner.serializer())
-
-fun encodeOfflineCorners(corners: List<OfflineCorner>): String =
-    TracksJson.encodeToString(OFFLINE_CORNER_LIST, corners)
-
-fun decodeOfflineCorners(body: String): List<OfflineCorner> =
-    TracksJson.decodeFromString(OFFLINE_CORNER_LIST, body)
-
-/**
- * What the phone needs to read a query as a category offline, kept beside the
- * points it interprets. The server's own table, sent with every export, so a
- * phrase added there is understood offline from the next download on.
- */
-@Serializable
-data class OfflinePoiVocabulary(
-    val categories: Map<String, List<String>> = emptyMap(),
-    val filler: List<String> = emptyList(),
-)
-
-fun encodeOfflinePoiVocabulary(v: OfflinePoiVocabulary): String =
-    TracksJson.encodeToString(OfflinePoiVocabulary.serializer(), v)
-
-fun decodeOfflinePoiVocabulary(body: String): OfflinePoiVocabulary =
-    TracksJson.decodeFromString(OfflinePoiVocabulary.serializer(), body)
-
-/**
- * One named place, as compact as the export gets.
- *
- * [id] is `poi_search`'s own primary key — carried so the phone can
- * de-duplicate a point that two overlapping region downloads both cover,
- * something a plain name-and-position pair cannot do reliably on its own.
- */
-@Serializable
-data class OfflinePoi(
-    val id: Long,
-    val name: String,
-    val kind: String? = null,
-    val lat: Double,
-    val lng: Double,
-    /** `kind_detail`, sent only where it says more than [kind]: "pizza" under "restaurant". */
-    val detail: String? = null,
-)
-
-/**
- * `:app` stores this list itself — see [com.tracks.app.map.OfflinePoiData] —
- * but does not depend on `kotlinx-serialization-json` directly, the same
- * boundary [com.tracks.core.sync.OfflineRepository] draws for the encrypted
- * mirror's documents. These two keep the concrete [Json] type inside `:core`
- * so the app-layer class only ever handles plain [String].
- */
-private val OFFLINE_POI_LIST = ListSerializer(OfflinePoi.serializer())
-
-fun encodeOfflinePoi(points: List<OfflinePoi>): String =
-    TracksJson.encodeToString(OFFLINE_POI_LIST, points)
-
-fun decodeOfflinePoi(body: String): List<OfflinePoi> =
-    TracksJson.decodeFromString(OFFLINE_POI_LIST, body)
-
 /** The body `/maps/route/elevation` wants: just the line. */
 @Serializable
 data class ElevationRequest(
@@ -1231,6 +1079,12 @@ data class PackManifest(
     val cells: List<PackCell> = emptyList(),
     val shared: Map<String, PackEntry> = emptyMap(),
     @SerialName("total_bytes") val totalBytes: Long = 0,
+    /**
+     * An area under the box is still being indexed for search on the server,
+     * so its cells offer no search pack yet: ask again on a later run. False
+     * from a server older than search packs, which offers none.
+     */
+    val pending: Boolean = false,
 )
 
 @Serializable

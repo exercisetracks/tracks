@@ -62,6 +62,15 @@ val TracksJson: Json = Json {
  */
 const val CLIENT_API_VERSION: Int = 2
 
+/**
+ * The search pack layout this phone reads: the server's
+ * `search_packs.FORMAT` (backend/app/services/search_packs.py), sent with
+ * every manifest so it offers only packs laid out this way. Bump with the
+ * reader (com.tracks.app.map.OfflineSearch) when the server's moves; the
+ * phone's test reads the server's fixture pack, which says its format.
+ */
+const val SEARCH_PACK_FORMAT: Int = 1
+
 /** See [TracksClient]'s `clientVersion`. */
 const val CLIENT_VERSION_HEADER = "X-Tracks-Client"
 const val INSTALL_HEADER = "X-Tracks-Install"
@@ -1497,47 +1506,6 @@ class TracksClient(
         }
 
     /**
-     * Everything named in [bbox], for a phone to index and search for itself.
-     *
-     * The server refuses a box wider than a few degrees per side — see the
-     * endpoint's own note — so a caller downloading a large region should
-     * expect this to fail for it exactly as [routingDataManifest] already
-     * does, and treat it the same non-fatal way.
-     */
-    suspend fun offlinePoi(
-        west: Double,
-        south: Double,
-        east: Double,
-        north: Double,
-    ): OfflinePoiExport = request { token ->
-        http.get(url(Endpoints.POI_OFFLINE)) {
-            bearer(token)
-            parameter("bbox", "$west,$south,$east,$north")
-        }
-    }
-
-    /**
-     * One page of the Census Bureau's blocks in a bbox: the first with
-     * [after] 0, then each next with the page's [OfflineRangesPage.next],
-     * until that is null. The same 3° cap as [offlinePoi]. A server from
-     * before the blocks answers 404 ([ServerErrorException]), which means
-     * none, not a failure.
-     */
-    suspend fun offlineRanges(
-        west: Double,
-        south: Double,
-        east: Double,
-        north: Double,
-        after: Long = 0,
-    ): OfflineRangesPage = request { token ->
-        http.get(url(Endpoints.POI_OFFLINE_RANGES)) {
-            bearer(token)
-            parameter("bbox", "$west,$south,$east,$north")
-            parameter("after", after)
-        }
-    }
-
-    /**
      * Snap a line through [coordinates] onto real trails and paths.
      *
      * BRouter's answer, passed through as the GeoJSON text it is. Its
@@ -1659,11 +1627,19 @@ class TracksClient(
         }
     }
 
-    /** The packs that would hold `bbox` offline, and their sizes. */
+    /**
+     * The packs that would hold `bbox` offline, and their sizes: the map's,
+     * and each cell's search pack. Those the server offers only to a phone
+     * that says which layout it reads ([SEARCH_PACK_FORMAT]): one from
+     * before them would fetch files it cannot read, and one reading another
+     * layout would misread them. A server that builds another is offered as
+     * none, and search goes through it.
+     */
     suspend fun packManifest(bbox: String): PackManifest = request { token ->
         http.get(url(Endpoints.PACK_MANIFEST)) {
             bearer(token)
             parameter("bbox", bbox)
+            parameter("search", SEARCH_PACK_FORMAT)
         }
     }
 

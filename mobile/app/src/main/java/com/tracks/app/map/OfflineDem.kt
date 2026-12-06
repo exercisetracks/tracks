@@ -96,8 +96,8 @@ class OfflineDem(
      * same ground five times. One point tapped inside the region always finds
      * its z12 tile first and never reaches the coarser levels at all.
      *
-     * Best-effort per tile, like [com.tracks.app.map.OfflineRoutingData] and
-     * [com.tracks.app.map.OfflinePoiData]: a tile the server has nothing for,
+     * Best-effort per tile, like [com.tracks.app.map.OfflineRoutingData]'s
+     * download: a tile the server has nothing for,
      * or a phone that loses signal partway through, costs a gap in coverage
      * rather than the region's basemap.
      */

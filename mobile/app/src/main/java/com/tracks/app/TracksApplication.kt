@@ -1038,6 +1038,9 @@ class AppContainer(private val context: Context) {
     private val packScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     fun watchPacksForConnectivity() {
+        // What 1.10.0 and earlier built for offline search on the phone;
+        // search packs replace it (OfflineSearch.forgetOldIndex).
+        packScope.launch { runCatching { com.tracks.app.map.OfflineSearch.forgetOldIndex(context) } }
         packScope.launch {
             packs.state.collect { s ->
                 if (s.packs.values.any { it.file != null }) {
@@ -1088,17 +1091,15 @@ class AppContainer(private val context: Context) {
     }
 
     /**
-     * The phone's own gazetteer, for places inside a downloaded region. Lazy
-     * for the same reason [tiles]/[routingData] are: a user who never
-     * downloads a region should not pay for opening this file.
+     * Search with no signal, read from the search packs held. Lazy for the
+     * same reason [tiles]/[routingData] are: a user who never downloads a
+     * region should not pay for it.
      */
-    private val offlinePoi: com.tracks.app.map.OfflinePoiData by lazy {
-        com.tracks.app.map.OfflinePoiData(context)
+    val offlineSearch: com.tracks.app.map.OfflineSearch by lazy {
+        com.tracks.app.map.OfflineSearch { packs.searchPacks() }
     }
 
-    fun offlinePoiData(): com.tracks.app.map.OfflinePoiData = offlinePoi
-
-    /** Point elevation with no server to ask. Lazy for the same reason as [offlinePoi]. */
+    /** Point elevation with no server to ask. Lazy for the same reason as [offlineSearch]. */
     private val dem: com.tracks.app.map.OfflineDem by lazy {
         com.tracks.app.map.OfflineDem(context) { packs }
     }

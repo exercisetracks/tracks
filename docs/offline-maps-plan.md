@@ -133,7 +133,11 @@ bookkeeping, and a file written whole and renamed needs no schema migration.
 - **An OkHttp interceptor** serves `/api/tiles/...` from local packs and falls
   through to the network. To verify on a device: MapLibre's offline gating
   (`setConnected`), and the basemap z13–15 blank (F24).
-- **Readers.** Offline DEM and POI search read the packs. Routing keeps `rd5`.
+- **Readers.** Offline DEM and search read the packs. Search has packs of
+  its own: each cell's places, corners, house numbers and blocks as a
+  read-only SQLite file, and the category table as `shared/search`, built
+  by the server (`search_packs.py`) and only read on the phone
+  (`OfflineSearch`). Routing keeps `rd5`.
 - **Migration.** Existing MapLibre regions become areas and are re-saved as
   packs. Once nothing uses them, the old offline database is reset and
   `OfflineTiles`, `PendingRegions`, `MapDownloadService` and `BeyondPhone`

@@ -65,16 +65,18 @@ class PackStore(private val context: Context) {
         /** The server area it came from, when there is one (for the list). */
         val serverId: Int? = null,
         /**
-         * The [ROUTING_VERSION] and [PLACES_VERSION] its routing data and
-         * offline search index were last fetched at; 0 is never. Versions
-         * rather than a flag, so a change to what is fetched (places by
-         * category, 2026-12) reaches areas saved before it. Kept apart so a
-         * failing one does not fetch the other again on every run.
+         * The [ROUTING_VERSION] its routing data was last fetched at, and the
+         * [PLACES_VERSION] its search packs were last taken in at (from a
+         * manifest that offered them all); 0 is never. Versions rather than
+         * a flag, so a change to what is fetched reaches areas saved before
+         * it. Kept apart so a failing one does not fetch the other again on
+         * every run.
          */
         val routingVersion: Int = 0,
         val placesVersion: Int = 0,
     ) {
-        val extrasDue: Boolean get() = routingVersion < ROUTING_VERSION || placesVersion < PLACES_VERSION
+        val routingDue: Boolean get() = routingVersion < ROUTING_VERSION
+        val searchDue: Boolean get() = placesVersion < PLACES_VERSION
     }
 
     enum class State { QUEUED, DOWNLOADING, READY, FAILED }
@@ -162,6 +164,7 @@ class PackStore(private val context: Context) {
         val area = Area(
             id = UUID.randomUUID().toString(), name = name, bbox = bbox,
             cells = manifest.cells.map { it.cell }, createdAt = System.currentTimeMillis(), serverId = serverId,
+            placesVersion = if (offersAllSearch(manifest)) PLACES_VERSION else 0,
         )
         update { s -> s.copy(areas = s.areas + area, packs = merged(s.packs, manifest)) }
         return area
@@ -195,13 +198,52 @@ class PackStore(private val context: Context) {
         s.copy(areas = s.areas.map { if (it.id == id) it.copy(routingVersion = ROUTING_VERSION) else it })
     }
 
-    fun markPlaces(id: String) = update { s ->
-        s.copy(areas = s.areas.map { if (it.id == id) it.copy(placesVersion = PLACES_VERSION) else it })
+    /**
+     * Take in an area's search packs from a fresh manifest of it, and only
+     * those: the rest of a manifest is an update the person is asked about
+     * (RegionsViewModel.applyUpdates), but search packs are part of what the
+     * area already is. For an area saved before them, or while the server
+     * was still indexing its ground. The area is done once the manifest
+     * offered them all; until then the job asks again on its next run.
+     */
+    fun adoptSearch(id: String, manifest: PackManifest) = update { s ->
+        val area = s.areas.firstOrNull { it.id == id } ?: return@update s
+        val search = manifest.copy(
+            cells = manifest.cells.filter { it.cell in area.cells }
+                .map { c -> c.copy(layers = c.layers.filterKeys { it == SEARCH }) },
+            shared = manifest.shared.filterKeys { it == SEARCH },
+        )
+        val done = offersAllSearch(manifest)
+        s.copy(
+            areas = s.areas.map { if (it.id == id && done) it.copy(placesVersion = PLACES_VERSION) else it },
+            packs = merged(s.packs, search),
+        )
     }
 
-    /** Areas whose maps are all in but whose routing data or places are not. */
-    fun extrasDue(): List<Area> = _state.value.let { s ->
-        s.areas.filter { it.extrasDue && s.packsFor(it).all { p -> p.current } }
+    /** Areas whose search packs are still to be taken in ([adoptSearch]). */
+    fun searchDue(): List<Area> = _state.value.areas.filter { it.searchDue }
+
+    /** Areas whose maps are all in but whose routing data is not. */
+    fun routingDue(): List<Area> = _state.value.let { s ->
+        s.areas.filter { it.routingDue && s.packsFor(it).all { p -> p.current } }
+    }
+
+    /** Whether the download job has anything to do beyond fetching packs. */
+    fun extrasDue(): Boolean = searchDue().isNotEmpty() || routingDue().isNotEmpty()
+
+    /**
+     * The search packs held, for [com.tracks.app.map.OfflineSearch]: those
+     * with a file, an older version included until its newer one lands.
+     */
+    fun searchPacks(): com.tracks.app.map.OfflineSearch.Held = _state.value.packs.let { packs ->
+        com.tracks.app.map.OfflineSearch.Held(
+            cells = packs.values.filter { it.file != null && it.key.endsWith("/$SEARCH") && !it.key.startsWith("shared/") }
+                .map { p ->
+                    val (_, x, y) = cellOf(p.key).split("/").map(String::toInt)
+                    com.tracks.app.map.OfflineSearch.Cell(x, y, File(p.file!!))
+                },
+            shared = packs["shared/$SEARCH"]?.file?.let(::File),
+        )
     }
 
     fun setSettings(transform: (Settings) -> Settings) = update { s -> s.copy(settings = transform(s.settings)) }
@@ -209,7 +251,11 @@ class PackStore(private val context: Context) {
     // ── Pack lifecycle (the downloader's half) ───────────────────────────────
 
     fun destination(p: Pack): File {
-        val ext = if (p.key == "shared/assets") "zip" else "pmtiles"
+        val ext = when {
+            p.key == "shared/assets" -> "zip"
+            isSearch(p.key) -> "sqlite"
+            else -> "pmtiles"
+        }
         return File(root(), "${p.key}.${p.version}.$ext")
     }
 
@@ -354,12 +400,17 @@ class PackStore(private val context: Context) {
 
     /**
      * Startup check: a pack whose file is gone (SD card out, files cleared) or
-     * is not a PMTiles archive any more is queued again rather than served.
+     * is not what its kind of pack is any more (a PMTiles archive, a SQLite
+     * database) is queued again rather than served.
      */
     fun verifyFiles() = update { s ->
         s.copy(packs = s.packs.mapValues { (_, p) ->
             val f = p.file?.let(::File)
-            val ok = f != null && f.exists() && f.length() == p.fileBytes && (p.key == "shared/assets" || looksLikePmTiles(f))
+            val ok = f != null && f.exists() && f.length() == p.fileBytes && when {
+                p.key == "shared/assets" -> true
+                isSearch(p.key) -> startsWith(f, SQLITE_HEADER)
+                else -> startsWith(f, PMTILES_HEADER)
+            }
             if (p.file != null && !ok) p.copy(state = State.QUEUED, file = null, fileVersion = null, fileBytes = 0, done = 0) else p
         })
     }
@@ -450,13 +501,15 @@ class PackStore(private val context: Context) {
         const val ROUTING_VERSION = 2
 
         /**
-         * Bump to fetch every area's places again: 1 is places with their
-         * categories, 2 adds street corners, 3 adds house numbers and the
-         * cafes, parks and fuel a server restart used to drop from the index,
-         * 4 adds the Census Bureau's blocks in the United States
-         * (OfflineRanges), which place a number nobody mapped.
+         * Bump to take in every area's search packs again ([adoptSearch]).
+         * 1 to 4 were the JSON exports and blocks database the phone merged
+         * and built itself, before search packs; 5 is the search packs the
+         * server builds (OfflineSearch), which replace them.
          */
-        const val PLACES_VERSION = 4
+        const val PLACES_VERSION = 5
+
+        /** The layer, and the shared pack, a cell's search data comes in. */
+        const val SEARCH = "search"
         private const val OPEN_FILES = 48
         const val MAX_FAILURES = 5
 
@@ -469,10 +522,24 @@ class PackStore(private val context: Context) {
 
         private fun JSONObject.optStringOrNull(name: String): String? = if (isNull(name)) null else getString(name)
 
-        private fun looksLikePmTiles(f: File): Boolean = runCatching {
-            val head = ByteArray(7)
-            f.inputStream().use { it.read(head) == 7 && String(head, Charsets.US_ASCII) == "PMTiles" }
+        private val PMTILES_HEADER = "PMTiles".toByteArray(Charsets.US_ASCII)
+        private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+
+        private fun startsWith(f: File, header: ByteArray): Boolean = runCatching {
+            val head = ByteArray(header.size)
+            f.inputStream().use { it.read(head) == header.size && head.contentEquals(header) }
         }.getOrDefault(false)
+
+        /** A cell's search pack ("8/x/y/search") or the shared one ("shared/search"). */
+        internal fun isSearch(key: String): Boolean = key.endsWith("/$SEARCH")
+
+        /**
+         * Whether [manifest] offered the search packs of every cell it names:
+         * none still being indexed, and a server that builds them at all
+         * (one from before them offers no shared search pack).
+         */
+        private fun offersAllSearch(manifest: PackManifest): Boolean =
+            !manifest.pending && manifest.shared.containsKey(SEARCH)
 
         /** Every pack a manifest names, merged over what is held. */
         internal fun merged(held: Map<String, Pack>, manifest: PackManifest): Map<String, Pack> {

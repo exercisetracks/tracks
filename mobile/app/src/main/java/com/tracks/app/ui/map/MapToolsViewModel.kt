@@ -858,7 +858,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
      */
     /**
      * The server's gazetteer first, and the phone's own downloaded copy —
-     * see [com.tracks.app.map.OfflinePoiData] — only when that could not be
+     * see [com.tracks.app.map.OfflineSearch] — only when that could not be
      * reached at all. Live full-text and trigram search beats a substring
      * match whenever there is a network to ask, so the fallback triggers on
      * failure rather than on an empty result: a query that genuinely has no
@@ -882,7 +882,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
             val online = runCatching {
                 container.client().searchPoiDetailed(query, near?.latitude, near?.longitude, view?.let(::boxOf))
             }.getOrNull()
-            val found = online ?: container.offlinePoiData().search(query, near?.latitude, near?.longitude)
+            val found = online ?: container.offlineSearch.search(query, near?.latitude, near?.longitude)
             _state.update { it.copy(searching = false, searchResults = found.hits, searchCategory = found.category) }
             // A category is a request to see them, so they are pinned at once,
             // under the sheet, rather than behind a second button; and the
@@ -918,7 +918,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
             )
             val online = if (local) null
                 else runCatching { container.client().searchPoiInView(query, w, s, e, n) }.getOrNull()
-            val found = online ?: container.offlinePoiData().inView(query, w, s, e, n)
+            val found = online ?: container.offlineSearch.inView(query, w, s, e, n)
             val category = found.category
             _state.update {
                 it.copy(

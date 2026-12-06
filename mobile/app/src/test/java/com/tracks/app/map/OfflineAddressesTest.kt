@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.tracks.app.map
 
-import com.tracks.core.api.OfflineAddress
-import com.tracks.core.api.OfflineCorner
-import com.tracks.core.api.OfflineRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,23 +18,23 @@ class OfflineAddressesTest {
     private var nextId = 0L
 
     private fun house(number: String, street: String, lat: Double, lng: Double, city: String? = null) =
-        OfflineAddresses.Tokenised(OfflineAddress(++nextId, number, street, city, lat, lng))
+        OfflineAddress(++nextId, number, street, city, lat, lng)
 
     private fun find(
-        houses: List<OfflineAddresses.Tokenised>,
+        houses: List<OfflineAddress>,
         query: String,
-        blocks: OfflineAddresses.Blocks = OfflineAddresses.NO_BLOCKS,
-    ) = OfflineAddresses.find(houses, blocks, OfflineAddresses.splitAddress(query)!!, 40.0, -150.27, 10)
+        blocks: List<OfflineRange> = emptyList(),
+    ) = OfflineAddresses.find(ListGround(houses, blocks = blocks), OfflineAddresses.splitAddress(query)!!, 40.0, -150.27, 10)
 
     private fun corner(lat: Double, lng: Double, vararg names: String) =
-        OfflineCorners.Tokenised(OfflineCorner(++nextId, lat, lng, names.toList()))
+        OfflineCorner(++nextId, lat, lng, names.toList())
 
     private fun street(
-        houses: List<OfflineAddresses.Tokenised>,
-        corners: List<OfflineCorners.Tokenised>,
+        houses: List<OfflineAddress>,
+        corners: List<OfflineCorner>,
         query: String,
-        blocks: OfflineAddresses.Blocks = OfflineAddresses.NO_BLOCKS,
-    ) = OfflineAddresses.street(houses, corners, blocks, OfflineAddresses.splitAddress(query)!!, 40.0, -150.27, 10)
+        blocks: List<OfflineRange> = emptyList(),
+    ) = OfflineAddresses.street(ListGround(houses, corners, blocks), OfflineAddresses.splitAddress(query)!!, 40.0, -150.27, 10)
 
     /** A Census block along [line] ((lng, lat) points), with its middle worked out as the server does. */
     private fun block(
@@ -51,16 +48,7 @@ class OfflineAddressesTest {
             left?.first, left?.second, left?.third, right?.first, right?.second, right?.third)
     }
 
-    /** Blocks read as the store reads them: by their street's words, then by range on either side. */
-    private fun blocks(vararg blocks: OfflineRange) = OfflineAddresses.Blocks { words, exactly, value, _, _, limit ->
-        blocks.filter { b ->
-            val named = OfflineCorners.words(b.street)
-            (if (exactly) named == words else named.containsAll(words)) && (value == null || holds(b, value))
-        }.take(limit)
-    }
-
-    private fun holds(b: OfflineRange, value: Int) = listOf(b.leftFrom to b.leftTo, b.rightFrom to b.rightTo)
-        .any { (first, last) -> first != null && last != null && value in minOf(first, last)..maxOf(first, last) }
+    private fun blocks(vararg blocks: OfflineRange) = blocks.toList()
 
     /** (lng, lat) points as an encoded polyline, as the server's `encode_line` writes one. */
     private fun encode(points: List<Pair<Double, Double>>): String {

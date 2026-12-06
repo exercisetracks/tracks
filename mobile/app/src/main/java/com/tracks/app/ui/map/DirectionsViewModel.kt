@@ -153,7 +153,7 @@ class DirectionsViewModel(internal val container: AppContainer) : ViewModel() {
         searching = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
             val online = runCatching { container.client().searchPoiDetailed(query, nearLat, nearLng, view?.let(::boxOf)) }.getOrNull()
-            val found = online ?: runCatching { container.offlinePoiData().search(query, nearLat, nearLng) }.getOrNull()
+            val found = online ?: runCatching { container.offlineSearch.search(query, nearLat, nearLng) }.getOrNull()
             _state.update { s ->
                 val e = s.editing?.takeIf { it.index == editing.index && it.query == query } ?: return@update s
                 s.copy(editing = e.copy(hits = found?.hits.orEmpty(), searching = false))

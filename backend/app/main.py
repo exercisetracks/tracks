@@ -250,6 +250,14 @@ def _create_postgres_indexes() -> None:
         # buffers -> 876. It costs ~100 MB and replaces the 54 MB btree below.
         "CREATE INDEX IF NOT EXISTS idx_poi_search_geo "
         "ON poi_search USING gist (min_zoom, point(lng, lat))",
+        # The street tables by position, as idx_poi_search_geo: a phone's
+        # search pack is one map cell's rows (services/search_packs), and its
+        # estimate is a count over the cells of an area. Without these each
+        # was a scan of every house number the server holds, seconds a cell
+        # where a city's cell itself takes one; measured on 2.5 million.
+        "CREATE INDEX IF NOT EXISTS idx_street_junctions_geo ON street_junctions USING gist (point(lng, lat))",
+        "CREATE INDEX IF NOT EXISTS idx_street_addresses_geo ON street_addresses USING gist (point(lng, lat))",
+        "CREATE INDEX IF NOT EXISTS idx_address_ranges_geo ON address_ranges USING gist (point(lng, lat))",
         # Superseded by idx_poi_search_geo. Every bbox query now expresses
         # itself as a containment test, which a btree cannot serve at all.
         "DROP INDEX IF EXISTS idx_poi_search_lat_lng",

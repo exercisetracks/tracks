@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.tracks.app.map
 
-import com.tracks.core.api.OfflineCorner
 import com.tracks.core.spec.STREET_ABBREVIATIONS
 import com.tracks.core.spec.STREET_DIRECTIONS
 import com.tracks.core.spec.STREET_TYPES
@@ -10,16 +9,15 @@ import kotlin.math.cos
 
 /**
  * Street-corner search with no server: "Intersection of High St and Monroe
- * Ave" against the corners downloaded with an area.
+ * Ave" against the corners in the search packs held ([OfflineGround]).
  *
  * A port of the server's two halves, which must agree with it or a corner is
  * found online and not offline: [splitIntersection] is
  * `query_shapes.split_intersection` (backend/app/routes/poi/query_shapes.py)
  * and [streetTokens] is `streets.street_tokens` (backend/app/routes/poi/streets.py).
- * The server stores tokens; the phone is sent names and tokenises them here,
- * so the export stays the size of the names alone. The word tables are the
- * server's own, generated from spec/street_words.yaml, so both read a name
- * the same way.
+ * The server stores each corner's words in its pack, worked out with the
+ * same word tables (generated from spec/street_words.yaml); the phone works
+ * out only the words of what was typed, so both read a name the same way.
  */
 internal object OfflineCorners {
 
@@ -51,7 +49,7 @@ internal object OfflineCorners {
      * Main" is not a corner.
      */
     fun find(
-        corners: List<Tokenised>,
+        ground: OfflineGround,
         first: String,
         second: String,
         nearLat: Double?,
@@ -61,30 +59,25 @@ internal object OfflineCorners {
         val a = streetTokens(first).map(::matchWord)
         val b = streetTokens(second).map(::matchWord)
         if (a.isEmpty() || b.isEmpty() || a.toSet() == b.toSet()) return emptyList()
-        val found = corners.filter { it.tokens.containsAll(a) && it.tokens.containsAll(b) }
+        val found = ground.corners((a + b).toSet())
         val ordered = if (nearLat != null && nearLng != null) {
             val k = cos(Math.toRadians(nearLat))
-            found.sortedBy { val dx = (it.corner.lng - nearLng) * k; val dy = it.corner.lat - nearLat; dx * dx + dy * dy }
-        } else found.sortedBy { it.corner.id }
-        return ordered.take(limit).map { it.corner }
+            found.sortedBy { val dx = (it.lng - nearLng) * k; val dy = it.lat - nearLat; dx * dx + dy * dy }
+        } else found.sortedBy { it.id }
+        return ordered.take(limit)
     }
 
     /** A street name's words as they are compared: "N Juniper Holw" → {north, juniper, hollow}. */
     fun words(name: String): Set<String> = streetTokens(name).map(::matchWord).toSet()
-
-    /** A corner with its names' words worked out once, not on every search. */
-    class Tokenised(val corner: OfflineCorner) {
-        val tokens: Set<String> = corner.names.flatMap(::words).toSet()
-    }
 
     /**
      * A street word as it is compared: a directional written out, so "N"
      * and "North" are one word ("1234 N Juniper St" is North Juniper
      * Street, as the map spells it), and a word the Census Bureau writes
      * short ("Juniper Holw", "Co Rd 30", "Mt Vernon Ave") written out too.
-     * The server stores its words and so matches either spelling
-     * (`streets.word_options`); the phone works out its words as it loads,
-     * and writes both sides one way. North and South stay apart.
+     * The server matches either spelling online (`streets.word_options`);
+     * a search pack stores each street's words written this way, and the
+     * phone writes what was typed the same way. North and South stay apart.
      */
     fun matchWord(word: String): String = STREET_DIRECTIONS[word] ?: STREET_ABBREVIATIONS[word] ?: word
 

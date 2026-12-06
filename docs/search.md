@@ -136,12 +136,14 @@ a long street is one. A town named after a comma that the gazetteer knows
 keeps the street to that town's reach, doubled, because a postal town's
 addresses run on past the place itself.
 
-The phone answers the same offline (`OfflineAddresses`), from the houses,
-corners and blocks that came down with each area it downloaded. The blocks
-are kept in a database of their own (`OfflineRanges`) and read a street at
-a time, since one area can hold hundreds of thousands. The phone carries no towns or
-postcodes, so it offers a street by nearness alone, and does not hold a
-block to the town or postcode named.
+The phone answers the same offline (`OfflineAddresses`), from the search
+packs that come down with each area it saves: one read-only SQLite file
+per map cell, built by the server (`services/search_packs.py`), holding
+the cell's places, corners, houses and blocks, with each street's words
+already worked out. The phone builds nothing; it reads the packs side by
+side and works out only the words of what was typed (`OfflineSearch`).
+The phone carries no towns or postcodes, so it offers a street by nearness
+alone, and does not hold a block to the town or postcode named.
 
 ## Somewhere else: "cafes in LA"
 

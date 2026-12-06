@@ -84,7 +84,7 @@ internal class TracksCarSession : Session() {
                 // As the phone's map searches: the server's full search when
                 // it answers, the downloaded gazetteer when it cannot.
                 runCatching { container.client().searchPoiDetailed(q, lat, lng) }.getOrNull()
-                    ?: container.offlinePoiData().search(q, lat, lng)
+                    ?: container.offlineSearch.search(q, lat, lng)
             },
             route = { stops, mode -> container.directions.route(stops.map { listOf(it.lng, it.lat) }, mode) },
             start = { answer, stops, mode ->

@@ -53,7 +53,8 @@ object Endpoints {
     const val REGION_DOWNLOAD = "/maps/regions/download"
     const val REGION_ESTIMATE = "/maps/regions/estimate"
     const val REGION_SUGGEST_NAME = "/maps/regions/suggest-name"
-    // Map packs: the files a phone stores an area in (see PackManifest).
+    // Map packs: the files a phone stores an area in (see PackManifest),
+    // offline search among them (the server's services/search_packs.py).
     const val PACK_MANIFEST = "/maps/packs/manifest"
 
     // Inspecting a point, finding a place, and snapping a line to real trails.
@@ -64,23 +65,6 @@ object Endpoints {
     // /maps/point/hourly for phones on older releases.
     const val POI_SEARCH = "/maps/poi/search"
 
-    /**
-     * Every named place in a bbox, compact — what a phone downloads once
-     * alongside a region so [TracksClient.searchPoi] has a local fallback
-     * with no gazetteer to ask. See [ROUTE_OFFLINE_MANIFEST] for the sibling
-     * this mirrors, and its own doc comment for why this is one request
-     * rather than a manifest of its own: there is no pre-built grid of files
-     * to diff against here, only a live query capped to a small area.
-     */
-    const val POI_OFFLINE = "/maps/poi/offline"
-
-    /**
-     * The Census Bureau's blocks in a bbox, a page at a time, for placing a
-     * house number nobody mapped with no server to ask. Apart from
-     * [POI_OFFLINE] because an area can hold hundreds of thousands: no single
-     * answer should hold them.
-     */
-    const val POI_OFFLINE_RANGES = "/maps/poi/offline/ranges"
     const val COURSES = "/maps/courses"
     const val COURSES_GEOJSON = "/maps/courses/geojson"
     const val COURSES_IMPORT = "/maps/courses/import"
@@ -289,7 +273,7 @@ object Endpoints {
         HEATMAP, TRACKS_GEOJSON, MAP_STYLE, MAP_BACKDROP,
         REGIONS, REGION_BY_ID, REGION_PROGRESS, REGION_DOWNLOAD,
         REGION_ESTIMATE, REGION_SUGGEST_NAME, PACK_MANIFEST,
-        MAP_POINT, POI_SEARCH, POI_OFFLINE, POI_OFFLINE_RANGES, ROUTE_SNAP, ROUTE_DIRECTIONS, ROUTE_PACE,
+        MAP_POINT, POI_SEARCH, ROUTE_SNAP, ROUTE_DIRECTIONS, ROUTE_PACE,
         ROUTE_ELEVATION,
         COURSES, WAYPOINTS,
         ROUTE_OFFLINE_MANIFEST, ROUTE_OFFLINE_SEGMENT, ROUTE_OFFLINE_PROFILE,

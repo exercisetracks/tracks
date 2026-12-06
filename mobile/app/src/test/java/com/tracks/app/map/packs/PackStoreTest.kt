@@ -203,10 +203,10 @@ class PackStoreTest {
     /**
      * An area saved before places were versioned had `"extras": true` even
      * when a state-sized box had been refused both; reading that as done
-     * would leave it without offline search for good.
+     * would leave it without routing or offline search for good.
      */
     @Test
-    fun an_area_marked_done_by_the_old_flag_fetches_its_routing_and_places_again() = runBlocking {
+    fun an_area_marked_done_by_the_old_flag_is_due_its_routing_and_search_again() = runBlocking {
         store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/4" to "v1"))
         assertTrue(downloader(FakeServer(fixture.readBytes(), sha(fixture.readBytes()))).run())
         val registry = File(ApplicationProvider.getApplicationContext<Application>().filesDir, "map-packs.json")
@@ -215,20 +215,122 @@ class PackStoreTest {
 
         val again = PackStore(ApplicationProvider.getApplicationContext<Application>())
 
-        assertEquals(listOf("A"), again.extrasDue().map { it.name })
+        assertEquals(listOf("A"), again.routingDue().map { it.name })
+        assertEquals(listOf("A"), again.searchDue().map { it.name })
     }
 
     @Test
-    fun an_area_is_due_its_extras_only_once_its_maps_are_in_and_until_both_are_fetched() = runBlocking {
+    fun an_area_is_due_its_routing_only_once_its_maps_are_in_and_until_it_is_fetched() = runBlocking {
         val area = store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/4" to "v1"))
-        assertTrue("its maps are still to come", store.extrasDue().isEmpty())
+        assertTrue("its maps are still to come", store.routingDue().isEmpty())
         assertTrue(downloader(FakeServer(fixture.readBytes(), sha(fixture.readBytes()))).run())
-        assertEquals(1, store.extrasDue().size)
+        assertEquals(1, store.routingDue().size)
 
         store.markRouted(area.id)
-        assertEquals("places are still missing", 1, store.extrasDue().size)
-        store.markPlaces(area.id)
-        assertTrue(store.extrasDue().isEmpty())
+        assertTrue(store.routingDue().isEmpty())
+    }
+
+    /** [manifest], with a search pack for each of [cells] and the shared one. */
+    private fun withSearch(m: PackManifest, vararg cells: String, version: String = "q1") = m.copy(
+        cells = m.cells.map { c ->
+            if (c.cell in cells) c.copy(layers = c.layers + ("search" to searchEntry("${c.cell}/search", version))) else c
+        } + cells.filter { cell -> m.cells.none { it.cell == cell } }.map { cell ->
+            PackCell(cell, covered = true, layers = mapOf("search" to searchEntry("$cell/search", version)))
+        },
+        shared = m.shared + ("search" to searchEntry("shared/search", version)),
+    )
+
+    private fun searchEntry(key: String, v: String) = PackEntry(v, 64, null, "/api/maps/packs/$key?v=$v")
+
+    @Test
+    fun an_area_saved_with_its_search_packs_offered_is_not_due_them() {
+        store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), withSearch(manifest("8/4/4" to "v1"), "8/4/4"))
+        assertTrue(store.searchDue().isEmpty())
+        assertEquals(PackStore.State.QUEUED, store.state.value.packs.getValue("8/4/4/search").state)
+        assertNotNull(store.state.value.packs["shared/search"])
+    }
+
+    /**
+     * Its cells offered no search pack while the server indexed them; were
+     * the area taken as done, they would never be asked for again.
+     */
+    @Test
+    fun an_area_saved_while_its_ground_was_indexed_takes_in_its_search_packs_later() {
+        val area = store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0),
+            manifest("8/4/4" to "v1").copy(pending = true, shared = mapOf("search" to searchEntry("shared/search", "q1"))))
+        assertEquals(listOf("A"), store.searchDue().map { it.name })
+
+        store.adoptSearch(area.id, withSearch(manifest("8/4/4" to "v1"), "8/4/4"))
+
+        assertTrue(store.searchDue().isEmpty())
+        assertEquals("q1", store.state.value.packs.getValue("8/4/4/search").version)
+    }
+
+    /**
+     * The rest of a manifest is an update the person is asked about; taking
+     * in search packs must not apply it behind their back, nor add packs
+     * for cells the area does not cover.
+     */
+    @Test
+    fun taking_in_search_packs_takes_nothing_else() {
+        val area = store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/4" to "v1"))
+        val newer = withSearch(manifest("8/4/4" to "v2", shared = "s2"), "8/4/4", "8/9/9")
+
+        store.adoptSearch(area.id, newer)
+
+        val packs = store.state.value.packs
+        assertEquals("v1", packs.getValue("8/4/4/basemap").version)
+        assertEquals("s1", packs.getValue("shared/world").version)
+        assertNotNull(packs["8/4/4/search"])
+        assertNull("not this area's cell", packs["8/9/9/search"])
+        assertNotNull(packs["shared/search"])
+    }
+
+    /** A server from before search packs offers none: when it is updated, they come. */
+    @Test
+    fun an_area_stays_due_its_search_packs_while_the_server_offers_none() {
+        val area = store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), manifest("8/4/4" to "v1"))
+        assertEquals(1, store.searchDue().size)
+        store.adoptSearch(area.id, manifest("8/4/4" to "v1"))
+        assertEquals(1, store.searchDue().size)
+        assertTrue(store.extrasDue())
+    }
+
+    @Test
+    fun a_search_pack_is_kept_as_sqlite_and_checked_as_one() {
+        store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), withSearch(manifest("8/4/4" to "v1"), "8/4/4"))
+        val cell = store.state.value.packs.getValue("8/4/4/search")
+        val shared = store.state.value.packs.getValue("shared/search")
+        assertTrue(store.destination(cell).name.endsWith(".sqlite"))
+        assertTrue(store.destination(shared).name.endsWith(".sqlite"))
+
+        val sqlite = "SQLite format 3\u0000".toByteArray() + ByteArray(48)
+        listOf(cell, shared).forEach { p ->
+            val file = store.destination(p).apply { parentFile!!.mkdirs(); writeBytes(sqlite) }
+            store.markReady(p.key, p.version, file)
+        }
+        store.verifyFiles()
+        assertNotNull("a SQLite file is what a search pack is", store.state.value.packs.getValue(cell.key).file)
+
+        store.destination(cell).writeBytes("PMTiles".toByteArray() + ByteArray(sqlite.size - 7))
+        store.verifyFiles()
+        assertNull(store.state.value.packs.getValue(cell.key).file)
+        assertEquals(PackStore.State.QUEUED, store.state.value.packs.getValue(cell.key).state)
+    }
+
+    @Test
+    fun the_search_packs_held_are_listed_with_their_cells() {
+        store.addArea("A", listOf(0.0, 0.0, 1.0, 1.0), withSearch(manifest("8/4/4" to "v1"), "8/4/4"))
+        assertTrue("nothing held yet", store.searchPacks().cells.isEmpty())
+        val packs = store.state.value.packs
+        listOf("8/4/4/search", "shared/search").forEach { key ->
+            val p = packs.getValue(key)
+            store.markReady(key, p.version, store.destination(p).apply { parentFile!!.mkdirs(); writeText("x") })
+        }
+        val held = store.searchPacks()
+        assertEquals(listOf(4 to 4), held.cells.map { it.x to it.y })
+        assertEquals(store.destination(packs.getValue("8/4/4/search")), held.cells.single().file)
+        assertEquals(store.destination(packs.getValue("shared/search")), held.shared)
     }
 
     @Test

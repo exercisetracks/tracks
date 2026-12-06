@@ -2,19 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.tracks.app.map
 
-import com.tracks.core.api.OfflinePoi
-import com.tracks.core.api.OfflinePoiVocabulary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The offline search fallback's ranking and category reading, with no
- * filesystem or server in the way — see [OfflinePoiData.search] for why these
- * are free functions.
+ * The offline search fallback's ranking and category reading, with no pack
+ * or server in the way: see [rankOfflinePoi] for why these are free
+ * functions.
  */
-class OfflinePoiDataTest {
+class OfflineRankingTest {
 
     private fun poi(id: Long, name: String) = OfflinePoi(id = id, name = name, lat = 40.0, lng = -150.0)
 

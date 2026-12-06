@@ -734,7 +734,7 @@ fun SearchSheet(
                 )
 
                 query.isNotBlank() && results.isEmpty() -> Text(
-                    // Offline, the areas saved on the phone answer (OfflinePoiData).
+                    // Offline, the areas saved on the phone answer (OfflineSearch).
                     "Nothing found. Without a connection, only the areas saved on this phone are searched.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

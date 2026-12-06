@@ -189,7 +189,7 @@ Both producers are held to the same goldens.
 - The corner index is rebuilt from that file, area by area.
 - It costs one more streaming osmium pass per extract and a modest file, not a rebuild of any map.
 
-**Offline:** an area's corners go to the phone with its places, in the same `/maps/poi/offline` export and the same chunks. The phone's offline search answers corners as the server does, so "High and Monroe" works with no signal inside downloaded areas.
+**Offline:** an area's corners go to the phone with its places, in each cell's search pack (`search_packs.py`). The phone's offline search answers corners as the server does, so "High and Monroe" works with no signal inside downloaded areas.
 
 **Addresses** (December 2026) follow the same path. A third slim beside each extract keeps everything carrying `addr:housenumber` (`osmium_runner.ensure_addresses`). `street_addresses.build_for_area` stores each house as a point, with a building placed at the middle of its outline, in `street_addresses`.
 - "123 Maple St, Fairview" finds the mapped house (`routes/poi/addresses.py`).

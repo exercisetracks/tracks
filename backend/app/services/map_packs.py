@@ -25,12 +25,18 @@ tiles under it and any number of them sit side by side on a phone.
 | `dem` | 6-12 | planet_dem_z7 z6-7 (the cell's parents) + master_dem z8-12 |
 | `pois` | 8-13 | master_pois (poi_tiles): the map's places, ranked |
 | `publiclands` | 8-12 | master_publiclands: the public lands around the areas (map_store) |
+| `search` | — | Postgres: the cell's places, corners, houses and blocks, as SQLite (search_packs) |
 
 Below z8 a tile spans many cells, so those zooms come as **shared** packs, one
 of each per phone: `world` (basemap z0-7), `world-dem` (terrain z0-5),
 `overlay-low` (overlay z4-7), `publiclands-low` (public lands z4-7), `routes`
-(the long-trail overview), and `assets` (glyphs and sprite, so labels and
-icons draw offline too).
+(the long-trail overview), `assets` (glyphs and sprite, so labels and
+icons draw offline too), and `search` (the category table every cell's
+search shares).
+
+A search pack is not cut from an archive but built from the database
+(search_packs): offline search is the server's work done ahead, so the phone
+only reads it.
 
 The public lands are offered on every cell they reach, like the basemap and
 unlike the other layers: their master holds each parcel that touches an area
@@ -46,9 +52,11 @@ build's digest of the cell's own places (poi_tiles); for the static ones, and
 for the public lands, whose parcels reach past the areas near a cell, the
 source file. A rebuild
 somewhere else does not invalidate a phone's packs for the rest of the
-country. Packs are cut with `pmtiles extract` on first request — seconds each
-— and kept in a size-capped cache (`/map-data/packs`, least recently used
-first out), never as a permanent second copy of the map.
+country. A search pack's version adds what its rows come from: each nearby
+area's search indexes, and the word tables (search_packs). Packs are cut
+with `pmtiles extract` (or built, for search) on first request — seconds
+each — and kept in a size-capped cache (`/map-data/packs`, least recently
+used first out), never as a permanent second copy of the map.
 """
 
 from __future__ import annotations
@@ -70,8 +78,10 @@ from app.services import map_store, region_registry, tile_archives
 logger = logging.getLogger(__name__)
 
 CELL_ZOOM = 8
-CELL_LAYERS = ("basemap", "overlay", "contours", "dem", "pois", "publiclands")
-SHARED = ("world", "world-dem", "overlay-low", "publiclands-low", "routes", "assets")
+CELL_LAYERS = ("basemap", "overlay", "contours", "dem", "pois", "publiclands", "search")
+SHARED = ("world", "world-dem", "overlay-low", "publiclands-low", "routes", "assets", "search")
+# The packs built rather than cut, and so present whatever files are on disk.
+_BUILT = ("assets", "search")
 # The cell layers whose archive is not cut to the installed areas, so they are
 # offered on any cell where it has tiles (see the module docstring).
 _ANYWHERE = ("basemap", "publiclands")
@@ -148,6 +158,12 @@ def cell_version(layer: str, x: int, y: int, areas: list[dict]) -> str:
         parts.append(_file_identity(_planet("planet_dem_z7")))
     if layer == "pois":
         parts.append(_poi_identity(x, y))
+    if layer == "search":
+        # Its rows move with each area's indexes, which a backfill rebuilds
+        # without changing the area, and with the places (poi_tiles' digest).
+        from app.services import search_packs
+        parts += search_packs.version_parts(_areas_near(x, y, areas))
+        parts.append(_poi_identity(x, y))
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 
@@ -169,6 +185,9 @@ def _poi_identity(x: int, y: int) -> str:
 
 
 def shared_version(name: str) -> str:
+    if name == "search":
+        from app.services import search_packs
+        return search_packs.shared_version()
     if name == "assets":
         sources = sorted((map_store.data_dir() / "fonts").rglob("*.pbf")) + \
             sorted((map_store.data_dir() / "sprite").glob("*"))
@@ -190,7 +209,7 @@ def _shared_source(name: str) -> Path:
 
 # ── Manifest ─────────────────────────────────────────────────────────────────
 
-def manifest(bbox: list[float]) -> dict:
+def manifest(bbox: list[float], search: bool = False) -> dict:
     """What a phone needs for `bbox`: its cells' packs and the shared ones.
 
     A cell layer is offered only where the server has it: the basemap
@@ -198,12 +217,20 @@ def manifest(bbox: list[float]) -> dict:
     has tiles, the rest only on installed ground. Sizes are those of the built
     pack when it is cached, else an estimate from the archives' directories —
     exact enough to budget storage with.
+
+    Search packs only when asked for (`search`): a phone from before them
+    keeps every pack a manifest names, and would fetch files it can neither
+    read nor verify, again on every start. A cell whose areas are still
+    being indexed for search is offered none yet, and `pending` says so: the
+    phone asks again later rather than keeping part of one as if it were all.
     """
     from shapely.geometry import box
     areas = [a for a in region_registry.list_active() if a["status"] == "installed"]
     covered = region_registry.coverage()
     dir_cache: dict = {}
     cells = []
+    pending = False
+    search_sizes = _search_estimates(cells_for(bbox), areas) if search else {}
     for x, y in cells_for(bbox):
         cb = box(*cell_bounds(x, y))
         on_ground = covered is not None and covered.intersects(cb)
@@ -221,8 +248,17 @@ def manifest(bbox: list[float]) -> dict:
                 continue
             if layer == "publiclands" and not map_store.master_path(map_store.MASTER_PUBLICLANDS).exists():
                 continue
+            if layer == "search":
+                from app.services import search_packs
+                if not search:
+                    continue
+                if search_packs.pending(_areas_near(x, y, areas)):
+                    pending = True
+                    continue
             v = cell_version(layer, x, y, areas)
-            entry = _entry(f"{CELL_ZOOM}/{x}/{y}/{layer}", v, lambda: _estimate_cell(layer, x, y, dir_cache))
+            estimate = (lambda: search_sizes.get((x, y), 0)) if layer == "search" \
+                else (lambda: _estimate_cell(layer, x, y, dir_cache))
+            entry = _entry(f"{CELL_ZOOM}/{x}/{y}/{layer}", v, estimate)
             # A cell can touch installed ground and still hold none of a
             # layer — trails over open water, a box that only clips its edge.
             # Offered anyway, its pack had nothing to cut, the request was a
@@ -233,12 +269,15 @@ def manifest(bbox: list[float]) -> dict:
                       "covered": on_ground, "layers": layers})
     shared = {}
     for name in SHARED:
-        if name != "assets" and not _shared_source(name).exists():
+        if name not in _BUILT and not _shared_source(name).exists():
+            continue
+        if name == "search" and not search:
             continue
         shared[name] = _entry(f"shared/{name}", shared_version(name), lambda: _estimate_shared(name))
     total = sum(e["bytes"] for c in cells for e in c["layers"].values()) + \
         sum(e["bytes"] for e in shared.values())
-    return {"cell_zoom": CELL_ZOOM, "cells": cells, "shared": shared, "total_bytes": total}
+    return {"cell_zoom": CELL_ZOOM, "cells": cells, "shared": shared, "total_bytes": total,
+            "pending": pending}
 
 
 def _entry(key: str, version: str, estimate) -> dict:
@@ -261,7 +300,34 @@ def _estimate_cell(layer: str, x: int, y: int, cache: dict | None = None) -> int
     return total
 
 
+# Search pack estimates by (x, y, version): counting a state's rows takes
+# seconds, and a version moves only when the cell's areas or indexes do.
+_search_sizes: dict[tuple[int, int, str], int] = {}
+
+
+def _search_estimates(xys: list[tuple[int, int]], areas: list[dict]) -> dict[tuple[int, int], int]:
+    """Bytes each cell's search pack would take, counted once per version
+    (search_packs.estimates), for the cells on installed ground."""
+    from shapely.geometry import box
+    covered = region_registry.coverage()
+    wanted = {(x, y): cell_version("search", x, y, areas) for x, y in xys
+              if covered is not None and covered.intersects(box(*cell_bounds(x, y)))}
+    missing = [xy for xy, v in wanted.items() if (*xy, v) not in _search_sizes]
+    if missing:
+        from app.services import search_packs
+        w = min(cell_bounds(x, y)[0] for x, y in missing)
+        s = min(cell_bounds(x, y)[1] for x, y in missing)
+        e = max(cell_bounds(x, y)[2] for x, y in missing)
+        n = max(cell_bounds(x, y)[3] for x, y in missing)
+        counted = search_packs.estimates((w, s, e, n))
+        for xy in missing:
+            _search_sizes[(*xy, wanted[xy])] = counted.get(xy, 0)
+    return {xy: _search_sizes[(*xy, v)] for xy, v in wanted.items()}
+
+
 def _estimate_shared(name: str) -> int:
+    if name == "search":
+        return 64 << 10
     if name == "assets":
         return sum(p.stat().st_size for p in (map_store.data_dir() / "fonts").rglob("*.pbf")) + \
             sum(p.stat().st_size for p in (map_store.data_dir() / "sprite").glob("*"))
@@ -304,8 +370,11 @@ def _shrunk(b) -> tuple[float, float, float, float]:
     return w + _EPS, s + _EPS, e - _EPS, n - _EPS
 
 
+_SUFFIXES = (".pmtiles", ".zip", ".sqlite")
+
+
 def _path_for(key: str, version: str) -> Path:
-    suffix = ".zip" if key.endswith("/assets") else ".pmtiles"
+    suffix = ".zip" if key.endswith("/assets") else ".sqlite" if key.endswith("/search") else ".pmtiles"
     return packs_dir() / f"{key}.{version}{suffix}"
 
 
@@ -378,6 +447,10 @@ def _build(key: str, out: Path) -> None:
             if name == "assets":
                 _build_assets(out)
                 return
+            if name == "search":
+                from app.services import search_packs
+                search_packs.build_shared(out)
+                return
             if name == "routes":
                 _copy(_shared_source(name), out)
                 return
@@ -386,6 +459,11 @@ def _build(key: str, out: Path) -> None:
             os.replace(tmpdir / "a.pmtiles", out)
             return
         x, y, layer = int(parts[1]), int(parts[2]), parts[3]
+        if layer == "search":
+            from app.services import search_packs
+            if search_packs.build(x, y, cell_bounds(x, y), out) == 0:
+                raise LookupError(f"nothing to put in {key}")
+            return
         pieces = []
         for i, (src, minz, maxz) in enumerate(_cell_sources(layer)):
             if not src.exists():
@@ -445,7 +523,7 @@ def _sha256(path: Path) -> str:
 def _drop_older_versions(key: str, keep: Path) -> None:
     stem = Path(key).name
     for p in keep.parent.glob(f"{stem}.*"):
-        if p.suffix in (".pmtiles", ".zip") and p != keep:
+        if p.suffix in _SUFFIXES and p != keep:
             for q in (p, p.with_suffix(".json"), p.with_suffix(".lock")):
                 q.unlink(missing_ok=True)
 
@@ -476,7 +554,7 @@ def evict() -> None:
     if not root.exists():
         return
     files = [p for p in root.rglob("*")
-             if p.suffix in (".pmtiles", ".zip") and p.is_file()
+             if p.suffix in _SUFFIXES and p.is_file()
              and p.with_suffix(".json").exists()
              and not any(part.startswith(".build-") for part in p.relative_to(root).parts)]
     total = sum(p.stat().st_size for p in files)
@@ -541,7 +619,7 @@ def warm_shared() -> None:
     """Build the shared packs once at startup (the world basemap takes a while)."""
     try:
         prebuild({"shared": {n: {"version": shared_version(n), "ready": _cached(f"shared/{n}", shared_version(n)) is not None}
-                             for n in SHARED if n == "assets" or _shared_source(n).exists()},
+                             for n in SHARED if n in _BUILT or _shared_source(n).exists()},
                   "cells": []})
     except Exception:
         logger.exception("Warming shared packs failed")

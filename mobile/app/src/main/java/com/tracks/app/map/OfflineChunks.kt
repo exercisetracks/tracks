@@ -5,9 +5,9 @@ package com.tracks.app.map
 import kotlin.math.ceil
 
 /**
- * A box cut into equal pieces small enough for the server's offline exports.
+ * A box cut into equal pieces small enough for the server's routing export.
  *
- * `/maps/poi/offline` and `/maps/route/offline/manifest` refuse a box over 3°
+ * `/maps/route/offline/manifest` refuses a box over 3°
  * on a side, which bounds what one request holds in memory on the server. A
  * downloaded area can be a whole state, so the phone asks for it in pieces
  * rather than the server lifting the cap. A little under 3° so floating-point

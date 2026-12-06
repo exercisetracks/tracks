@@ -301,9 +301,10 @@ def _forms(phrase: str) -> list[str]:
 def vocabulary() -> dict:
     """The table and filler words, for a phone that matches categories offline.
 
-    Sent with `/maps/poi/offline` rather than copied into the phone's code, so
-    there is one table: a phrase added here is understood offline from the
-    next area download on. The near-miss pass above is the one part not
+    Sent as the shared search pack (search_packs.build_shared), and with
+    `/maps/poi/offline` to phones from before those, rather than copied into
+    the phone's code, so there is one table: a phrase added here moves the
+    pack's version, and is understood offline once a phone takes it in. The near-miss pass above is the one part not
     carried — a phone without it still reads "campgrounds" right, only not
     "campgound".
     """
