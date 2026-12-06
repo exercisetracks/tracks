@@ -20,6 +20,14 @@ So the tables live here once, and get generated into each language.
 spec/
 ├── sport_taxonomy.yaml   FIT sport/sub_sport -> Tracks sport type
 ├── zones.yaml            HR/power zone models, TSB form bands
+├── design.yaml           shape, space and type: the web's theme, the phone's Tokens
+├── workout_colors.yaml   a planned workout's colour, by kind and how hard
+├── fueling.yaml          race-day carb targets, heat and humidity bands
+├── fuel_catalog.yaml     common race foods, for the "Add product" pick list
+├── muscle_groups.yaml    FIT exercise category -> the muscles it works
+├── strength.yaml         strength equipment and experience levels
+├── street_words.yaml     street types, directionals, USPS abbreviations
+├── sync.yaml             the sync contract: what syncs, how it merges
 ├── codegen.py            YAML -> Python + JavaScript + Kotlin
 ├── make_fixtures.py      sport-taxonomy corpus (frozen; see below)
 ├── make_format_fixtures.py  formatting corpus (regenerable)

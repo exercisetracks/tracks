@@ -676,6 +676,67 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
         db.close()
 
 
+# The Census Bureau's blocks go to the phone a page at a time, not with the
+# rest of `/offline`: a US state has over a million, which neither this
+# server nor the phone should hold at once (the phone keeps them in a
+# database of their own, OfflineRanges). A page is the next rows after the
+# last id sent, so each request costs the same however far in it is.
+_RANGES_PAGE = 20_000
+
+
+@router.get("/offline/ranges")
+def offline_ranges(bbox: str = Query(..., description="w,s,e,n"),
+                   after: int = Query(0, ge=0, description="the last id of the page before")):
+    """The address ranges in `bbox`, for the phone's offline address search:
+    each block's street, the numbers on either side ("lf"/"lt" left, "rf"/"rt"
+    right, the first at the line's first point) with their parity ("lp",
+    "rp": O, E or B), the block as an encoded polyline ("l") and its middle.
+    A side with no numbers is left out. `next` is the id to ask `after` for
+    the next page, null on the last; the same 3° cap as `/offline`, whose
+    `pending` also says when an area's ranges are still being fetched.
+    """
+    try:
+        parts = [float(x) for x in bbox.split(",")]
+        if len(parts) != 4:
+            raise ValueError
+        w, s, e, n = parts
+    except (ValueError, TypeError):
+        raise HTTPException(400, "bbox must be four comma-separated floats: w,s,e,n")
+    if (e - w) > _MAX_OFFLINE_BBOX_DEGREES or (n - s) > _MAX_OFFLINE_BBOX_DEGREES:
+        raise HTTPException(
+            400, f"Area too large for offline POI data (max {_MAX_OFFLINE_BBOX_DEGREES}° per side)"
+        )
+
+    db = SessionLocal()
+    try:
+        rows = db.execute(text("""
+            SELECT id, street, left_from, left_to, left_parity, right_from, right_to, right_parity,
+                   line, lat, lng
+            FROM address_ranges
+            WHERE id > :after AND lng BETWEEN :w AND :e AND lat BETWEEN :s AND :n
+            ORDER BY id
+            LIMIT :page
+        """), {"after": after, "w": w, "s": s, "e": e, "n": n, "page": _RANGES_PAGE}).fetchall()
+        ranges = []
+        for r in rows:
+            block = {"id": r.id, "s": r.street, "l": r.line, "lat": r.lat, "lng": r.lng}
+            for side, first, last, parity in (("l", r.left_from, r.left_to, r.left_parity),
+                                              ("r", r.right_from, r.right_to, r.right_parity)):
+                if first is not None and last is not None:
+                    block[f"{side}f"], block[f"{side}t"] = first, last
+                    if parity:
+                        block[f"{side}p"] = parity
+            ranges.append(block)
+        return {"ranges": ranges, "next": rows[-1].id if len(rows) == _RANGES_PAGE else None}
+    except Exception as exc:
+        # The cause goes to the log, not the client: it can be a database
+        # error carrying the SQL and schema behind this endpoint.
+        logger.error("offline address ranges export failed: %s", exc, exc_info=True)
+        raise HTTPException(500, "Export failed")
+    finally:
+        db.close()
+
+
 def _indexes_pending(bbox) -> bool:
     """Whether an area under the box has not finished indexing for search yet.
 

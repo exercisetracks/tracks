@@ -88,5 +88,10 @@ SERVER_VERSION = "1.10.0"
 # older server's rule, each account's own switch. /auth/check is Caddy's
 # alone, and no client read /openapi.json (the phone's contract test reads
 # spec/openapi.json).
+#
+# Nor for /maps/poi/offline/ranges, the Census Bureau's blocks for the
+# phone's offline address search: a new route, which an older phone never
+# asks for. A newer phone against an older server gets a 404, takes it as
+# no blocks, and searches houses and corners as it did before.
 API_VERSION = 2
 MIN_CLIENT_API_VERSION = 2

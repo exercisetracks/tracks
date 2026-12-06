@@ -60,6 +60,27 @@ def _address(db, number, street, lat, lng, city=None, postcode=None):
     return row
 
 
+def _range(db, street, line, left=None, right=None, zipcode="00001"):
+    """A block of the Census Bureau's address ranges: `line` as [(lng, lat),
+    …], and `left` and `right` each (first number, last number, parity),
+    the first at the line's first point."""
+    from app.models.streets import AddressRange
+    from app.routes.poi.streets import street_tokens
+    from app.services.address_ranges import along, encode_line
+    lng, lat = along(line, 0.5)
+    sides = {}
+    for side, numbers in (("left", left), ("right", right)):
+        if numbers:
+            first, last, parity = numbers
+            sides.update({f"{side}_from": first, f"{side}_to": last,
+                          f"{side}_parity": parity, f"{side}_zip": zipcode})
+    row = AddressRange(street=street, tokens=street_tokens(street), line=encode_line(line),
+                       lat=round(lat, 6), lng=round(lng, 6), **sides)
+    db.add(row)
+    db.flush()
+    return row
+
+
 def _texts(resp):
     return [f["text"] for f in resp.json()["features"]]
 
@@ -254,6 +275,18 @@ class TestAddresses:
         resp = client.get(f"/maps/poi/search?q=40 Cedar Ave&{_BBOX}", headers=headers)
 
         assert sorted(_texts(resp)) == ["40 Cedar Avenue, Ashby", "40 Cedar Avenue, Fairview"]
+
+    def test_two_houses_of_one_number_on_one_street_are_both_shown(self, client, headers, db):
+        """A long street numbered twice over, in two hamlets with no town
+        recorded: a kilometre apart, they are two houses, and which one is
+        meant is for the person to say."""
+        _address(db, "12", "Main Street", 40.024, -150.27)
+        _address(db, "12", "Main Street", 40.034, -150.27)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=12 Main St&{_BBOX}", headers=headers)
+
+        assert [f["center"][1] for f in resp.json()["features"]] == [40.024, 40.034]
 
     def test_a_mapped_house_is_found_by_its_number_and_street(self, client, headers, db):
         _address(db, "123", "Maple Street", 40.02, -150.27, city="Fairview")
@@ -465,6 +498,153 @@ class TestAddresses:
 
         centers = [f["center"] for f in resp.json()["features"]]
         assert centers == [[-150.27, 40.024], [-150.9, 40.5]]
+
+
+class TestCensusRanges:
+    """Numbers placed along their block from the Census Bureau's address
+    ranges, for the US streets where few houses are mapped."""
+
+    # A block running 222 m north along longitude -150.27.
+    JUNIPER = [(-150.27, 40.020), (-150.27, 40.022)]
+
+    def test_a_number_is_placed_along_the_block_whose_range_holds_it(self, client, headers, db):
+        """150 is halfway through 100–198 on its side: halfway along."""
+        _range(db, "Juniper Ln", self.JUNIPER, left=(101, 199, "O"), right=(100, 198, "E"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=150 Juniper Lane&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["text"] for f in features] == ["≈ 150 Juniper Ln"]
+        assert features[0]["properties"]["approximate"] is True
+        assert features[0]["center"] == [-150.27, 40.02102]
+
+    def test_each_number_is_placed_by_its_own_sides_range(self, client, headers, db):
+        """Odd numbers one side and even the other, and here numbered in
+        opposite directions, as blocks often are: 110 is near the far end,
+        111 near the start. Read by the other side's range, or by its
+        numbers in rising order, 110 lands at the wrong end of the block."""
+        _range(db, "Juniper Ln", self.JUNIPER, left=(101, 199, "O"), right=(198, 100, "E"))
+        db.commit()
+
+        even = client.get(f"/maps/poi/search?q=110 Juniper Ln&{_BBOX}", headers=headers).json()
+        odd = client.get(f"/maps/poi/search?q=111 Juniper Ln&{_BBOX}", headers=headers).json()
+
+        assert even["features"][0]["center"] == [-150.27, 40.021796]
+        assert odd["features"][0]["center"] == [-150.27, 40.020204]
+
+    def test_a_mapped_house_is_shown_rather_than_its_block(self, client, headers, db):
+        _address(db, "150", "Juniper Lane", 40.0211, -150.2702, city="Fairview")
+        _range(db, "Juniper Ln", self.JUNIPER, right=(100, 198, "E"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=150 Juniper Ln&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["150 Juniper Lane, Fairview"]
+
+    def test_an_estimate_between_houses_close_together_beats_the_block(self, client, headers, db):
+        """Mapped houses 222 m apart place 110 as well as its block does,
+        and from where the houses actually are."""
+        _address(db, "100", "Maple Street", 40.000, -150.27)
+        _address(db, "120", "Maple Street", 40.002, -150.27)
+        _range(db, "Maple St", [(-150.27, 40.003), (-150.27, 40.005)], right=(100, 198, "E"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=110 Maple St&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["text"] for f in features] == ["≈ 110 Maple Street"]
+        assert features[0]["center"] == [-150.27, 40.001]
+
+    def test_the_block_beats_an_estimate_between_houses_far_apart(self, client, headers, db):
+        """Two houses 2.5 km apart on a rural road say little about where
+        1000 is between them; its block's range says which block."""
+        _address(db, "100", "Maple Street", 40.000, -150.27)
+        _address(db, "2000", "Maple Street", 40.0225, -150.27)
+        _range(db, "Maple St", [(-150.27, 40.011), (-150.27, 40.012)], right=(1000, 1098, "E"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=1000 Maple St&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["text"] for f in features] == ["≈ 1000 Maple St"]
+        assert features[0]["center"] == [-150.27, 40.011]
+
+    def test_a_house_placed_near_the_map_comes_before_one_mapped_far_away(self, client, headers, db):
+        """The same number is on Main Street in every town. A house mapped
+        two towns away was the only answer, over the Main Street in view,
+        where the ranges place it."""
+        _address(db, "12", "Main Street", 41.0, -151.0, city="Ashby")
+        _range(db, "Main St", [(-150.25, 40.025), (-150.25, 40.026)], right=(10, 98, "E"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=12 Main St&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["≈ 12 Main St", "12 Main Street, Ashby"]
+
+    def test_the_census_spellings_are_found_by_the_words_people_type(self, client, headers, db):
+        """The ranges write "Juniper Holw" and "Co Rd 30"; nobody types
+        either. The same reading finds the map's spelling from theirs."""
+        _range(db, "Juniper Holw", self.JUNIPER, right=(100, 198, "E"))
+        _range(db, "Co Rd 30", [(-150.26, 40.03), (-150.26, 40.032)], left=(3800, 3898, "E"))
+        _address(db, "12", "Mount Vernon Avenue", 40.02, -150.27)
+        db.commit()
+
+        for q, found in (("150 Juniper Hollow", "≈ 150 Juniper Holw"),
+                         ("3810 County Road 30", "≈ 3810 Co Rd 30"),
+                         ("12 Mt Vernon Ave", "12 Mount Vernon Avenue")):
+            resp = client.get(f"/maps/poi/search?q={q}&{_BBOX}", headers=headers)
+            assert _texts(resp) == [found], q
+
+    def test_a_postcode_named_keeps_the_block_to_it(self, client, headers, db):
+        _range(db, "Maple St", [(-150.27, 40.020), (-150.27, 40.022)], right=(100, 198, "E"), zipcode="00001")
+        _range(db, "Maple St", [(-150.30, 40.080), (-150.30, 40.082)], right=(100, 198, "E"), zipcode="00002")
+        db.commit()
+
+        both = client.get(f"/maps/poi/search?q=110 Maple St&{_BBOX}", headers=headers).json()
+        named = client.get(f"/maps/poi/search?q=110 Maple St, 00002&{_BBOX}", headers=headers).json()
+
+        assert len(both["features"]) == 2
+        assert [f["center"][1] for f in named["features"]] == [40.080204]
+
+    def test_a_block_outside_the_town_named_is_not_offered(self, client, headers, db):
+        """The ranges name no town, only ZIP codes: "…, Ashby" keeps them
+        to Ashby's reach, where a town's own houses are held to its name."""
+        _poi(db, "Ashby", kind="locality", lat=41.0, lng=-151.0, min_zoom=10)
+        _poi(db, "Fairview", kind="locality", lat=40.02, lng=-150.27, min_zoom=10)
+        _range(db, "Maple St", [(-150.27, 40.020), (-150.27, 40.022)], right=(100, 198, "E"))
+        _range(db, "Maple St", [(-151.0, 41.000), (-151.0, 41.002)], right=(100, 198, "E"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=110 Maple St, Ashby&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["center"][1] for f in features] == [41.000204]
+        assert features[0]["properties"]["context"] == "Ashby"
+
+    def test_a_number_outside_every_range_finds_the_street_by_its_blocks(self, client, headers, db):
+        """Where no house or corner of the street is mapped, its blocks
+        still say where it runs."""
+        _range(db, "Alder Ct", [(-150.26, 40.03), (-150.262, 40.03)], left=(1, 49, "O"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=9000 Alder Ct&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["text"] for f in features] == ["Alder Ct"]
+        assert features[0]["properties"]["kind"] == "street"
+        assert features[0]["center"] == [-150.261, 40.03]
+
+    def test_one_street_spelt_two_ways_is_offered_once(self, client, headers, db):
+        """The map writes Alder Court and the ranges Alder Ct: one street,
+        a few metres apart, is one answer."""
+        _junction(db, 1, ["Alder Court", "Elm Street"], 40.0302, -150.2612)
+        _range(db, "Alder Ct", [(-150.26, 40.03), (-150.262, 40.03)], left=(1, 49, "O"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=9000 Alder Ct&{_BBOX}", headers=headers)
+
+        assert len(resp.json()["features"]) == 1
 
 
 class TestIntersections:

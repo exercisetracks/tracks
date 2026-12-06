@@ -10,6 +10,20 @@ higher numbers on the same street, on the same side of the road where the
 two sides alternate odd and even. The estimate says so (`approximate`), and
 the label carries a "≈" so nobody takes it for a surveyed door.
 
+In the United States the Census Bureau's address ranges say which numbers
+each block of each street holds (address_ranges, kept with a downloaded
+area), so a number can also be placed along its block where nobody mapped a
+house near it (_ranged): as far along the block as the number is through the
+range on its side of the street, odd or even.
+
+Each reading of the query is answered from all three, and each stretch of a
+street gives one answer, the best it has (_best): a mapped house; an
+estimate between mapped houses close together, or beside one a few numbers
+off; the block's range; an estimate between houses far apart, which is a
+guess along a road the ranges know block by block. Answers in the town
+named come first, then the nearest: the same number on Main Street is in
+every town, and the one meant is rarely the one mapped best.
+
 The street words are matched as street corners are (streets.street_tokens),
 so "Maple St", "Maple Street" and "maple" find the same houses. When they
 find no street, the words are read the way they are typed into a search box
@@ -23,23 +37,26 @@ no directional at all: "N Park Blvd" may be a Park Boulevard mapped without
 its "North", never South Park Boulevard.
 
 When no house on the street can be placed, the answer is the street itself
-(_the_street): where it runs nearest the map, or the town named, labelled
-as the street with the number not found on it. A street is better than
-nothing, which is what such a search answered before, and the label keeps
-anyone from taking it for the house.
+(_the_street): where it runs nearest the map, or the town named, from its
+houses, its corners and its blocks, labelled as the street with the number
+not found on it. A street is better than nothing, which is what such a
+search answered before, and the label keeps anyone from taking it for the
+house.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass, field
 
 from sqlalchemy import text
 
+from app.services.address_ranges import along, decode_line
 from app.services.street_addresses import number_value
 
 from .context import add_context
 from .query_shapes import postcode_of
-from .streets import is_directional, street_tokens, street_type, word_options, words_where
+from .streets import is_directional, street_key, street_tokens, street_type, word_options, words_where
 
 # How far apart, in metres, two neighbouring numbers may be for an estimate
 # between them. Farther, they are more likely two stretches of a long rural
@@ -48,6 +65,30 @@ _MAX_SPAN_M = 3000
 # How many numbers from a known house a lone neighbour still stands in for
 # the one asked for, when there is none on the other side to estimate from.
 _NEAR_NUMBERS = 10
+# Mapped houses at most this far apart place a number between them about as
+# well as its block's range does: a town block's length. Farther apart, the
+# range, which knows each block, is the better guess.
+_CLOSE_SPAN_M = 250
+
+# How good an answer is, best first (_best).
+_EXACT, _CLOSE, _RANGED, _FAR = range(4)
+
+
+@dataclass
+class _Answer:
+    feature: dict
+    quality: int
+    in_place: bool      # in the town or postcode the query named
+    lat: float
+    lng: float
+    street: str
+    city: str | None
+    # Worked out once: _best compares every pair, and a common street name
+    # brings a block in every town.
+    key: tuple = field(init=False)
+
+    def __post_init__(self):
+        self.key = street_key(self.street)
 
 
 def _metres(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -166,8 +207,8 @@ def _a_street(tokens: list[str]) -> bool:
 
 def find_address(db, number: str, street: str, locality: str | None, anchor,
                  limit: int, town=None) -> list[dict]:
-    """Features for "<number> <street>[, <locality>]": the mapped house(s),
-    else an estimate on each street of that name, else the street itself,
+    """Features for "<number> <street>[, <locality>]": the house on each
+    street of that name, mapped or placed (_find), else the street itself,
     else nothing. `town` is the place the locality was resolved to, when it
     was (places.Place): the street is then looked for there."""
     variants = list(_street_variants(street, locality))
@@ -177,7 +218,7 @@ def find_address(db, number: str, street: str, locality: str | None, anchor,
     tried = []
     for words, where, in_town, undirected in _tries(db, variants):
         tried.append((words, where, in_town))
-        found = _find(db, number, word_options(words), where, anchor, limit, in_town, undirected, kind)
+        found = _find(db, number, word_options(words), where, anchor, limit, in_town, undirected, kind, town)
         if found:
             return _with_context(db, found)
     # A town that had to match the houses' says nothing about a street
@@ -213,9 +254,48 @@ def _tries(db, variants):
 
 
 def _find(db, number, words, place, anchor, limit, in_town=False, undirected=False,
-          kind=None) -> list[dict]:
-    return (_exact(db, number, words, place, anchor, limit, in_town, undirected)
-            or _estimated(db, number, words, place, anchor, limit, in_town, undirected, kind))
+          kind=None, town=None) -> list[dict]:
+    answers = (_exact(db, number, words, place, anchor, limit, in_town, undirected, town)
+               + _estimated(db, number, words, place, anchor, limit, in_town, undirected, kind, town)
+               + _ranged(db, number, words, place, anchor, in_town, undirected, kind, town))
+    return _best(answers, anchor, limit)
+
+
+def _in_place(place, town, city, postcode, lat, lng) -> bool:
+    """Whether an answer is in the town or postcode the query named: by the
+    town or postcode recorded with it, or, with none recorded, by lying
+    within the town's reach."""
+    return (_matches_place({"city": city, "postcode": postcode}, place)
+            or (town is not None and not city and _a_town_reaches(town, lat, lng)))
+
+
+def _same_stretch(a: _Answer, b: _Answer) -> bool:
+    """Whether two answers are one house: the same street, however each
+    source spells it, not recorded in two towns, and within a stretch of
+    each other."""
+    return (a.key == b.key
+            and (not a.city or not b.city or a.city.lower() == b.city.lower())
+            and _metres((a.lat, a.lng), (b.lat, b.lng)) < _STREET_SPACING_M)
+
+
+def _best(answers: list[_Answer], anchor, limit: int) -> list[dict]:
+    """One answer per house: of those on one stretch of a street, the best
+    (a mapped house over an estimate beside it, a close estimate over the
+    block's range, the range over an estimate between houses far apart).
+    Mapped houses are never dropped for each other: _exact has already made
+    one of a block of flats, and two kept are two houses. Then the town named
+    first, and the nearest."""
+    kept: list[_Answer] = []
+    for a in sorted(answers, key=lambda a: a.quality):
+        if any(_same_stretch(k, a) for k in kept if not (k.quality == a.quality == _EXACT)):
+            continue
+        kept.append(a)
+
+    def rank(a: _Answer):
+        far = _metres((a.lat, a.lng), (anchor[0], anchor[1])) if anchor is not None else 0.0
+        return (not a.in_place, far)
+    kept.sort(key=rank)
+    return [a.feature for a in kept[:limit]]
 
 
 # Completions read for a street word still being typed, and corrections for
@@ -276,7 +356,8 @@ def _loose_words(db, tokens: list[str]):
 _SAME_HOUSE_M = 150
 
 
-def _exact(db, number, words, place, anchor, limit, in_town=False, undirected=False) -> list[dict]:
+def _exact(db, number, words, place, anchor, limit, in_town=False, undirected=False,
+           town=None) -> list[_Answer]:
     order, params = _order(anchor)
     where, more, binds = words_where(words, undirected)
     rows = db.execute(text(f"""
@@ -296,12 +377,14 @@ def _exact(db, number, words, place, anchor, limit, in_town=False, undirected=Fa
                    and _metres((k["lat"], k["lng"]), (r["lat"], r["lng"])) < _SAME_HOUSE_M
                    for k in kept):
             kept.append(r)
-    return [_feature(f"address.{r['id']}", r["number"], r["street"], r["city"], r["lat"], r["lng"], False)
+    return [_Answer(_feature(f"address.{r['id']}", r["number"], r["street"], r["city"], r["lat"], r["lng"], False),
+                    _EXACT, _in_place(place, town, r["city"], r["postcode"], r["lat"], r["lng"]),
+                    r["lat"], r["lng"], r["street"], r["city"])
             for r in kept[:limit]]
 
 
 def _estimated(db, number, words, place, anchor, limit, in_town=False, undirected=False,
-               kind=None) -> list[dict]:
+               kind=None, town=None) -> list[_Answer]:
     value = number_value(number)
     if value is None:
         return []
@@ -339,23 +422,27 @@ def _estimated(db, number, words, place, anchor, limit, in_town=False, undirecte
         # type of a street they know the house on.
         if kind and street_type(name) not in (None, kind):
             continue
-        point = _between(value, houses)
-        if point is None:
+        placed = _between(value, houses)
+        if placed is None:
             continue
-        rank = (not any(_matches_place(h, place) for h in houses), len(found))
-        found.append((rank, _feature(f"address.est.{name}.{city}.{value}", number, name, city,
-                                     point[0], point[1], True)))
-    found.sort(key=lambda f: f[0])
-    return [f for _rank, f in found[:limit]]
+        (lat, lng), span = placed
+        in_place = any(_in_place(place, town, city, h["postcode"], lat, lng) for h in houses)
+        found.append(_Answer(_feature(f"address.est.{name}.{city}.{value}", number, name, city, lat, lng, True),
+                             _CLOSE if span <= _CLOSE_SPAN_M else _FAR, in_place, lat, lng, name, city))
+    # The town named first, then the query's order (nearest the map); _best
+    # takes them from there.
+    found.sort(key=lambda a: not a.in_place)
+    return found[:limit]
 
 
-def _between(value: int, houses) -> tuple[float, float] | None:
-    """Where number `value` falls on one street, from its numbered houses.
+def _between(value: int, houses) -> tuple[tuple[float, float], float] | None:
+    """Where number `value` falls on one street, from its numbered houses,
+    and how far apart the houses it was placed between are.
 
     The nearest lower and higher numbers on the same side (odd or even, as
     most streets alternate them), else on either side; the point the same
     fraction of the way between them. A lone neighbour within a few numbers
-    stands in when the other side has none.
+    stands in when the other side has none, as close as an estimate gets.
     """
     for same_side in (True, False):
         pool = [h for h in houses if not same_side or h["number_value"] % 2 == value % 2]
@@ -365,14 +452,86 @@ def _between(value: int, houses) -> tuple[float, float] | None:
             lo = max(below, key=lambda h: h["number_value"])
             hi = min(above, key=lambda h: h["number_value"])
             a, b = (lo["lat"], lo["lng"]), (hi["lat"], hi["lng"])
-            if _metres(a, b) <= _MAX_SPAN_M:
+            span = _metres(a, b)
+            if span <= _MAX_SPAN_M:
                 f = (value - lo["number_value"]) / (hi["number_value"] - lo["number_value"])
-                return (round(a[0] + (b[0] - a[0]) * f, 6), round(a[1] + (b[1] - a[1]) * f, 6))
+                return (round(a[0] + (b[0] - a[0]) * f, 6), round(a[1] + (b[1] - a[1]) * f, 6)), span
     near = [h for h in houses if abs(h["number_value"] - value) <= _NEAR_NUMBERS]
     if near:
         h = min(near, key=lambda h: abs(h["number_value"] - value))
-        return (h["lat"], h["lng"])
+        return (h["lat"], h["lng"]), 0.0
     return None
+
+
+def _on_block(value: int, row) -> tuple[float, str] | None:
+    """How far along its block number `value` falls (0 at the line's first
+    point, 1 at its last), and that side's ZIP code; None when neither
+    side's range holds it.
+
+    The first number is the one at the line's first point, and may be the
+    larger: 410 on a block numbered 418 down to 406 is two thirds along. A
+    side numbered odd or even holds only numbers of its parity: 150 on a
+    block numbered 101–199 odd and 100–198 even is on the even side.
+    """
+    for side in ("left", "right"):
+        first, last = row[f"{side}_from"], row[f"{side}_to"]
+        if first is None or last is None or not min(first, last) <= value <= max(first, last):
+            continue
+        parity = row[f"{side}_parity"]
+        if (parity == "O" and value % 2 == 0) or (parity == "E" and value % 2 == 1):
+            continue
+        return (0.5 if first == last else (value - first) / (last - first)), row[f"{side}_zip"] or ""
+    return None
+
+
+def _ranged(db, number, words, place, anchor, in_town=False, undirected=False, kind=None,
+            town=None) -> list[_Answer]:
+    """The number placed along the block whose address range holds it.
+
+    Held to the query as estimates are, with what a range records: its
+    blocks name no town, only ZIP codes. So a postcode named must be the
+    block's; a town named and found in the gazetteer must reach the point;
+    a town that had to match the houses' (in_town) can only be matched by
+    postcode. A street of another type is another street.
+    """
+    value = number_value(number)
+    if value is None:
+        return []
+    order, params = _order(anchor)
+    where, more, binds = words_where(words, undirected)
+    rows = db.execute(text(f"""
+        SELECT id, street, left_from, left_to, left_parity, left_zip,
+               right_from, right_to, right_parity, right_zip, line
+        FROM address_ranges
+        WHERE {where} AND (
+            :v BETWEEN least(left_from, left_to) AND greatest(left_from, left_to)
+            OR :v BETWEEN least(right_from, right_to) AND greatest(right_from, right_to))
+        ORDER BY {order}
+        LIMIT 200
+    """).bindparams(*binds), {"v": value, **more, **params}).fetchall()
+
+    postcode = postcode_of(place)
+    found = []
+    for m in (r._mapping for r in rows):
+        on = _on_block(value, m)
+        if on is None:
+            continue
+        fraction, zipcode = on
+        named = bool(postcode and zipcode.startswith(postcode))
+        if (postcode and zipcode and not named) or (in_town and not named):
+            continue
+        if kind and street_type(m["street"]) not in (None, kind):
+            continue
+        try:
+            lng, lat = along(decode_line(m["line"]), fraction)
+        except ValueError:
+            continue
+        lat, lng = round(lat, 6), round(lng, 6)
+        if town is not None and not _a_town_reaches(town, lat, lng):
+            continue
+        found.append(_Answer(_feature(f"address.range.{m['id']}.{value}", number, m["street"], None, lat, lng, True),
+                             _RANGED, named or town is not None, lat, lng, m["street"], None))
+    return found
 
 
 # One street, stretches this far apart are offered as two: Main Street runs
@@ -403,14 +562,15 @@ def _the_street(db, number, words, place, anchor, limit, kind=None, town=None) -
     past every one mapped, or the street has none mapped at all.
 
     Where it runs nearest the anchor — the map, or the town named — from
-    the houses on it and the corners it makes. Only a street of exactly
-    the words asked for, so an address-shaped name ("5 Points") does not
-    turn into the street that merely contains them (Five Points Road),
-    and not a street of another type, nor one recorded in another town
-    than the one named (as _estimated).
+    the houses on it, the corners it makes and its blocks' middles. Only a
+    street of exactly the words asked for, so an address-shaped name ("5
+    Points") does not turn into the street that merely contains them (Five
+    Points Road), and not a street of another type, nor one recorded in
+    another town than the one named (as _estimated).
     """
     order, params = _order(anchor)
-    where, more, binds = words_where(words, undirected=True)
+    exactly = words_where(words, undirected=True)
+    where, more, binds = exactly
     houses = db.execute(text(f"""
         SELECT street AS name, city, postcode, lat, lng
         FROM street_addresses
@@ -428,6 +588,17 @@ def _the_street(db, number, words, place, anchor, limit, kind=None, town=None) -
         ORDER BY {order}
         LIMIT 200
     """).bindparams(*binds), {**more, **params}).fetchall()
+    # The middle of each of the Census Bureau's blocks: where a street has
+    # few houses or corners mapped, as much of the US does, the ranges still
+    # have every block of it.
+    where, more, binds = exactly
+    blocks = db.execute(text(f"""
+        SELECT street AS name, left_zip, right_zip, lat, lng
+        FROM address_ranges
+        WHERE {where}
+        ORDER BY {order}
+        LIMIT 200
+    """).bindparams(*binds), {**more, **params}).fetchall()
 
     found: list[tuple[str, float, float]] = []
     for h in (r._mapping for r in houses):
@@ -436,15 +607,22 @@ def _the_street(db, number, words, place, anchor, limit, kind=None, town=None) -
         found.append((h["name"], h["lat"], h["lng"]))
     for c in corners:
         found += [(name, c.lat, c.lng) for name in c.names if _same_street(name, words)]
+    postcode = postcode_of(place)
+    for b in blocks:
+        zips = [z for z in (b.left_zip, b.right_zip) if z]
+        if postcode and zips and not any(z.startswith(postcode) for z in zips):
+            continue
+        found.append((b.name, b.lat, b.lng))
     found = [(name, lat, lng) for name, lat, lng in found
              if (not kind or street_type(name) in (None, kind)) and _a_town_reaches(town, lat, lng)]
     if anchor is not None:
         clat, clng, _span = anchor
         found.sort(key=lambda f: _metres((f[1], f[2]), (clat, clng)))
 
+    keys = {name: street_key(name) for name, _lat, _lng in found}
     picked: list[tuple[str, float, float]] = []
     for name, lat, lng in found:
-        if any(p[0].lower() == name.lower() and _metres((p[1], p[2]), (lat, lng)) < _STREET_SPACING_M
+        if any(keys[p[0]] == keys[name] and _metres((p[1], p[2]), (lat, lng)) < _STREET_SPACING_M
                for p in picked):
             continue
         picked.append((name, lat, lng))

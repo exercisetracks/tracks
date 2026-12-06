@@ -1,0 +1,258 @@
+# SPDX-FileCopyrightText: 2026 Hawk Fugagli
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# How a street's name is read into the words that address and street-corner
+# search compare: on the server (backend/app/routes/poi/streets.py) and on
+# the phone offline (mobile …/map/OfflineCorners.kt). Both must read a name
+# the same way, or a house is found online and not offline; that is why the
+# tables live here.
+#
+# Each table maps a spelling to the word written out.
+
+# Street types, dropped from a name, so "Maple", "Maple St" and "Maple
+# Street" are one query. The written-out word is the type a name is compared
+# by ("Park Lane" is not "Park Blvd"). Directionals are not here: North
+# Broadway and South Broadway are different streets.
+types:
+  street: street
+  st: street
+  avenue: avenue
+  ave: avenue
+  av: avenue
+  road: road
+  rd: road
+  drive: drive
+  dr: drive
+  lane: lane
+  ln: lane
+  boulevard: boulevard
+  blvd: boulevard
+  court: court
+  ct: court
+  circle: circle
+  cir: circle
+  place: place
+  pl: place
+  way: way
+  trail: trail
+  trl: trail
+  parkway: parkway
+  pkwy: parkway
+  highway: highway
+  hwy: highway
+  terrace: terrace
+  ter: terrace
+  loop: loop
+  run: run
+  path: path
+  alley: alley
+  aly: alley
+  plaza: plaza
+  plz: plaza
+  square: square
+  sq: square
+  crescent: crescent
+  cres: crescent
+  close: close
+  walk: walk
+  row: row
+  bend: bend
+  # The Census Bureau's spelling (USPS): its blocks read "Willow Bnd".
+  bnd: bend
+  pass: pass
+  point: point
+  pt: point
+  ridge: ridge
+  rdg: ridge
+  spur: spur
+  route: route
+  rte: route
+  expressway: expressway
+  expy: expressway
+  freeway: freeway
+  fwy: freeway
+  turnpike: turnpike
+  tpke: turnpike
+
+# A directional as typed and as mapped: "1234 N Juniper St" is North
+# Juniper Street, and OpenStreetMap spells the word out far more often than
+# not, while people searching abbreviate it. North and South stay apart:
+# only the two spellings of one direction meet.
+directions:
+  n: north
+  s: south
+  e: east
+  w: west
+  ne: northeast
+  nw: northwest
+  se: southeast
+  sw: southwest
+
+# Words the Census Bureau's address ranges write short, as the US Postal
+# Service abbreviates them (Publication 28): "Juniper Holw", "Co Rd 30",
+# "Mt Vernon Ave". OpenStreetMap and people mostly write them out. Unlike a
+# type, each is still a word of the name ("Juniper Hollow" is not "Juniper"),
+# so it is matched in either spelling rather than dropped.
+#
+# Left out on purpose: spellings that are words of their own in street
+# names, where reading them as the abbreviation would find another street
+# ("Fry Rd" is not Ferry Road; "Via", "Arc", "Is"), and those spelt the same
+# both ways (Park, Pike, Mall).
+abbreviations:
+  # Words before the name, or after it, saying what kind of road it is.
+  co: county
+  twp: township
+  pvt: private
+  bus: business
+  alt: alternate
+  exd: extended
+  scn: scenic
+  # Words in a name, and the types the Postal Service lists that search
+  # does not drop.
+  anx: annex
+  byu: bayou
+  bch: beach
+  blf: bluff
+  blfs: bluffs
+  btm: bottom
+  br: branch
+  brg: bridge
+  brk: brook
+  brks: brooks
+  bg: burg
+  bgs: burgs
+  byp: bypass
+  cp: camp
+  cyn: canyon
+  cpe: cape
+  cswy: causeway
+  ctr: center
+  ctrs: centers
+  clf: cliff
+  clfs: cliffs
+  clb: club
+  cmn: common
+  cmns: commons
+  cor: corner
+  cors: corners
+  crse: course
+  cv: cove
+  cvs: coves
+  crk: creek
+  crst: crest
+  xing: crossing
+  xrd: crossroad
+  xrds: crossroads
+  curv: curve
+  dl: dale
+  dm: dam
+  dv: divide
+  est: estate
+  ests: estates
+  ext: extension
+  exts: extensions
+  fls: falls
+  fld: field
+  flds: fields
+  flt: flat
+  flts: flats
+  frd: ford
+  frds: fords
+  frst: forest
+  frg: forge
+  frgs: forges
+  frk: fork
+  frks: forks
+  ft: fort
+  gdn: garden
+  gdns: gardens
+  gtwy: gateway
+  gln: glen
+  glns: glens
+  grn: green
+  grns: greens
+  grv: grove
+  grvs: groves
+  hbr: harbor
+  hbrs: harbors
+  hvn: haven
+  hts: heights
+  hl: hill
+  hls: hills
+  holw: hollow
+  inlt: inlet
+  jct: junction
+  jcts: junctions
+  ky: key
+  kys: keys
+  knl: knoll
+  knls: knolls
+  lk: lake
+  lks: lakes
+  lndg: landing
+  lgt: light
+  lgts: lights
+  lf: loaf
+  lck: lock
+  lcks: locks
+  ldg: lodge
+  mnr: manor
+  mnrs: manors
+  mdw: meadow
+  mdws: meadows
+  ml: mill
+  mls: mills
+  msn: mission
+  mtwy: motorway
+  mt: mount
+  mtn: mountain
+  mtns: mountains
+  nck: neck
+  orch: orchard
+  opas: overpass
+  psge: passage
+  pne: pine
+  pnes: pines
+  pln: plain
+  plns: plains
+  pts: points
+  prt: port
+  prts: ports
+  pr: prairie
+  radl: radial
+  rnch: ranch
+  rpd: rapid
+  rpds: rapids
+  rst: rest
+  rdgs: ridges
+  riv: river
+  shl: shoal
+  shls: shoals
+  shr: shore
+  shrs: shores
+  skwy: skyway
+  spg: spring
+  spgs: springs
+  sta: station
+  stra: stravenue
+  strm: stream
+  smt: summit
+  trwy: throughway
+  trce: trace
+  trak: track
+  trfy: trafficway
+  trlr: trailer
+  tunl: tunnel
+  upas: underpass
+  un: union
+  uns: unions
+  vly: valley
+  vlys: valleys
+  vw: view
+  vws: views
+  vlg: village
+  vlgs: villages
+  vl: ville
+  vis: vista
+  wl: well
+  wls: wells

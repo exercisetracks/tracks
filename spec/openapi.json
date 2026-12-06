@@ -12351,7 +12351,7 @@
           "maps"
         ],
         "summary": "Search Poi",
-        "description": "Search for a place, a kind of place, a coordinate or a street corner.\n\nFive shapes of question reach this one box, and answering all of them as\n\"find a place whose name looks like this\" is what makes a search feel dumb:\n\n  39.75,-150.22     a position → a pin, no lookup at all\n  123 Maple St      an address → the house, or an estimate on that street\n  Maple and Cedar   a street corner → where those two actually cross\n  coffee            a category → cafes, nearest first\n  coffee near Fairview  a category somewhere else → cafes near that place\n  cafes in LA       likewise, the place a town or state however written\n  Granite Peak      a name → the existing full-text/fuzzy search\n\nThey are tried in that order, cheapest and most specific first, and each\nfalls through to the next when it does not apply. Anything unrecognised is\na name search, which is what this endpoint always did.",
+        "description": "Search for a place, a kind of place, a coordinate or a street corner.\n\nFive shapes of question reach this one box, and answering all of them as\n\"find a place whose name looks like this\" is what makes a search feel dumb:\n\n  39.75,-150.22     a position → a pin, no lookup at all\n  123 Maple St      an address → the house, an estimate, or the street\n  Maple and Cedar   a street corner → where those two actually cross\n  coffee            a category → cafes, nearest first\n  coffee near Fairview  a category somewhere else → cafes near that place\n  cafes in LA       likewise, the place a town or state however written\n  Granite Peak      a name → the existing full-text/fuzzy search\n\nThey are tried in that order, cheapest and most specific first, and each\nfalls through to the next when it does not apply. Anything unrecognised is\na name search, which is what this endpoint always did.",
         "operationId": "search_poi_maps_poi_search_get",
         "security": [
           {
@@ -12519,6 +12519,67 @@
               "title": "Bbox"
             },
             "description": "w,s,e,n"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/maps/poi/offline/ranges": {
+      "get": {
+        "tags": [
+          "maps"
+        ],
+        "summary": "Offline Ranges",
+        "description": "The address ranges in `bbox`, for the phone's offline address search:\neach block's street, the numbers on either side (\"lf\"/\"lt\" left, \"rf\"/\"rt\"\nright, the first at the line's first point) with their parity (\"lp\",\n\"rp\": O, E or B), the block as an encoded polyline (\"l\") and its middle.\nA side with no numbers is left out. `next` is the id to ask `after` for\nthe next page, null on the last; the same 3° cap as `/offline`, whose\n`pending` also says when an area's ranges are still being fetched.",
+        "operationId": "offline_ranges_maps_poi_offline_ranges_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "w,s,e,n",
+              "title": "Bbox"
+            },
+            "description": "w,s,e,n"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "the last id of the page before",
+              "default": 0,
+              "title": "After"
+            },
+            "description": "the last id of the page before"
           }
         ],
         "responses": {

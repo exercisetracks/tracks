@@ -13,21 +13,16 @@ import re
 from sqlalchemy import String, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
+from app.spec.street_words import STREET_ABBREVIATIONS, STREET_DIRECTIONS, STREET_TYPES
+
 _TEXT_ARRAY = ARRAY(String)
 
 # Street-type words, dropped so "Maple", "Maple St" and "Maple Street" are the
 # same query. Directionals are deliberately NOT here: North Broadway and South
 # Broadway are different streets, and collapsing them would answer the wrong
-# corner with complete confidence.
-_STREET_TYPES = {
-    "street", "st", "avenue", "ave", "av", "road", "rd", "drive", "dr",
-    "lane", "ln", "boulevard", "blvd", "court", "ct", "circle", "cir",
-    "place", "pl", "way", "trail", "trl", "parkway", "pkwy", "highway",
-    "hwy", "terrace", "ter", "loop", "run", "path", "alley", "aly",
-    "plaza", "plz", "square", "sq", "crescent", "cres", "close", "walk",
-    "row", "bend", "pass", "point", "pt", "ridge", "rdg", "spur", "route",
-    "rte", "expressway", "expy", "freeway", "fwy", "turnpike", "tpke",
-}
+# corner with complete confidence. The tables are spec/street_words.yaml,
+# shared with the phone, which reads names offline the same way.
+_STREET_TYPES = frozenset(STREET_TYPES)
 
 # A directional as typed and as mapped: "1234 N Juniper St" is North
 # Juniper Street, and OpenStreetMap spells the word out ("North") far more
@@ -35,23 +30,28 @@ _STREET_TYPES = {
 # keep whichever spelling the map used, so a query's directional stands for
 # both (word_options) rather than every area's index being rebuilt to one.
 # North and South stay apart: only the two spellings of one direction meet.
-_DIRECTIONS = {
-    "n": "north", "s": "south", "e": "east", "w": "west",
-    "ne": "northeast", "nw": "northwest", "se": "southeast", "sw": "southwest",
-}
-_SPELLINGS = {}
-for _short, _long in _DIRECTIONS.items():
-    _SPELLINGS[_short] = _SPELLINGS[_long] = [_long, _short]
+#
+# The Census Bureau's address ranges write many name words short ("Juniper
+# Holw", "Co Rd 30", "Mt Vernon Ave"), and are matched the same way: each
+# spelling stands for both.
+_SPELLINGS: dict[str, list[str]] = {}
+for _short, _long in (*STREET_DIRECTIONS.items(), *STREET_ABBREVIATIONS.items()):
+    _group = _SPELLINGS.setdefault(_long, [_long])
+    _group.append(_short)
+    _SPELLINGS[_short] = _group
+_DIRECTION_WORDS = frozenset((*STREET_DIRECTIONS, *STREET_DIRECTIONS.values()))
+_WRITTEN_OUT = {**STREET_DIRECTIONS, **STREET_ABBREVIATIONS}
+
 
 def is_directional(token: str) -> bool:
-    return token in _SPELLINGS
+    return token in _DIRECTION_WORDS
 
 
 def word_options(words: list[list[str]]) -> list[list[str]]:
-    """Each street word's alternatives, a directional standing for both of
-    its spellings: [["n"], ["park"]] → [["north", "n"], ["park"]]. ("E
-    Street" then also finds East Street: a far smaller miss than every
-    "N Main St" finding nothing.)"""
+    """Each street word's alternatives, a directional or an abbreviation
+    standing for both of its spellings: [["n"], ["park"]] → [["north", "n"],
+    ["park"]], [["holw"]] → [["hollow", "holw"]]. ("E Street" then also finds
+    East Street: a far smaller miss than every "N Main St" finding nothing.)"""
     out = []
     for options in words:
         merged: list[str] = []
@@ -85,18 +85,6 @@ def words_where(words: list[list[str]], undirected: bool = False) -> tuple[str, 
     return " AND ".join(clauses), params, binds
 
 
-# The street types written short, and the word each stands for, so a
-# street's type can be compared whichever way it was written.
-_TYPE_SPELLINGS = {
-    "st": "street", "ave": "avenue", "av": "avenue", "rd": "road", "dr": "drive",
-    "ln": "lane", "blvd": "boulevard", "ct": "court", "cir": "circle",
-    "pl": "place", "trl": "trail", "pkwy": "parkway", "hwy": "highway",
-    "ter": "terrace", "aly": "alley", "plz": "plaza", "sq": "square",
-    "cres": "crescent", "pt": "point", "rdg": "ridge", "rte": "route",
-    "expy": "expressway", "fwy": "freeway", "tpke": "turnpike",
-}
-
-
 def street_type(name: str) -> str | None:
     """The street's type, written out: "N Park Blvd" → "boulevard", "Park
     Avenue North" → "avenue"; None when the name has none. The last type
@@ -104,8 +92,17 @@ def street_type(name: str) -> str | None:
     found = None
     for word in re.split(r"[^a-z0-9]+", name.lower()):
         if word in _STREET_TYPES:
-            found = _TYPE_SPELLINGS.get(word, word)
+            found = STREET_TYPES[word]
     return found
+
+
+def street_key(name: str) -> tuple:
+    """One key for a street however its name was written: "N Park Blvd" and
+    "North Park Boulevard", "Juniper Holw" and "Juniper Hollow". The Census
+    Bureau and the map spell one street differently, and an answer from each
+    for the same stretch is one answer, not two."""
+    words = sorted(_WRITTEN_OUT.get(t, t) for t in street_tokens(name))
+    return tuple(words), street_type(name)
 
 
 def street_tokens(name: str) -> list[str]:

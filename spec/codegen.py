@@ -926,6 +926,65 @@ def gen_fuel_catalog_kotlin(spec: dict) -> tuple[Path, str]:
     return ROOT / "mobile/core/src/commonMain/kotlin/com/tracks/core/spec/FuelCatalogData.kt", src
 
 
+# ── Street words ─────────────────────────────────────────────────────────────
+
+def _street_words_payload(spec: dict) -> dict:
+    """The three tables, checked: a spelling in two of them would be read
+    one way on the server and another on the phone, depending on which
+    table each consults first."""
+    tables = {name: spec[name] for name in ("types", "directions", "abbreviations")}
+    for name, table in tables.items():
+        for short, long in table.items():
+            if not (isinstance(short, str) and isinstance(long, str)
+                    and short == short.lower() and long == long.lower()):
+                # YAML reads some bare words as booleans; every entry must
+                # stay the lower-case word it looks like.
+                raise ValueError(f"street_words.{name}: {short!r}: {long!r} is not two lower-case words")
+    seen: dict[str, str] = {}
+    for name, table in tables.items():
+        for word in table:
+            if word in seen:
+                raise ValueError(f"street_words: {word!r} is in both {seen[word]} and {name}")
+            seen[word] = name
+    for name in ("directions", "abbreviations"):
+        for long in tables[name].values():
+            if long in tables["types"]:
+                raise ValueError(f"street_words.{name}: {long!r} is a type, dropped before it is matched")
+    return tables
+
+
+def gen_street_words_python(spec: dict) -> tuple[Path, str]:
+    data = _street_words_payload(spec)
+    banner = "\n".join(BANNER_LINES).replace("spec/sport_taxonomy.yaml", "spec/street_words.yaml")
+    src = (
+        '"""\n' + banner + '\n"""\n\n'
+        f"STREET_TYPES = {_pyliteral(data['types'])}\n\n"
+        f"STREET_DIRECTIONS = {_pyliteral(data['directions'])}\n\n"
+        f"STREET_ABBREVIATIONS = {_pyliteral(data['abbreviations'])}\n"
+    )
+    return ROOT / "backend/app/spec/street_words.py", src
+
+
+def gen_street_words_kotlin(spec: dict) -> tuple[Path, str]:
+    data = _street_words_payload(spec)
+    banner = _banner("//").replace("spec/sport_taxonomy.yaml", "spec/street_words.yaml")
+
+    def table(name: str) -> str:
+        return ",\n".join(f"    {_kstr(k)} to {_kstr(v)}" for k, v in data[name].items())
+
+    src = (
+        banner + "\n\n"
+        "package com.tracks.core.spec\n\n"
+        "/** A street type, dropped from a name, → the type written out (spec/street_words.yaml). */\n"
+        f"val STREET_TYPES: Map<String, String> = mapOf(\n{table('types')},\n)\n\n"
+        "/** A directional's short spelling → written out. */\n"
+        f"val STREET_DIRECTIONS: Map<String, String> = mapOf(\n{table('directions')},\n)\n\n"
+        "/** A word the Census Bureau's address ranges write short → written out. */\n"
+        f"val STREET_ABBREVIATIONS: Map<String, String> = mapOf(\n{table('abbreviations')},\n)\n"
+    )
+    return ROOT / "mobile/core/src/commonMain/kotlin/com/tracks/core/spec/StreetWordsData.kt", src
+
+
 GENERATORS = {
     "sport_taxonomy": [
         gen_sport_taxonomy_python,
@@ -967,6 +1026,11 @@ GENERATORS = {
     "workout_colors": [
         gen_workout_colors_js,
         gen_workout_colors_kotlin,
+    ],
+    # No JavaScript: the web app asks the server, which reads addresses itself.
+    "street_words": [
+        gen_street_words_python,
+        gen_street_words_kotlin,
     ],
 }
 

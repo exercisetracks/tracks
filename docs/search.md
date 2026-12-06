@@ -16,8 +16,9 @@ shape of question in turn, cheapest and most specific first, and falls
 through when one finds nothing:
 
 1. **Coordinates** → a pin.
-2. **An address** ("123 Maple St, Fairview") → the mapped house, else an
-   estimate between its neighbours, else the street itself (`addresses.py`).
+2. **An address** ("123 Maple St, Fairview") → the mapped house, else a
+   point placed between its neighbours or along its block, else the street
+   itself (`addresses.py`).
 3. **A street corner** ("Maple and Cedar") → where the two meet (`streets.py`).
 4. **"… in <place>"**, "… near <place>" → the rest is searched there, and
    only there (`places.py`, below).
@@ -55,15 +56,15 @@ less than an unrelated name sharing the other word did.
 
 ## Addresses
 
-The street words must match exactly first. When they find no house, the last
-word is read as a street name still being typed ("123 map" → Maple), and a
-word no street has as a slip for one a street does ("mpale" → Maple), both
-from the street words in `search_words`. Trailing words without a comma are
-taken as the town only when they are the town of the houses found ("123
-Maple St Ashby"); otherwise "123 North Ma" would be North in a town called
-Ma. Several rows with one number, street
-and town within 150 m are one address: blocks of flats are mapped as a point
-per entrance.
+The street words must match exactly first. When they place no number, the
+last word is read as a street name still being typed ("123 map" → Maple),
+and a word no street has as a slip for one a street does ("mpale" →
+Maple), both from the street words in `search_words`. Trailing words
+without a comma are taken as the town only when they are the town of the
+houses found ("123 Maple St Ashby"); otherwise "123 North Ma" would be
+North in a town called Ma. Several rows with one number, street and town
+within 150 m are one address: blocks of flats are mapped as a point per
+entrance.
 
 A directional matches either spelling: "1234 N Juniper St" finds North
 Juniper Street, which is how the map almost always spells it. The stored
@@ -75,26 +76,63 @@ dropped, but only for a street of exactly the other words: "N Park Blvd"
 may be Park Boulevard, never South Park Boulevard or Old Park Road. A
 directional alone is not a street.
 
-An estimate is held to what the query said: not on the street of that name
-in another named town, and not on a street of another type (Park Lane for
-Park Blvd). A mapped house with that number is shown either way, because
+The Census Bureau writes words as the Postal Service abbreviates them
+("Juniper Holw", "Co Rd 30", "Mt Vernon Ave"), and each is matched in
+either spelling, as a directional is. The street types, directionals and
+abbreviations are tables in `spec/street_words.yaml`, generated for the
+server and for the phone, so that both read a name the same way.
+
+### Where a number is placed
+
+Each reading of the query is answered from three sources at once:
+
+- **A mapped house**: OpenStreetMap's, where it stands.
+- **Between its neighbours**: the mapped houses either side of the number
+  on that street, with the point placed between them by number.
+- **Along its block**: the Census Bureau's address ranges (TIGER/Line
+  ADDRFEAT) give every block of every US street its first and last number
+  on either side. The number is placed along the block whose range holds
+  it, as far along as it is into the range, on the side its parity says.
+  This fills the gap OpenStreetMap leaves in the US, where most houses
+  have no number mapped. A US area fetches the files of the counties it
+  touches, and only those, when it is built (`services/tiger.py`); one
+  installed before this got them once through the area indexes' backfill.
+  Nothing refreshes them but rebuilding the area. A range is what the
+  numbering allows, not a house that exists, so the point is an estimate,
+  shown as one: "≈ 150 Juniper Ln".
+
+One answer is kept per stretch of a street, the best in this order: the
+mapped house; an estimate between neighbours 250 m apart or less; the
+block; an estimate between neighbours further apart, which can be out by
+a block or more. A stretch is one street within 2 km, however its name is
+spelt ("Alder Ct" is Alder Court), in one town when both answers name
+theirs. Mapped houses are never merged this way (only entrances within
+150 m are, above): two houses of one number on a long street are two
+places to choose between. Of the answers kept, those in the town or
+postcode named come first, then the nearest the map, so a number placed
+near the map comes before a house mapped in another state.
+
+Each is held to what the query said: not on the street of that name in
+another named town, and not on a street of another type (Park Lane for
+Park Blvd). A block is held to a postcode named, too, by the ZIP code of
+its side. A mapped house with that number is shown either way, because
 the town in a postal address and the one on the map differ, and people
 misremember a street's type.
 
-Only houses someone mapped in OpenStreetMap can be found or estimated
-from, and in much of the US most houses are not mapped. When no house on
-the street can be placed — the number is past every one mapped, or the
-street has none — the answer is the street itself: where it runs nearest
-the map, or nearest the town named, from the houses on it and the corners
-it makes. It is labelled as the street, with the number not found on it
-("Maple Street", and under it "Street · 9000 not found"), so nobody takes
-the point for the house. Only a street of exactly the words asked for is offered, so an
-address-shaped name ("5 Points") is not taken for the street that merely
-contains them (Five Points Road), and the ordinary search answers it.
-The same street is offered once per stretch (2 km apart), so Main Street
-in two towns is two answers and a long street is one. A town named after
-a comma that the gazetteer knows keeps the street to that town's reach,
-doubled, because a postal town's addresses run on past the place itself.
+When nothing places the number (it is past every house mapped and every
+block's range, or the street has none), the answer is the street itself:
+where it runs nearest the map, or nearest the town named, from its houses,
+its blocks and the corners it makes. It is labelled as the street, with
+the number not found on it ("Maple Street", and under it "Street · 9000
+not found"), so nobody takes the point for the house. Only a street of
+exactly the words asked for is offered, so an address-shaped name ("5
+Points") is not taken for the street that merely contains them (Five
+Points Road), and the ordinary search answers it. The same street is
+offered once per stretch, so Main Street in two towns is two answers and
+a long street is one. A town named after a comma that the gazetteer knows
+keeps the street to that town's reach, doubled, because a postal town's
+addresses run on past the place itself.
+
 The phone answers the same offline from the houses and corners it
 downloaded (`OfflineAddresses.street`), but carries no towns, so it goes
 by nearness alone.

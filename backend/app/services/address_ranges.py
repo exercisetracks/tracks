@@ -18,7 +18,9 @@ What is kept of a record, and why:
   plain digits ("LO98", "RD100", a few in a thousand) is left out, and the
   other side is kept.
 - Each side's parity (odd, even, or both), which says which side a number is
-  on, and its ZIP code, which a result shows as its postcode.
+  on, and its ZIP code, which keeps a block to a postcode the query names.
+  A result does not show it, and the phone, which reads no postcodes, is
+  not sent it.
 - The line, as an encoded polyline (Google's format at five decimal places,
   about a metre). That is under a third the size of its points as numbers
   (19 characters a block against 67 bytes, in the largest county's file),
