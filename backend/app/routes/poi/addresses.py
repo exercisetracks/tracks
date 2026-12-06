@@ -17,12 +17,15 @@ house near it (_ranged): as far along the block as the number is through the
 range on its side of the street, odd or even.
 
 Each reading of the query is answered from all three, and each stretch of a
-street gives one answer, the best it has (_best): a mapped house; an
-estimate between mapped houses close together, or beside one a few numbers
-off; the block's range; an estimate between houses far apart, which is a
-guess along a road the ranges know block by block. Answers in the town
-named come first, then the nearest: the same number on Main Street is in
-every town, and the one meant is rarely the one mapped best.
+street gives one answer, the best it has (_best): a mapped house, else an
+estimate from the mapped houses, else the block's range. Measured on one
+install's mapped houses, each placed again as if nobody had mapped it, the
+estimate between its neighbours landed nearer the house than its block's
+range did at every distance between the neighbours, up to the 3 km an
+estimate allows (docs/search.md): the houses either side stand on the
+street as built, and a range is the numbers a block could have. Answers in
+the town named come first, then the nearest: the same number on Main
+Street is in every town, and the one meant is rarely the one mapped best.
 
 The street words are matched as street corners are (streets.street_tokens),
 so "Maple St", "Maple Street" and "maple" find the same houses. When they
@@ -65,13 +68,9 @@ _MAX_SPAN_M = 3000
 # How many numbers from a known house a lone neighbour still stands in for
 # the one asked for, when there is none on the other side to estimate from.
 _NEAR_NUMBERS = 10
-# Mapped houses at most this far apart place a number between them about as
-# well as its block's range does: a town block's length. Farther apart, the
-# range, which knows each block, is the better guess.
-_CLOSE_SPAN_M = 250
 
 # How good an answer is, best first (_best).
-_EXACT, _CLOSE, _RANGED, _FAR = range(4)
+_EXACT, _ESTIMATED, _RANGED = range(3)
 
 
 @dataclass
@@ -280,8 +279,8 @@ def _same_stretch(a: _Answer, b: _Answer) -> bool:
 
 def _best(answers: list[_Answer], anchor, limit: int) -> list[dict]:
     """One answer per house: of those on one stretch of a street, the best
-    (a mapped house over an estimate beside it, a close estimate over the
-    block's range, the range over an estimate between houses far apart).
+    (a mapped house over an estimate beside it, an estimate from mapped
+    houses over the block's range).
     Mapped houses are never dropped for each other: _exact has already made
     one of a block of flats, and two kept are two houses. Then the town named
     first, and the nearest."""
@@ -425,24 +424,23 @@ def _estimated(db, number, words, place, anchor, limit, in_town=False, undirecte
         placed = _between(value, houses)
         if placed is None:
             continue
-        (lat, lng), span = placed
+        lat, lng = placed
         in_place = any(_in_place(place, town, city, h["postcode"], lat, lng) for h in houses)
         found.append(_Answer(_feature(f"address.est.{name}.{city}.{value}", number, name, city, lat, lng, True),
-                             _CLOSE if span <= _CLOSE_SPAN_M else _FAR, in_place, lat, lng, name, city))
+                             _ESTIMATED, in_place, lat, lng, name, city))
     # The town named first, then the query's order (nearest the map); _best
     # takes them from there.
     found.sort(key=lambda a: not a.in_place)
     return found[:limit]
 
 
-def _between(value: int, houses) -> tuple[tuple[float, float], float] | None:
-    """Where number `value` falls on one street, from its numbered houses,
-    and how far apart the houses it was placed between are.
+def _between(value: int, houses) -> tuple[float, float] | None:
+    """Where number `value` falls on one street, from its numbered houses.
 
     The nearest lower and higher numbers on the same side (odd or even, as
     most streets alternate them), else on either side; the point the same
     fraction of the way between them. A lone neighbour within a few numbers
-    stands in when the other side has none, as close as an estimate gets.
+    stands in when the other side has none.
     """
     for same_side in (True, False):
         pool = [h for h in houses if not same_side or h["number_value"] % 2 == value % 2]
@@ -452,14 +450,13 @@ def _between(value: int, houses) -> tuple[tuple[float, float], float] | None:
             lo = max(below, key=lambda h: h["number_value"])
             hi = min(above, key=lambda h: h["number_value"])
             a, b = (lo["lat"], lo["lng"]), (hi["lat"], hi["lng"])
-            span = _metres(a, b)
-            if span <= _MAX_SPAN_M:
+            if _metres(a, b) <= _MAX_SPAN_M:
                 f = (value - lo["number_value"]) / (hi["number_value"] - lo["number_value"])
-                return (round(a[0] + (b[0] - a[0]) * f, 6), round(a[1] + (b[1] - a[1]) * f, 6)), span
+                return (round(a[0] + (b[0] - a[0]) * f, 6), round(a[1] + (b[1] - a[1]) * f, 6))
     near = [h for h in houses if abs(h["number_value"] - value) <= _NEAR_NUMBERS]
     if near:
         h = min(near, key=lambda h: abs(h["number_value"] - value))
-        return (h["lat"], h["lng"]), 0.0
+        return (h["lat"], h["lng"])
     return None
 
 

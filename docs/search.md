@@ -102,11 +102,13 @@ Each reading of the query is answered from three sources at once:
   shown as one: "≈ 150 Juniper Ln".
 
 One answer is kept per stretch of a street, the best in this order: the
-mapped house; an estimate between neighbours 250 m apart or less; the
-block; an estimate between neighbours further apart, which can be out by
-a block or more. A stretch is one street within 2 km, however its name is
-spelt ("Alder Ct" is Alder Court), in one town when both answers name
-theirs. Mapped houses are never merged this way (only entrances within
+mapped house, an estimate between its neighbours, the block. The
+neighbours come before the block however far apart they are, up to the
+3 km an estimate allows, because they landed nearer the house when it was
+measured ([Placing a number](#placing-a-number)): they stand on the
+street as built, and a range is the numbers a block could have. A stretch
+is one street within 2 km, however its name is spelt ("Alder Ct" is Alder
+Court), in one town when both answers name theirs. Mapped houses are never merged this way (only entrances within
 150 m are, above): two houses of one number on a long street are two
 places to choose between. Of the answers kept, those in the town or
 postcode named come first, then the nearest the map, so a number placed
@@ -203,3 +205,37 @@ On one install (60 of each, the same sample before and after, December 2026):
 The first 60% of a name is often a whole name itself (a lake called what a
 lake trail begins with), so its top-1 is bounded by the question, not the
 search; top-5 is the fairer number there (70% → 72%).
+
+Placing numbers along blocks, merged with the houses and estimates
+(December 2026; 200 mapped houses, the view 5–30 km away): top-1 for the
+whole address 98% → 96%, without the street type 99% → 94%, half typed
+96% → 91%, and unchanged with a town or in lower case. Top-5 is unchanged,
+and the medians went from 1–3 ms to 3–6 ms. The houses no longer first are
+behind a house or an estimate with that number nearer the map, mostly on
+another street of that name ("123 Maple" is Maple Avenue as well as Maple
+Street). The benchmark counts the mapped house as the one meant wherever
+the map is; nearer first is the choice this makes.
+
+### Placing a number
+
+Mapped houses are the truth to measure an estimate against: each house in
+the sample is placed again as if nobody had mapped it, between its
+neighbours (its own number left out) and along the nearest block of its
+street whose range holds the number, which flatters the block. On one
+install (3,000 houses, December 2026), metres from the house, medians:
+
+| Neighbours apart | Houses | Between neighbours | Along the block | Block nearer |
+|---|---|---|---|---|
+| up to 100 m | 1,290 | 8 | 42 | 9% |
+| 100–250 m | 285 | 33 | 64 | 19% |
+| 250–500 m | 103 | 63 | 88 | 23% |
+| 500 m–1 km | 66 | 55 | 69 | 29% |
+| 1–3 km | 33 | 55 | 73 | 36% |
+| one neighbour, within 10 numbers | 108 | 43 | 41 | 49% |
+
+Along its block alone, a number lands a median 48 m from the house, nine
+in ten within 141 m. In the United States, the block of three in four
+mapped houses holds their number. Of the rest, a quarter are past every
+range of their street, and most are on a street the Census Bureau names
+otherwise: a directional left off, which the last reading finds, or other
+words.

@@ -542,33 +542,41 @@ class TestCensusRanges:
 
         assert _texts(resp) == ["150 Juniper Lane, Fairview"]
 
-    def test_an_estimate_between_houses_close_together_beats_the_block(self, client, headers, db):
-        """Mapped houses 222 m apart place 110 as well as its block does,
-        and from where the houses actually are."""
+    @pytest.mark.parametrize("north, number, expected", [
+        (40.002, "110", 40.001),          # 222 m apart, a town block
+        (40.0225, "1000", 40.010658),     # 2.5 km apart, a rural road
+    ], ids=["close together", "far apart"])
+    def test_an_estimate_between_houses_beats_the_block(self, client, headers, db, north, number, expected):
+        """Placed again as if nobody had mapped them, real mapped houses
+        landed nearer between their neighbours than along their block,
+        with the neighbours 100 m apart or 3 km (docs/search.md): the
+        houses stand where the street was built, and a range is the numbers
+        a block could have."""
         _address(db, "100", "Maple Street", 40.000, -150.27)
-        _address(db, "120", "Maple Street", 40.002, -150.27)
-        _range(db, "Maple St", [(-150.27, 40.003), (-150.27, 40.005)], right=(100, 198, "E"))
-        db.commit()
-
-        resp = client.get(f"/maps/poi/search?q=110 Maple St&{_BBOX}", headers=headers)
-
-        features = resp.json()["features"]
-        assert [f["text"] for f in features] == ["≈ 110 Maple Street"]
-        assert features[0]["center"] == [-150.27, 40.001]
-
-    def test_the_block_beats_an_estimate_between_houses_far_apart(self, client, headers, db):
-        """Two houses 2.5 km apart on a rural road say little about where
-        1000 is between them; its block's range says which block."""
-        _address(db, "100", "Maple Street", 40.000, -150.27)
-        _address(db, "2000", "Maple Street", 40.0225, -150.27)
+        _address(db, "120" if number == "110" else "2000", "Maple Street", north, -150.27)
+        _range(db, "Maple St", [(-150.27, 40.001), (-150.27, 40.0012)], right=(100, 198, "E"))
         _range(db, "Maple St", [(-150.27, 40.011), (-150.27, 40.012)], right=(1000, 1098, "E"))
         db.commit()
 
-        resp = client.get(f"/maps/poi/search?q=1000 Maple St&{_BBOX}", headers=headers)
+        resp = client.get(f"/maps/poi/search?q={number} Maple St&{_BBOX}", headers=headers)
 
         features = resp.json()["features"]
-        assert [f["text"] for f in features] == ["≈ 1000 Maple St"]
-        assert features[0]["center"] == [-150.27, 40.011]
+        assert [f["text"] for f in features] == [f"≈ {number} Maple Street"]
+        assert features[0]["center"] == [-150.27, expected]
+
+    def test_the_block_places_a_number_its_houses_do_not_reach(self, client, headers, db):
+        """The street's mapped houses stop short of 1050; its block still
+        holds it."""
+        _address(db, "100", "Maple Street", 40.000, -150.27)
+        _address(db, "120", "Maple Street", 40.002, -150.27)
+        _range(db, "Maple St", [(-150.27, 40.011), (-150.27, 40.012)], right=(1000, 1098, "E"))
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=1050 Maple St&{_BBOX}", headers=headers)
+
+        features = resp.json()["features"]
+        assert [f["text"] for f in features] == ["≈ 1050 Maple St"]
+        assert features[0]["center"] == [-150.27, 40.01151]
 
     def test_a_house_placed_near_the_map_comes_before_one_mapped_far_away(self, client, headers, db):
         """The same number is on Main Street in every town. A house mapped
