@@ -797,7 +797,8 @@ def reindex_streets(pbf: str | None = Query(None, description="Path to an OSM .p
         for rid in areas:
             (map_store.area_dir(rid) / "corners.version").unlink(missing_ok=True)
         # Asked for by hand, so areas that failed before are tried again.
-        map_builds._index_failed.difference_update({("corners", rid) for rid in areas})
+        for rid in areas:
+            map_builds._index_failed.pop(("corners", rid), None)
         map_builds.kick()
         return {"status": "indexing", "areas": len(areas)}
     # Confined to the map-data volume: this path is turned into a file read, and

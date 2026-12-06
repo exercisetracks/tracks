@@ -798,9 +798,17 @@ AREA_INDEXES = {
     # and fetches nothing.
     "ranges": (1, _build_ranges),
 }
-# (index, area) pairs that failed in this process, left for the next one
-# rather than retried each poll.
-_index_failed: set[tuple[str, int]] = set()
+# (index, area) pairs that failed in this process: when each is tried again,
+# and how long it was left. Not each poll, which comes every few seconds, so
+# a missing extract fetched on each would never let the server rest. Not
+# never either: an area with an index missing reads as still indexing to
+# every phone (endpoints._indexes_pending), which fetches the area's places
+# again on each launch until it is done, and a fetch that failed once
+# (census.gov down for an afternoon) used to wait for a restart. An hour
+# after the first failure, then twice as long each time, a day at most.
+_index_failed: dict[tuple[str, int], tuple[float, float]] = {}
+_RETRY_FIRST_S = 3600
+_RETRY_MOST_S = 86400
 
 
 def _index_marker(name: str, rid: int) -> Path:
@@ -849,17 +857,23 @@ def backfill_area_indexes() -> None:
     every area.
     """
     areas = [r for r in region_registry.list_active() if r["status"] == "installed"]
+    now = time.time()
     for name in AREA_INDEXES:
         for r in areas:
             rid = r["id"]
-            if (name, rid) in _index_failed or _index_current(name, rid):
+            failed = _index_failed.get((name, rid))
+            if (failed and now < failed[0]) or _index_current(name, rid):
                 continue
             bbox = list(region_registry.region_geom(r).bounds)
             logger.info("Area %s: indexing its %s", rid, name)
             ok = (_in_child(_backfill_one, name, rid, bbox) == 0) if PARALLEL \
                 else _index_area(name, rid, bbox)
-            if not ok:
-                _index_failed.add((name, rid))
+            if ok:
+                _index_failed.pop((name, rid), None)
+            else:
+                wait = min(failed[1] * 2, _RETRY_MOST_S) if failed else _RETRY_FIRST_S
+                _index_failed[(name, rid)] = (time.time() + wait, wait)
+                logger.info("Area %s: its %s tried again in %d min", rid, name, wait // 60)
             return
 
 

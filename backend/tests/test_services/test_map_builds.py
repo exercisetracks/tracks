@@ -8,6 +8,8 @@ these pin is the queue's decisions — what runs, in what order, what is skipped
 on a resume, and what a removal hands to the areas that remain.
 """
 
+import time
+
 import pytest
 from shapely.geometry import box, shape
 
@@ -98,7 +100,7 @@ def phases(monkeypatch, reg):
     monkeypatch.setattr(street_addresses, "build_for_area", lambda bbox, cancel=None: 4)
     from app.services import address_ranges
     monkeypatch.setattr(address_ranges, "build_for_area", lambda bbox, cancel=None: 5)
-    monkeypatch.setattr(map_builds, "_index_failed", set())
+    monkeypatch.setattr(map_builds, "_index_failed", {})
     return ran
 
 
@@ -424,4 +426,35 @@ class TestCorners:
         map_builds.backfill_area_indexes()
         map_builds.backfill_area_indexes()
         assert len(tries) == 1
+
+    def test_a_failed_index_is_tried_again_later_and_less_often_each_time(self, reg, phases, monkeypatch):
+        """Left until a restart, a fetch that failed once (census.gov down
+        for an afternoon) kept the area "still indexing" to every phone for
+        as long as the server ran, and each phone fetched the area's places
+        again on every launch."""
+        from app.services import address_ranges
+        tries = []
+        monkeypatch.setattr(address_ranges, "build_for_area", lambda bbox, cancel=None: tries.append(1))
+        reg.add(1, "installed", (-121, 44, -120, 45))
+        for _ in map_builds.AREA_INDEXES:      # one index a pass; the ranges come last
+            map_builds.backfill_area_indexes()
+        key = ("ranges", 1)
+        retry_at, wait = map_builds._index_failed[key]
+        assert len(tries) == 1 and wait == map_builds._RETRY_FIRST_S
+        assert retry_at > time.time() + wait - 60
+
+        map_builds.backfill_area_indexes()
+        assert len(tries) == 1, "not before its time"
+        map_builds._index_failed[key] = (0, wait)
+        map_builds.backfill_area_indexes()
+        assert len(tries) == 2 and map_builds._index_failed[key][1] == 2 * wait
+        map_builds._index_failed[key] = (0, map_builds._RETRY_MOST_S)
+        map_builds.backfill_area_indexes()
+        assert map_builds._index_failed[key][1] == map_builds._RETRY_MOST_S, "a day at most"
+
+        monkeypatch.setattr(address_ranges, "build_for_area", lambda bbox, cancel=None: 5)
+        map_builds._index_failed[key] = (0, wait)
+        map_builds.backfill_area_indexes()
+        assert key not in map_builds._index_failed
+        assert (map_store.area_dir(1) / "ranges.version").exists()
 
