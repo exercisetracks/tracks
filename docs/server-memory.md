@@ -48,10 +48,16 @@ cache are not counted.
 | tippecanoe (overlay part) | 0.45 GB | same |
 | Publishing into a master, per million tiles | ~0.14 GB | same |
 | Contour tracing, per worker | ~0.1 GB | same; workers capped by free memory |
+| Address ranges (US areas), from the Census Bureau's county files | — | 0.03 GB above the process's own |
 
 The whole overlay phase for that area peaked at 4.35 GB before. In a container
 capped at 4 GB it now peaks at **0.77 GB** and draws the same tiles (same
 tile count and features per layer, same parcels), in about 1.4× the time.
+
+The address ranges were measured on their own, on the largest county's file
+(24 MB, 261,000 blocks, 11 s): each file is read a record at a time, out of
+its zip, into a CSV on disk that PostgreSQL then copies in. The files of a
+state are read one after another the same way, so a state needs no more.
 
 ## The extract floor
 

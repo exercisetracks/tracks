@@ -30,7 +30,7 @@ from sqlalchemy import text
 logger = logging.getLogger(__name__)
 
 # The tables the words come from. A write to any of them may add or remove one.
-_SOURCES = ("poi_search", "street_addresses", "street_junctions")
+_SOURCES = ("poi_search", "street_addresses", "street_junctions", "address_ranges")
 
 # Write counters at the last rebuild, per process. None means not yet in this
 # process, so the first pass rebuilds: the counters say nothing about writes
@@ -91,6 +91,7 @@ def refresh(db) -> int:
     from app.routes.poi.streets import street_tokens
     names = {r[0] for r in db.execute(text("SELECT DISTINCT street FROM street_addresses"))}
     names |= {r[0] for r in db.execute(text("SELECT DISTINCT unnest(names) FROM street_junctions"))}
+    names |= {r[0] for r in db.execute(text("SELECT DISTINCT street FROM address_ranges"))}
     streets: Counter = Counter()
     for name in names:
         for token in set(street_tokens(name)):

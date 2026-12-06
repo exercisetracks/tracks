@@ -81,3 +81,47 @@ class StreetAddress(Base):
     __table_args__ = (
         Index("idx_street_addresses_tokens", "tokens", postgresql_using="gin"),
     )
+
+
+class AddressRange(Base):
+    """A block of a US street and the house numbers along either side of it.
+
+    From the Census Bureau's address ranges, for the counties a downloaded
+    area touches (app.services.address_ranges). Where no house is mapped near
+    a number, search places it along the block whose range holds it.
+    """
+    __tablename__ = "address_ranges"
+
+    # No identity outside this table. The Census Bureau's own edge id repeats:
+    # a block's alternate names, and the several ranges one side may carry,
+    # are records of their own. An area's rows are replaced whole on a
+    # rebuild, never updated in place.
+    id = Column(BigInteger, primary_key=True)
+    # As the Census Bureau writes it: "Co Rd 1 S", "Keenland Cmn".
+    street = Column(String, nullable=False)
+    # street_tokens of it: ["co", "1", "s"]. The abbreviations are matched to
+    # what people type at search time (streets.word_options), so these stay
+    # the name's own words.
+    tokens = Column(ARRAY(String), nullable=False)
+    # Each side's numbers. `from` is the number at the line's first point and
+    # `to` the one at its last; either may be the larger. Null for a side
+    # with no numbers.
+    left_from = Column(Integer, nullable=True)
+    left_to = Column(Integer, nullable=True)
+    right_from = Column(Integer, nullable=True)
+    right_to = Column(Integer, nullable=True)
+    # O (odd), E (even) or B (both), as the Census Bureau records it; null
+    # where it records none.
+    left_parity = Column(String(1), nullable=True)
+    right_parity = Column(String(1), nullable=True)
+    left_zip = Column(String, nullable=True)
+    right_zip = Column(String, nullable=True)
+    # The block's line, as an encoded polyline at five decimal places.
+    line = Column(String, nullable=False)
+    # The point halfway along the line: which area the row belongs to.
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+
+    __table_args__ = (
+        Index("idx_address_ranges_tokens", "tokens", postgresql_using="gin"),
+    )

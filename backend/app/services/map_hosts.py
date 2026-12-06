@@ -37,20 +37,36 @@ OVERPASS_HOSTS = (
 )
 # Routing's own downloads (brouter_downloader), not needed to download an area.
 ROUTING_HOSTS = ("brouter.de", "raw.githubusercontent.com")
+# The Census Bureau's address ranges (app.services.tiger), which an area in the
+# United States fetches for its house numbers, and no other area asks for.
+CENSUS_HOST = "www2.census.gov"
 
 # The resolver's whole answer has this long; a filter answers in milliseconds,
 # so this only matters when DNS itself is down.
 _RESOLVE_SECONDS = 5.0
 
 
-def download_hosts() -> list[str]:
-    """Every host a region download needs, in the order they are used."""
+def download_hosts(bbox=None) -> list[str]:
+    """Every host a region download needs, in the order they are used: for
+    the area `bbox` (west, south, east, north) when given, which adds the
+    Census Bureau's for an area in the United States.
+
+    The Census host is checked with the rest, though the map works without
+    the house numbers it serves: blocked, they would go missing with nothing
+    said, and the backfill would ask for them again on every restart. Named
+    here, they cost the person running the filter one more name to allow,
+    with the others, before the download starts.
+    """
     hosts = []
     for url in (settings.pmtiles_source_url, settings.dem_source_url):
         host = urlparse(url).hostname if url else None
         if host:
             hosts.append(host)
     hosts += [*OSM_HOSTS, *OVERPASS_HOSTS, GLYPH_HOST]
+    if bbox is not None:
+        from app.services.tiger import touches_the_us
+        if touches_the_us(bbox):
+            hosts.append(CENSUS_HOST)
     return list(dict.fromkeys(hosts))
 
 
@@ -112,9 +128,10 @@ class MapHostsBlocked(RuntimeError):
         )
 
 
-def check_download_hosts() -> None:
-    """Raise MapHostsBlocked when DNS is blocking any host a download needs."""
-    needed = download_hosts()
+def check_download_hosts(bbox=None) -> None:
+    """Raise MapHostsBlocked when DNS is blocking any host a download (of the
+    area `bbox`, when given) needs."""
+    needed = download_hosts(bbox)
     blocked = blocked_hosts(needed)
     if blocked:
         raise MapHostsBlocked(blocked, needed)

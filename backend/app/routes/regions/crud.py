@@ -56,7 +56,7 @@ def estimate_region(bbox: str):
     parts = parse_bbox(bbox)
     if not settings.pmtiles_source_url:
         raise HTTPException(400, "PMTILES_SOURCE_URL is not configured")
-    _refuse_if_dns_blocked()
+    _refuse_if_dns_blocked(parts)
     # A failure is a 502 carrying pmtiles' reason, not a size of 0: the download
     # this estimate precedes reads the same sources and would fail the same way.
     try:
@@ -87,7 +87,7 @@ def estimate_parts(bbox: list[float]) -> dict:
         raise region_downloader.DryRunFailed(f"could not read the map source: {e}")
 
 
-def _refuse_if_dns_blocked() -> None:
+def _refuse_if_dns_blocked(bbox) -> None:
     """Answer a blocked map host before anything is sized or downloaded.
 
     A DNS filter (AdGuard Home, Pi-hole) blocking a map host used to surface
@@ -96,7 +96,7 @@ def _refuse_if_dns_blocked() -> None:
     names to allow. This names what is blocked and everything to allow.
     """
     try:
-        map_hosts.check_download_hosts()
+        map_hosts.check_download_hosts(bbox)
     except map_hosts.MapHostsBlocked as e:
         logger.warning("Map hosts blocked by DNS: %s", e.blocked)
         raise HTTPException(502, str(e))
@@ -202,7 +202,7 @@ def download_region(data: dict, user: User = Depends(require_auth)):
 
             # Refused before a row exists, so a blocked host leaves no failed
             # area behind to delete — just the reason, where the box was drawn.
-            _refuse_if_dns_blocked()
+            _refuse_if_dns_blocked(bbox)
 
             if not name or name == "Untitled":
                 name = geocode.suggest_region_name(bbox)

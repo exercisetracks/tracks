@@ -351,6 +351,8 @@ def build(job: dict) -> None:
                 _index_area("corners", rid, bbox, cancel)
                 status("merging", 98, "Indexing addresses…")
                 _index_area("addresses", rid, bbox, cancel)
+                status("merging", 99, "Indexing address ranges…")
+                _index_area("ranges", rid, bbox, cancel)
                 finish(phase)
 
             phase = "publish"
@@ -598,6 +600,8 @@ def teardown(job: dict) -> None:
             drop_junctions(area, remaining)
             from app.services.street_addresses import drop_addresses
             drop_addresses(area, remaining)
+            from app.services.address_ranges import drop_ranges
+            drop_ranges(area, remaining)
             shutil.rmtree(map_store.work_dir(rid), ignore_errors=True)
         region_registry.mark_deleted(rid)
         map_store.write_reload_trigger()
@@ -761,6 +765,11 @@ def _build_addresses(bbox, cancel):
     return build_for_area(bbox, cancel=cancel)
 
 
+def _build_ranges(bbox, cancel):
+    from app.services.address_ranges import build_for_area
+    return build_for_area(bbox, cancel=cancel)
+
+
 def _build_places(bbox, cancel):
     from app.services.poi_indexer import index_area
     return index_area(bbox, cancel=cancel)
@@ -772,8 +781,8 @@ def _build_places(bbox, cancel):
 # rebuilds that index for every area, one area a pass (backfill_area_indexes).
 # A builder returns the count stored, or None when its input could not be had.
 # In the order the backfill takes them: places first, because they need
-# nothing but the master on disk, while the other two may have to fetch an
-# extract again.
+# nothing but the master on disk, while the others may have to fetch an
+# extract, or the Census Bureau's files, again.
 AREA_INDEXES = {
     # The basemap's places (cafes, parks, fuel…), from the master's detail
     # (poi_indexer.index_area). Version 1 is the first kept per area: before
@@ -783,6 +792,11 @@ AREA_INDEXES = {
     "corners": (1, _build_corners),
     # House numbers, from the extracts' addresses files (street_addresses).
     "addresses": (1, _build_addresses),
+    # The house numbers along each block of each street, from the Census
+    # Bureau's address ranges for the counties the area touches
+    # (address_ranges, tiger). An area outside the United States has none
+    # and fetches nothing.
+    "ranges": (1, _build_ranges),
 }
 # (index, area) pairs that failed in this process, left for the next one
 # rather than retried each poll.

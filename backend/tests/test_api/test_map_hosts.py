@@ -53,6 +53,20 @@ def test_a_null_answer_is_a_block_and_the_message_lists_everything_to_allow(dns)
         assert host in msg
 
 
+def test_a_us_area_needs_the_census_bureau_and_one_elsewhere_does_not(dns):
+    """A US area's house numbers come from census.gov: blocked, they would go
+    missing with nothing said. An area elsewhere never asks it, so its
+    download is not held up by it."""
+    blocked, _ = dns
+    blocked.add(map_hosts.CENSUS_HOST)
+    katahdin = [-69.0, 45.85, -68.85, 45.95]
+    with pytest.raises(map_hosts.MapHostsBlocked) as exc:
+        map_hosts.check_download_hosts(katahdin)
+    assert map_hosts.CENSUS_HOST in str(exc.value)
+    map_hosts.check_download_hosts([-150.5, 39.5, -149.5, 40.5])
+    assert map_hosts.CENSUS_HOST not in map_hosts.download_hosts()
+
+
 def test_a_name_the_filter_answers_does_not_exist_is_reported_too(dns):
     _, missing = dns
     missing.add("download.geofabrik.de")

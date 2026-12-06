@@ -96,6 +96,8 @@ def phases(monkeypatch, reg):
     monkeypatch.setattr(street_junctions, "build_for_area", lambda bbox, cancel=None: 3)
     from app.services import street_addresses
     monkeypatch.setattr(street_addresses, "build_for_area", lambda bbox, cancel=None: 4)
+    from app.services import address_ranges
+    monkeypatch.setattr(address_ranges, "build_for_area", lambda bbox, cancel=None: 5)
     monkeypatch.setattr(map_builds, "_index_failed", set())
     return ran
 
@@ -256,6 +258,20 @@ class TestOwnership:
         assert not map_store.area_dir(1).exists()
 
 
+    def test_removing_an_area_drops_its_address_ranges(self, reg, phases, monkeypatch):
+        """Ranges are kept per area like houses and corners. Left behind, a
+        removed area's blocks would still answer searches there."""
+        from app.services import address_ranges
+        dropped = []
+        monkeypatch.setattr(address_ranges, "drop_ranges",
+                            lambda area, remaining: dropped.append(area.bounds) or 0)
+        old = reg.add(1, "deleting", (-120.8, 44, -119.5, 45),
+                      owned=map_store.geojson(box(-120.8, 44, -119.5, 45)))
+        map_builds.teardown(old)
+        assert reg.rows[1]["status"] == "deleted"
+        assert dropped == [(-120.8, 44, -119.5, 45)]
+
+
 class TestCancelSignal:
     def test_a_cancel_is_read_from_the_areas_status(self, reg):
         """Every worker sees the database; the old marker file could outlive
@@ -336,6 +352,11 @@ class TestCorners:
         map_builds.build(job)
         assert reg.rows[1]["status"] == "installed"
         assert not (map_store.area_dir(1) / "corners.version").exists(), "left for the backfill"
+
+    def test_a_built_area_has_its_address_ranges_marked_done(self, reg, phases):
+        job = reg.add(1, "queued", (-121, 44, -120, 45))
+        map_builds.build(job)
+        assert (map_store.area_dir(1) / "ranges.version").read_text() == str(map_builds.AREA_INDEXES["ranges"][0])
 
     def test_installed_areas_get_their_corners_one_a_pass(self, reg, phases, monkeypatch):
         """Areas installed before corners were per area have none; one a pass,
