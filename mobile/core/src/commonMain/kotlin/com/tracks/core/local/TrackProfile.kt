@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
  *
  * Elevations come from the line itself when it carries them (a route from
  * BRouter does, as do most imports), and otherwise from [sample] — the offline
- * DEM, which a downloaded region prefetches. Resampled to at most [SAMPLES]
+ * DEM, which reads a saved area's DEM packs. Resampled to at most [SAMPLES]
  * points evenly by distance, so a long line costs no more than a short one.
  */
 object TrackProfile {

@@ -106,9 +106,24 @@ class OfflineRoutingData(context: Context) {
         (segmentsDir.listFiles().orEmpty().toList() + profilesDir.listFiles().orEmpty().toList())
             .sumOf { file -> file.length() }
 
-    /** Forget the routing data. Segments are shared between regions, so this is
-     *  all-or-nothing rather than per-region. */
-    fun clear(): Boolean = root.deleteRecursively()
+    /**
+     * Keep only what the saved areas left on the phone still route over:
+     * the segments their [boxes] touch, and the profiles while any is left.
+     * Called when an area is taken off. Segments are shared between areas
+     * (one 5° cell under two neighbours), so what goes is decided by what
+     * stays, never by the area removed. Before this, removing an area took
+     * its map with it and left its segments, tens to hundreds of megabytes
+     * each, on the phone for good.
+     */
+    fun retainFor(boxes: List<List<Double>>) {
+        if (boxes.isEmpty()) {
+            root.deleteRecursively()
+            return
+        }
+        val needed = boxes.flatMap { (w, s, e, n) -> cellNames(w, s, e, n) }.toSet()
+        // A `.part` left by a cut-off download is never needed either.
+        segmentsDir.listFiles().orEmpty().filter { it.isFile && it.name !in needed }.forEach { it.delete() }
+    }
 
     /**
      * Pull everything needed to route inside a box.

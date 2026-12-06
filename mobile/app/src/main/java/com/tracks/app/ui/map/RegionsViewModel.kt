@@ -13,6 +13,7 @@ import com.tracks.core.api.PackManifest
 import com.tracks.app.map.OfflineTiles
 import com.tracks.app.map.PendingRegions
 import com.tracks.core.api.MapRegion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.geometry.LatLng
 import com.tracks.core.api.ServerErrorException
 import org.maplibre.android.geometry.LatLngBounds
@@ -357,7 +359,15 @@ class RegionsViewModel(
         viewModelScope.launch {
             row.areaId?.let { packs.removeArea(it) }
             row.storedId?.let { runCatching { legacy.delete(it) } }
-            // Its search packs went with its other packs.
+            // Its search packs went with its other packs. Its routing segments
+            // go unless another saved area, of either kind, routes over them;
+            // if the old-style areas cannot be listed, nothing is removed.
+            runCatching {
+                val boxes = packs.state.value.areas.map { it.bbox } + legacy.stored().map {
+                    listOf(it.bounds.longitudeWest, it.bounds.latitudeSouth, it.bounds.longitudeEast, it.bounds.latitudeNorth)
+                }
+                withContext(Dispatchers.IO) { container.offlineRoutingData().retainFor(boxes) }
+            }
             row.serverId?.let { PendingRegions.settled(container.appContext, it) }
             rebuild()
         }

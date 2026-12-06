@@ -1034,9 +1034,13 @@ class AppContainer(private val context: Context) {
     private val packScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     fun watchPacksForConnectivity() {
-        // What 1.10.0 and earlier built for offline search on the phone;
-        // search packs replace it (OfflineSearch.forgetOldIndex).
-        packScope.launch { runCatching { com.tracks.app.map.OfflineSearch.forgetOldIndex(context) } }
+        // What 1.10.0 and earlier built or kept beside the packs: the offline
+        // search index, which search packs replace (OfflineSearch.forgetOldIndex),
+        // and a tile cache the DEM packs replace (OfflineDem.forgetOldCache).
+        packScope.launch {
+            runCatching { com.tracks.app.map.OfflineSearch.forgetOldIndex(context) }
+            runCatching { com.tracks.app.map.OfflineDem.forgetOldCache(context) }
+        }
         packScope.launch {
             packs.state.collect { s ->
                 if (s.packs.values.any { it.file != null }) {
@@ -1097,7 +1101,7 @@ class AppContainer(private val context: Context) {
 
     /** Point elevation with no server to ask. Lazy for the same reason as [offlineSearch]. */
     private val dem: com.tracks.app.map.OfflineDem by lazy {
-        com.tracks.app.map.OfflineDem(context) { packs }
+        com.tracks.app.map.OfflineDem { packs }
     }
 
     fun offlineDem(): com.tracks.app.map.OfflineDem = dem

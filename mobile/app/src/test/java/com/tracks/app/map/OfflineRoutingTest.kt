@@ -12,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -93,5 +94,31 @@ class OfflineRoutingTest {
             json.getJSONArray("features").getJSONObject(0)
                 .getJSONObject("geometry").getString("type"),
         )
+    }
+
+    /**
+     * Taking an area off the phone used to leave its segments behind for
+     * good. What goes is decided by what stays: a cell a remaining area
+     * still touches is kept, however many areas shared it.
+     */
+    @Test
+    fun `taking an area off keeps only the segments the rest still route over`() {
+        val data = OfflineRoutingData(org.robolectric.RuntimeEnvironment.getApplication())
+        data.segmentsDir.mkdirs()
+        data.profilesDir.mkdirs()
+        val shared = java.io.File(data.segmentsDir, "W155_N35.rd5").apply { writeText("x") }
+        val gone = java.io.File(data.segmentsDir, "W150_N40.rd5").apply { writeText("x") }
+        val partial = java.io.File(data.segmentsDir, "W155_N35.rd5.part").apply { writeText("x") }
+        val profile = java.io.File(data.profilesDir, "trekking.brf").apply { writeText("x") }
+
+        data.retainFor(listOf(listOf(-151.5, 38.5, -151.0, 39.0)))
+        assertTrue(shared.exists())
+        assertFalse(gone.exists())
+        assertFalse(partial.exists())
+        assertTrue(profile.exists())
+
+        data.retainFor(emptyList())
+        assertFalse(shared.exists())
+        assertFalse(profile.exists())
     }
 }

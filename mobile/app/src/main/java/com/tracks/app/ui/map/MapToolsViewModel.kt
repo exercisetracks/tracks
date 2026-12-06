@@ -393,7 +393,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
 
     /**
      * What [inspect] can still say about a point with no server to ask:
-     * elevation alone, off the phone's own DEM tiles — see
+     * elevation alone, off a saved area's DEM packs — see
      * [com.tracks.app.map.OfflineDem]. The nearest place needs the
      * gazetteer, which this does not have, and stays absent — an honest gap
      * rather than a guess. Null when even that cannot be found, same as a
@@ -1579,7 +1579,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
     /**
      * Build and store a track's height profile on the phone — see
      * [com.tracks.core.local.TrackProfile]. Uses the line's own elevations, or
-     * the offline DEM, which needs no network inside a downloaded region.
+     * the offline DEM, which needs no network inside a saved area.
      */
     private suspend fun buildProfile(id: Int): Boolean {
         val line = container.mapItems.courseLine(id) ?: return false
@@ -1594,7 +1594,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
         return true
     }
 
-    /** Terrain height for a tap in 3D ([TerrainTap]): packs and cached tiles first, as the profile. */
+    /** Terrain height for a tap in 3D ([TerrainTap]): saved packs first, as the profile. */
     suspend fun groundElevation(lat: Double, lng: Double): Double? {
         val client = runCatching { container.client() }.getOrNull() ?: return null
         return runCatching { container.offlineDem().elevation(client, lat, lng) }.getOrNull()
@@ -1800,7 +1800,7 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
      *
      * Offline, or when the bulk endpoint alone fails, falls back to
      * [com.tracks.app.map.OfflineDem] sampling every point itself — the same
-     * tiles [inspect] uses, one request or disk read per point rather than
+     * tiles [inspect] uses, a pack read or a request per tile rather than
      * one for the whole line. [sampledProfile] already drops points with no
      * elevation instead of drawing them at sea level, so a partially-covered
      * line still profiles the part that is.

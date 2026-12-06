@@ -189,7 +189,7 @@ Any master rewrite bumps the version:
 
 `OfflinePoiData` keeps one ever-growing JSON file, reads all of it into memory and rewrites it whole on each add. The server refuses POI exports more than a few degrees wide, so large areas silently get no offline search.
 
-*Status (2026-12):* the POI part is fixed as the plan says, per cell. Each cell's places, corners, house numbers and Census blocks are a search pack the server builds (`search_packs.py`): a read-only SQLite file, downloaded, versioned and removed with the cell's other packs, and only read on the phone (`OfflineSearch`). The JSON file, and the blocks database the phone built itself, are gone; the phone deletes them on its first start after updating. Routing data is still asked for in pieces of under 3° (`offlineChunks`).
+*Status (2026-12):* the POI part is fixed as the plan says, per cell. Each cell's places, corners, house numbers and Census blocks are a search pack the server builds (`search_packs.py`): a read-only SQLite file, downloaded, versioned and removed with the cell's other packs, and only read on the phone (`OfflineSearch`). The JSON file, and the blocks database the phone built itself, are gone; the phone deletes them on its first start after updating. Routing data is still asked for in pieces of under 3° (`offlineChunks`). The DEM tiles are fixed too: `OfflineDem` reads the `dem` pack, keeps what it fetches for ground outside saved areas in memory only, and an update deletes the old `filesDir/dem` folder. Routing segments now go when an area is removed, unless another saved area still touches their 5° cell (`OfflineRoutingData.retainFor`); they are still kept outside the packs, in BRouter's layout.
 
 **Fix.** Track everything per cell in a pack registry.
 
