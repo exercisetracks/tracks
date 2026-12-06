@@ -3,6 +3,9 @@
 package com.tracks.app.map
 
 import com.tracks.core.api.OfflineCorner
+import com.tracks.core.spec.STREET_ABBREVIATIONS
+import com.tracks.core.spec.STREET_DIRECTIONS
+import com.tracks.core.spec.STREET_TYPES
 import kotlin.math.cos
 
 /**
@@ -14,7 +17,9 @@ import kotlin.math.cos
  * `query_shapes.split_intersection` (backend/app/routes/poi/query_shapes.py)
  * and [streetTokens] is `streets.street_tokens` (backend/app/routes/poi/streets.py).
  * The server stores tokens; the phone is sent names and tokenises them here,
- * so the export stays the size of the names alone.
+ * so the export stays the size of the names alone. The word tables are the
+ * server's own, generated from spec/street_words.yaml, so both read a name
+ * the same way.
  */
 internal object OfflineCorners {
 
@@ -64,26 +69,30 @@ internal object OfflineCorners {
         return ordered.take(limit).map { it.corner }
     }
 
+    /** A street name's words as they are compared: "N Juniper Holw" → {north, juniper, hollow}. */
+    fun words(name: String): Set<String> = streetTokens(name).map(::matchWord).toSet()
+
     /** A corner with its names' words worked out once, not on every search. */
     class Tokenised(val corner: OfflineCorner) {
-        val tokens: Set<String> = corner.names.flatMap(::streetTokens).map(::matchWord).toSet()
+        val tokens: Set<String> = corner.names.flatMap(::words).toSet()
     }
 
     /**
      * A street word as it is compared: a directional written out, so "N"
      * and "North" are one word ("1234 N Juniper St" is North Juniper
-     * Street, as the map spells it). The server stores its words and so
-     * matches either spelling (`streets.word_options`); the phone works out
-     * its words as it loads, and writes both sides one way. North and South
-     * stay apart.
+     * Street, as the map spells it), and a word the Census Bureau writes
+     * short ("Juniper Holw", "Co Rd 30", "Mt Vernon Ave") written out too.
+     * The server stores its words and so matches either spelling
+     * (`streets.word_options`); the phone works out its words as it loads,
+     * and writes both sides one way. North and South stay apart.
      */
-    fun matchWord(word: String): String = DIRECTIONS[word] ?: word
+    fun matchWord(word: String): String = STREET_DIRECTIONS[word] ?: STREET_ABBREVIATIONS[word] ?: word
 
-    fun isDirectional(word: String): Boolean = word in DIRECTIONS || word in DIRECTIONS.values
+    fun isDirectional(word: String): Boolean = word in STREET_DIRECTIONS || word in DIRECTION_WORDS
 
     /** The server's `streets.street_type`: the last type word, written out. */
     fun streetType(name: String): String? =
-        name.lowercase().split(NOT_WORD).lastOrNull { it in STREET_TYPES }?.let { TYPE_SPELLINGS[it] ?: it }
+        name.lowercase().split(NOT_WORD).lastOrNull { it in STREET_TYPES }?.let { STREET_TYPES[it] }
 
     /** "Maple Street & North Broadway": the server's label for a corner. */
     fun label(corner: OfflineCorner): String = corner.names.take(3).joinToString(" & ")
@@ -105,30 +114,7 @@ internal object OfflineCorners {
         "crossing of", "where",
     ).sortedByDescending { it.length }
 
-    private val STREET_TYPES = setOf(
-        "street", "st", "avenue", "ave", "av", "road", "rd", "drive", "dr",
-        "lane", "ln", "boulevard", "blvd", "court", "ct", "circle", "cir",
-        "place", "pl", "way", "trail", "trl", "parkway", "pkwy", "highway",
-        "hwy", "terrace", "ter", "loop", "run", "path", "alley", "aly",
-        "plaza", "plz", "square", "sq", "crescent", "cres", "close", "walk",
-        "row", "bend", "pass", "point", "pt", "ridge", "rdg", "spur", "route",
-        "rte", "expressway", "expy", "freeway", "fwy", "turnpike", "tpke",
-    )
-
-    private val DIRECTIONS = mapOf(
-        "n" to "north", "s" to "south", "e" to "east", "w" to "west",
-        "ne" to "northeast", "nw" to "northwest", "se" to "southeast", "sw" to "southwest",
-    )
-
-    /** The server's `_TYPE_SPELLINGS`. */
-    private val TYPE_SPELLINGS = mapOf(
-        "st" to "street", "ave" to "avenue", "av" to "avenue", "rd" to "road", "dr" to "drive",
-        "ln" to "lane", "blvd" to "boulevard", "ct" to "court", "cir" to "circle",
-        "pl" to "place", "trl" to "trail", "pkwy" to "parkway", "hwy" to "highway",
-        "ter" to "terrace", "aly" to "alley", "plz" to "plaza", "sq" to "square",
-        "cres" to "crescent", "pt" to "point", "rdg" to "ridge", "rte" to "route",
-        "expy" to "expressway", "fwy" to "freeway", "tpke" to "turnpike",
-    )
+    private val DIRECTION_WORDS = STREET_DIRECTIONS.values.toSet()
 
     private val NOT_WORD = Regex("[^a-z0-9]+")
     private val ORDINAL = Regex("(\\d+)(st|nd|rd|th)")

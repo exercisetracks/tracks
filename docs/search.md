@@ -69,8 +69,9 @@ entrance.
 A directional matches either spelling: "1234 N Juniper St" finds North
 Juniper Street, which is how the map almost always spells it. The stored
 words keep the map's spelling and the query's directional stands for both
-(`streets.word_options`), so no index has to be rebuilt; the phone, which
-works out its words as it loads, writes both sides one way. North and South
+(`streets.word_options`), so no index has to be rebuilt; the phone writes
+both sides one way, as it loads its houses and corners and as it stores its
+blocks, whose words it works out again when the tables below change. North and South
 never meet. When nothing is found, a directional the map left off is
 dropped, but only for a street of exactly the other words: "N Park Blvd"
 may be Park Boulevard, never South Park Boulevard or Old Park Road. A
@@ -135,9 +136,12 @@ a long street is one. A town named after a comma that the gazetteer knows
 keeps the street to that town's reach, doubled, because a postal town's
 addresses run on past the place itself.
 
-The phone answers the same offline from the houses and corners it
-downloaded (`OfflineAddresses.street`), but carries no towns, so it goes
-by nearness alone.
+The phone answers the same offline (`OfflineAddresses`), from the houses,
+corners and blocks that came down with each area it downloaded. The blocks
+are kept in a database of their own (`OfflineRanges`) and read a street at
+a time, since one area can hold hundreds of thousands. The phone carries no towns or
+postcodes, so it offers a street by nearness alone, and does not hold a
+block to the town or postcode named.
 
 ## Somewhere else: "cafes in LA"
 

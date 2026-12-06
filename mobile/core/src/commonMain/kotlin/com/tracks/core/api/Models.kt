@@ -584,6 +584,40 @@ fun decodeOfflineAddresses(body: String): List<OfflineAddress> =
     TracksJson.decodeFromString(OFFLINE_ADDRESS_LIST, body)
 
 /**
+ * One block of one street from the Census Bureau's address ranges
+ * (`/maps/poi/offline/ranges`), for placing a number nobody mapped: the
+ * numbers along either side of the block, the first at the line's first
+ * point (it may be the larger: 418 down to 406), each side's parity ("O",
+ * "E" or "B"), the block as an encoded polyline at five decimal places, and
+ * the point halfway along it. A side with no numbers is null.
+ *
+ * [id] is the server's, and is not stable: a rebuild of an area's blocks
+ * numbers them anew (see the app's OfflineRanges). Short names on the wire,
+ * as the server sends them: an area can hold hundreds of thousands.
+ */
+@Serializable
+data class OfflineRange(
+    val id: Long,
+    @SerialName("s") val street: String,
+    @SerialName("l") val line: String,
+    val lat: Double,
+    val lng: Double,
+    @SerialName("lf") val leftFrom: Int? = null,
+    @SerialName("lt") val leftTo: Int? = null,
+    @SerialName("lp") val leftParity: String? = null,
+    @SerialName("rf") val rightFrom: Int? = null,
+    @SerialName("rt") val rightTo: Int? = null,
+    @SerialName("rp") val rightParity: String? = null,
+)
+
+/** A page of [OfflineRange]s, and the id to ask for the next after; null on the last. */
+@Serializable
+data class OfflineRangesPage(
+    val ranges: List<OfflineRange> = emptyList(),
+    val next: Long? = null,
+)
+
+/**
  * Where two or more named streets meet: `street_junctions`, keyed by the OSM
  * node id, which two areas' exports of the same corner agree on.
  */

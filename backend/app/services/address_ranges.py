@@ -31,8 +31,9 @@ What is kept of a record, and why:
 
 A block's alternate names ("Co Rd 30" is also "Cherry Hill Rd") are records
 of their own sharing one line. Each is kept, so either name finds the block.
-Rows go through a CSV and COPY, as street addresses do: a state has over a
-million records, and builds share a 4 GB server (docs/server-memory.md).
+Rows go through a CSV and COPY, as street addresses do: one area can hold
+hundreds of thousands of records, and builds share a 4 GB server
+(docs/server-memory.md).
 """
 
 from __future__ import annotations

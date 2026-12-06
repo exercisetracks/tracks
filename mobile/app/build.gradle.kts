@@ -261,6 +261,8 @@ dependencies {
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.robolectric)
+    // OfflinePoiDataDownloadTest answers the offline exports from a mock server.
+    testImplementation(libs.ktor.client.mock)
     testImplementation(libs.car.app.testing)
     // Screenshot tests (ui/*ScreenshotTest): Compose rendered by Robolectric's
     // native graphics into PNGs under build/outputs/roborazzi.

@@ -452,9 +452,11 @@ class PackStore(private val context: Context) {
         /**
          * Bump to fetch every area's places again: 1 is places with their
          * categories, 2 adds street corners, 3 adds house numbers and the
-         * cafes, parks and fuel a server restart used to drop from the index.
+         * cafes, parks and fuel a server restart used to drop from the index,
+         * 4 adds the Census Bureau's blocks in the United States
+         * (OfflineRanges), which place a number nobody mapped.
          */
-        const val PLACES_VERSION = 3
+        const val PLACES_VERSION = 4
         private const val OPEN_FILES = 48
         const val MAX_FAILURES = 5
 

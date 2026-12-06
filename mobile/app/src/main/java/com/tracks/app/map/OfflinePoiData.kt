@@ -10,6 +10,7 @@ import com.tracks.core.api.OfflinePoi
 import com.tracks.core.api.OfflinePoiVocabulary
 import com.tracks.core.api.PoiHit
 import com.tracks.core.api.PoiSearch
+import com.tracks.core.api.ServerErrorException
 import com.tracks.core.api.TracksClient
 import com.tracks.core.api.decodeOfflineAddresses
 import com.tracks.core.api.decodeOfflineCorners
@@ -20,8 +21,11 @@ import com.tracks.core.api.encodeOfflineCorners
 import com.tracks.core.api.encodeOfflinePoi
 import com.tracks.core.api.encodeOfflinePoiVocabulary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.cos
 
 /**
@@ -65,6 +69,15 @@ import kotlin.math.cos
  *
  * The same again for addresses ([OfflineAddresses]): a file of their own,
  * merged by OSM element, read only when a query starts with a house number.
+ *
+ * ## Blocks
+ *
+ * In the United States, the Census Bureau's blocks too, which place a number
+ * nobody mapped along its block. Not a file: an area can hold hundreds of
+ * thousands, kept in a database of their own ([OfflineRanges]) that a search
+ * reads a street at a time. Fetched a page at a time after each piece's export, from a
+ * route an older server does not have; its 404 means no blocks, not a
+ * failure.
  */
 class OfflinePoiData(context: Context) {
 
@@ -85,6 +98,23 @@ class OfflinePoiData(context: Context) {
     @Volatile
     private var addressesCache: List<OfflineAddresses.Tokenised>? = null
 
+    private val ranges = OfflineRanges(context)
+
+    /** [ranges], with blocks that cannot be read taken as none: houses and corners still answer. */
+    private val blocks = OfflineAddresses.Blocks { words, exactly, value, lat, lng, limit ->
+        runCatching { ranges.of(words, exactly, value, lat, lng, limit) }
+            .onFailure { Log.w(TAG, "offline blocks unreadable", it) }
+            .getOrDefault(emptyList())
+    }
+
+    /**
+     * One download at a time: each merges into files another would be
+     * rewriting, and each deletes the blocks of its boxes that it did not
+     * send ([OfflineRanges.purge]), which, beside another download, would be
+     * those the other had just sent.
+     */
+    private val downloading = Mutex()
+
     /**
      * Bring down everything named inside a box, in pieces the server accepts
      * ([offlineChunks]): an area can be a whole state, and the server's cap is
@@ -97,7 +127,13 @@ class OfflinePoiData(context: Context) {
      * the server said it is still indexing the ground — and the caller asks
      * again on its next run.
      */
-    suspend fun download(client: TracksClient, west: Double, south: Double, east: Double, north: Double): Boolean {
+    suspend fun download(client: TracksClient, west: Double, south: Double, east: Double, north: Double): Boolean =
+        downloading.withLock { downloadAll(client, west, south, east, north) }
+
+    private suspend fun downloadAll(client: TracksClient, west: Double, south: Double, east: Double, north: Double): Boolean {
+        val gen = runCatching { withContext(Dispatchers.IO) { ranges.nextGeneration() } }
+            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "offline blocks unwritable", it) }
+            .getOrNull()
         val fresh = HashMap<Long, OfflinePoi>()
         val freshCorners = HashMap<Long, OfflineCorner>()
         val freshAddresses = HashMap<Long, OfflineAddress>()
@@ -116,6 +152,7 @@ class OfflinePoiData(context: Context) {
             export.addresses.forEach { freshAddresses[it.id] = it }
             if (export.pending) complete = false
             if (export.categories.isNotEmpty()) vocabulary = OfflinePoiVocabulary(export.categories, export.filler)
+            if (gen == null || !downloadRanges(client, gen, w, s, e, n)) complete = false
         }
         if (fresh.isEmpty() && freshCorners.isEmpty() && freshAddresses.isEmpty() && vocabulary == null) return false
 
@@ -140,6 +177,43 @@ class OfflinePoiData(context: Context) {
     }
 
     /**
+     * The Census Bureau's blocks in one piece of an area, stored a page at a
+     * time as each arrives; then, once all have, those in the piece the
+     * server no longer sent are deleted ([OfflineRanges.purge]). False when a
+     * page could not be had or kept: what arrived stays, and nothing is
+     * deleted.
+     */
+    private suspend fun downloadRanges(
+        client: TracksClient, gen: Long, w: Double, s: Double, e: Double, n: Double,
+    ): Boolean {
+        var after = 0L
+        try {
+            while (true) {
+                val page = try {
+                    client.offlineRanges(w, s, e, n, after)
+                } catch (x: ServerErrorException) {
+                    // A server from before the blocks has no such route:
+                    // there are none to have.
+                    if (x.status == 404) return true
+                    throw x
+                }
+                withContext(Dispatchers.IO) { ranges.put(gen, page.ranges) }
+                val next = page.next ?: break
+                // A page that did not move on would be asked for forever.
+                if (next <= after) return false
+                after = next
+            }
+            withContext(Dispatchers.IO) { ranges.purge(gen, w, s, e, n) }
+            return true
+        } catch (x: CancellationException) {
+            throw x
+        } catch (x: Exception) {
+            Log.w(TAG, "offline blocks export failed", x)
+            return false
+        }
+    }
+
+    /**
      * Keep only the points inside [boxes] (each west, south, east, north):
      * those of an area taken off the phone are otherwise searched forever.
      */
@@ -157,6 +231,7 @@ class OfflinePoiData(context: Context) {
             val kept = loadAddresses().filter { inside(it.lat, it.lng) }
             if (kept.isEmpty()) addressesFile.delete() else write(addressesFile, encodeOfflineAddresses(kept))
         }
+        runCatching { ranges.retainWithin(boxes) }.onFailure { Log.w(TAG, "offline blocks not pruned", it) }
         cache = null
         cornersCache = null
         addressesCache = null
@@ -165,9 +240,9 @@ class OfflinePoiData(context: Context) {
     /**
      * The best matches for [query] among whatever has been downloaded.
      *
-     * An address ("123 Maple St") is answered with the house, or an estimate
-     * between its neighbours, when that street has numbered houses here, or
-     * else with the street itself, from its houses and corners.
+     * An address ("123 Maple St") is answered with the house, an estimate
+     * between its neighbours, or its place along its block, or else with the
+     * street itself, from its houses, corners and blocks.
      * Two streets ("High St and Monroe Ave") are answered with the corners
      * where they meet, when there are any — otherwise, as on the server, the
      * query goes on to be read as a name ("bed and breakfast").
@@ -183,8 +258,11 @@ class OfflinePoiData(context: Context) {
         withContext(Dispatchers.Default) {
             val address = OfflineAddresses.splitAddress(query)
             address?.let { q ->
-                val found = OfflineAddresses.find(addresses(), q, nearLat, nearLng, limit)
-                    .ifEmpty { OfflineAddresses.street(addresses(), corners(), q, nearLat, nearLng, limit) }
+                // On IO: the blocks are read from their database.
+                val found = withContext(Dispatchers.IO) {
+                    OfflineAddresses.find(addresses(), blocks, q, nearLat, nearLng, limit)
+                        .ifEmpty { OfflineAddresses.street(addresses(), corners(), blocks, q, nearLat, nearLng, limit) }
+                }
                 if (found.isNotEmpty()) return@withContext PoiSearch(null, found.map { it.asHit() })
             }
             OfflineCorners.splitIntersection(query)?.let { (first, second) ->
@@ -227,16 +305,21 @@ class OfflinePoiData(context: Context) {
         }
 
     /** Bytes on disk, for a downloads sheet that wants to say what this cost. */
-    fun storedBytes(): Long = file.length() + vocabularyFile.length() + cornersFile.length() + addressesFile.length()
+    fun storedBytes(): Long =
+        file.length() + vocabularyFile.length() + cornersFile.length() + addressesFile.length() + ranges.storedBytes()
 
-    /** Forget every downloaded point, corner and house. Shared across areas, like the routing data. */
+    /**
+     * Forget every downloaded point, corner, house and block. Shared across
+     * areas, like the routing data. Blocking: call it off the main thread.
+     */
     fun clear(): Boolean {
         cache = null
         cornersCache = null
         addressesCache = null
         val corners = !cornersFile.exists() || cornersFile.delete()
         val addresses = !addressesFile.exists() || addressesFile.delete()
-        return (!file.exists() || file.delete()) && corners && addresses
+        val blocks = runCatching { ranges.clear() }.isSuccess
+        return (!file.exists() || file.delete()) && corners && addresses && blocks
     }
 
     private suspend fun points(): List<OfflinePoi> {

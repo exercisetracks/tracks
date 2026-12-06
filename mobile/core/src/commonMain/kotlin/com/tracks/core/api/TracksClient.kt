@@ -1517,6 +1517,27 @@ class TracksClient(
     }
 
     /**
+     * One page of the Census Bureau's blocks in a bbox: the first with
+     * [after] 0, then each next with the page's [OfflineRangesPage.next],
+     * until that is null. The same 3° cap as [offlinePoi]. A server from
+     * before the blocks answers 404 ([ServerErrorException]), which means
+     * none, not a failure.
+     */
+    suspend fun offlineRanges(
+        west: Double,
+        south: Double,
+        east: Double,
+        north: Double,
+        after: Long = 0,
+    ): OfflineRangesPage = request { token ->
+        http.get(url(Endpoints.POI_OFFLINE_RANGES)) {
+            bearer(token)
+            parameter("bbox", "$west,$south,$east,$north")
+            parameter("after", after)
+        }
+    }
+
+    /**
      * Snap a line through [coordinates] onto real trails and paths.
      *
      * BRouter's answer, passed through as the GeoJSON text it is. Its

@@ -677,8 +677,8 @@ def offline_poi(bbox: str = Query(..., description="w,s,e,n")):
 
 
 # The Census Bureau's blocks go to the phone a page at a time, not with the
-# rest of `/offline`: a US state has over a million, which neither this
-# server nor the phone should hold at once (the phone keeps them in a
+# rest of `/offline`: one area can hold hundreds of thousands, which neither
+# this server nor the phone should hold at once (the phone keeps them in a
 # database of their own, OfflineRanges). A page is the next rows after the
 # last id sent, so each request costs the same however far in it is.
 _RANGES_PAGE = 20_000
