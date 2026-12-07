@@ -39,6 +39,17 @@ import kotlin.math.sqrt
  * motorway it is leaving looks off for a second. One bad fix never re-routes:
  * three in a row is about three seconds, and a phone in a city canyon throws
  * single fixes across the street.
+ *
+ * ## Arriving
+ *
+ * Within [ARRIVE_M] of the line's end, more with a vague fix. A drive also
+ * arrives when it leaves the line within [PARK_WITHIN_M] of the end
+ * ([parkWithinM]): a route ends on the road beside the destination, and a car
+ * park's entrance is often short of that point. A car turning into it has
+ * arrived, not left the route, and asking for a new route from the car park
+ * would only send the driver back out onto the road. On foot or by bike
+ * the strict rule stays: a walker 150 m from a trail's end may be on the
+ * far side of a river from it.
  */
 class NavigationSession(
     val doc: DirectionsDoc,
@@ -107,6 +118,9 @@ class NavigationSession(
     private var offCount = 0
     private var arrived = false
 
+    /** Off the line this near the end is there; zero outside a car (see the class notes). */
+    private val parkWithinM = parkWithinM(doc.mode)
+
     /** The last guidance given, or null before the first usable fix. */
     var guidance: Guidance? = null
         private set
@@ -136,7 +150,11 @@ class NavigationSession(
         val end = coords.last()
         val toEnd = Geo.haversineM(listOf(fix.lng, fix.lat), end)
         val arriveWithin = ARRIVE_M + min(accuracy, ARRIVE_M)
-        if ((on && total - progress <= arriveWithin) || toEnd <= arriveWithin) {
+        // Off the line beside the end: the car park, not a wrong turn. The
+        // last point matched on the line must be near the end too, or a
+        // route that loops back past its own end would arrive early.
+        val parked = off && toEnd <= parkWithinM && total - progress <= parkWithinM
+        if ((on && total - progress <= arriveWithin) || toEnd <= arriveWithin || parked) {
             arrived = true
             progress = total
         }
@@ -263,6 +281,11 @@ class NavigationSession(
         const val AHEAD_PENALTY = 0.05
         /** Within this of the end (more with a vague fix) is there. */
         const val ARRIVE_M = 25.0
+        /** A drive that leaves the line this near its end has parked there. */
+        const val PARK_WITHIN_M = 150.0
+
+        /** How near the end leaving the line counts as arriving, by mode: only a car parks. */
+        fun parkWithinM(mode: String): Double = if (mode == "car" || mode == "overland") PARK_WITHIN_M else 0.0
         const val STOP_PASSED_M = 20.0
 
         /** The initial great-circle bearing from one point to another, 0–360. */

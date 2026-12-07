@@ -27,8 +27,8 @@ class NavigationSessionTest {
     private val coords: List<List<Double>> =
         (0..20).map { listOf(lng0, north(it * 50.0)) } + (1..10).map { listOf(east(it * 50.0), north(1000.0)) }
 
-    private fun doc(times: Boolean = true) = DirectionsDoc(
-        mode = "car",
+    private fun doc(times: Boolean = true, mode: String = "car") = DirectionsDoc(
+        mode = mode,
         geometry = LineGeometry(coordinates = coords),
         summary = RouteSummary(1500.0, if (times) 150.0 else null, "brouter", 0, 0),
         steps = listOf(
@@ -125,6 +125,43 @@ class NavigationSessionTest {
         assertTrue(g.arrived)
         assertEquals(0.0, g.remainingM)
         assertTrue(s.update(fix(lng0, north(0.0)))!!.arrived)
+    }
+
+    /** Into a car park 100 m before the route's end, 70 m back from the road. */
+    private fun NavigationSession.turnIntoTheCarPark(): NavigationSession.Guidance {
+        update(fix(east(380.0), north(1000.0)))
+        update(fix(east(400.0), north(1000.0), speed = 2.0))
+        repeat(NavigationSession.OFF_ROUTE_FIXES) { update(fix(east(400.0), north(1070.0), speed = 2.0)) }
+        return guidance!!
+    }
+
+    /**
+     * The drive that never ended: a destination's car park is entered short
+     * of where the route meets the road, and the car was "off the route"
+     * there, asking for a new one, until someone ended the trip by hand.
+     */
+    @Test
+    fun a_car_turning_off_beside_the_end_has_arrived() {
+        val g = NavigationSession(doc(), stops).turnIntoTheCarPark()
+        assertTrue(g.arrived)
+        assertFalse(g.offRoute, "no new route out of the car park")
+    }
+
+    @Test
+    fun on_foot_the_same_turn_off_is_leaving_the_route() {
+        // A walker that far from a trail's end may be across a river from it.
+        val g = NavigationSession(doc(mode = "hiking"), stops).turnIntoTheCarPark()
+        assertFalse(g.arrived)
+        assertTrue(g.offRoute)
+    }
+
+    @Test
+    fun a_car_leaving_the_line_further_from_the_end_is_off_the_route() {
+        val s = NavigationSession(doc(), stops)
+        s.update(fix(east(200.0), north(1000.0)))
+        repeat(NavigationSession.OFF_ROUTE_FIXES) { s.update(fix(east(200.0), north(1070.0), speed = 2.0)) }
+        assertFalse(s.guidance!!.arrived, "300 m from the end is a wrong turn, not the car park")
+        assertTrue(s.guidance!!.offRoute)
     }
 
     @Test

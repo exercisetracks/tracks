@@ -21,8 +21,13 @@ import kotlinx.coroutines.launch
  * elsewhere. That stop ends the trip on the phone too ([Navigator.end]), as
  * the phone's End button does: there is one trip, shown in two places.
  *
- * Arrival ends the host's navigation at once, as other navigation apps do;
- * the car screen still says "You have arrived" until Done.
+ * Arrival ends the host's navigation at once, as other navigation apps do.
+ * The car screen still says "You have arrived" until Done, or until the trip
+ * ends by itself a little later ([Navigator.ARRIVED_END_MS]).
+ *
+ * The car going away (this session ending: the engine off, the phone
+ * unplugged) is how the phone learns that a drive is over. [Navigator.carLeft]
+ * then ends a trip whose car had stopped, so nobody has to end it on the phone.
  */
 internal class CarNavigation(
     carContext: CarContext,
@@ -76,5 +81,6 @@ internal class CarNavigation(
         if (navigating) manager.navigationEnded()
         navigating = false
         manager.clearNavigationManagerCallback()
+        navigator.carLeft()
     }
 }

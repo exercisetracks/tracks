@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -48,11 +49,12 @@ class NavigatorTest {
     private var answer: () -> PhoneDirections.Answer = { PhoneDirections.Answer(doc(), onPhone = true) }
     private val status = StatusBoard()
     private val said = mutableListOf<String>()
+    private val scope = TestScope(UnconfinedTestDispatcher())
 
     private fun navigator(): Navigator = Navigator(
         route = { s, _, _ -> asked += s; answer() },
         status = status,
-        scope = TestScope(UnconfinedTestDispatcher()),
+        scope = scope,
         now = { clock },
     ).also {
         it.voice = object : Navigator.Voice {
@@ -61,9 +63,9 @@ class NavigatorTest {
         }
     }
 
-    private fun Navigator.at(lng: Double, lat: Double) {
+    private fun Navigator.at(lng: Double, lat: Double, speed: Double? = 1.3) {
         clock += 1000
-        onFix(NavigationSession.Fix(lng, lat, accuracyM = 5.0, speedMps = 1.3))
+        onFix(NavigationSession.Fix(lng, lat, accuracyM = 5.0, speedMps = speed))
     }
 
     private val east = 200.0 / 111_194.9 / kotlin.math.cos(Math.toRadians(46.0))
@@ -115,6 +117,81 @@ class NavigatorTest {
         assertTrue(n.state.value!!.guidance!!.wayBack != null)
         n.at(11.0, north(450.0))
         assertTrue(status.notes.value.none { it.source == StatusSource.Directions })
+    }
+
+    /**
+     * The trip used to stay at "You have arrived" until someone pressed Done
+     * on the phone, which a driver had to take out of a pocket.
+     */
+    @Test
+    fun arriving_ends_the_trip_by_itself_once_it_has_been_said() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "hiking", false)
+        n.at(11.0, north(1990.0))
+        assertTrue(n.state.value!!.arrived)
+        scope.testScheduler.advanceTimeBy(Navigator.ARRIVED_END_MS - 1)
+        assertNotNull(n.state.value, "\"You have arrived\" stays to be heard and read")
+        scope.testScheduler.advanceTimeBy(2)
+        assertNull(n.state.value)
+    }
+
+    @Test
+    fun a_trip_started_meanwhile_is_not_ended_by_the_last_ones_arrival() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "hiking", false)
+        n.at(11.0, north(1990.0))
+        n.start(PhoneDirections.Answer(doc(), true), stops, "hiking", false)
+        scope.testScheduler.advanceTimeBy(Navigator.ARRIVED_END_MS + 1)
+        assertNotNull(n.state.value)
+    }
+
+    /**
+     * A car park short of the destination may never count as arriving, and
+     * the trip went on guiding a parked car until it was ended on the phone.
+     */
+    @Test
+    fun the_car_going_away_while_stopped_ends_the_drive() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
+        n.at(11.0, north(1900.0), speed = 0.0)
+        n.carLeft()
+        assertNull(n.state.value)
+    }
+
+    @Test
+    fun the_car_going_away_at_speed_is_a_dropped_link_and_the_trip_goes_on() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
+        n.at(11.0, north(300.0), speed = 20.0)
+        n.carLeft()
+        assertNotNull(n.state.value, "the voice keeps guiding until the car is back")
+    }
+
+    @Test
+    fun a_last_fix_too_old_to_say_the_car_is_moving_ends_the_drive() {
+        // Into an underground car park at speed, then no fix until the engine is off.
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
+        n.at(11.0, north(300.0), speed = 8.0)
+        clock += Navigator.FRESH_FIX_MS + 1
+        n.carLeft()
+        assertNull(n.state.value)
+    }
+
+    @Test
+    fun the_car_going_away_after_arriving_ends_the_trip_at_once() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
+        n.at(11.0, north(1990.0), speed = 6.0)
+        n.carLeft()
+        assertNull(n.state.value)
+    }
+
+    @Test
+    fun the_car_going_away_with_no_trip_changes_nothing() {
+        val n = navigator()
+        n.carLeft()
+        assertNull(n.state.value)
     }
 
     @Test

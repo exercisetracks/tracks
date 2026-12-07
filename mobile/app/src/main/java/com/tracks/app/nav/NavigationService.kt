@@ -139,9 +139,10 @@ class NavigationService : Service() {
                 when {
                     st == null -> finish()
                     // Arrived: no more fixes are needed. The Map tab keeps
-                    // "You have arrived" up until the user closes it. The
-                    // voice outlives the fixes long enough to say so: going
-                    // at once would cut "You have arrived" off mid-word.
+                    // "You have arrived" up until Done, or until the trip
+                    // ends by itself (Navigator.ARRIVED_END_MS). The voice
+                    // outlives the fixes long enough to say so: going at
+                    // once would cut "You have arrived" off mid-word.
                     st.arrived -> {
                         stopListening()
                         notifyState(st)
