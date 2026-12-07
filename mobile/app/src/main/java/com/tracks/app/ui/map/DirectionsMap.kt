@@ -6,6 +6,7 @@ import com.tracks.core.nav.DirectionsDoc
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -33,14 +34,21 @@ private const val ROUTE_BLUE = "#1d4ed8"
  * step from the turn list, or the height profile's pointer). Empty rather
  * than removed when the card closes, so the layers keep their place in the
  * stack, as the route editor's do.
+ *
+ * The layers go on top of the map, or [below] a layer when one is named and
+ * present: the car's map puts them under its location arrow, so the arrow is
+ * never hidden by the line it is driving along.
  */
 internal fun drawDirections(
     style: Style,
     doc: DirectionsDoc?,
     stops: List<DirectionsViewModel.Stop?>,
     mark: List<Double>?,
+    below: String? = null,
 ) {
     if (!style.isFullyLoaded) return
+    val under = below?.takeIf { style.getLayer(it) != null }
+    fun add(layer: Layer) = if (under != null) style.addLayerBelow(layer, under) else style.addLayer(layer)
 
     val line = FeatureCollection.fromFeatures(
         doc?.let { d ->
@@ -49,7 +57,7 @@ internal fun drawDirections(
     )
     (style.getSource(LINE_SOURCE) as? GeoJsonSource)?.setGeoJson(line) ?: run {
         style.addSource(GeoJsonSource(LINE_SOURCE, line))
-        style.addLayer(
+        add(
             LineLayer(LINE_CASING, LINE_SOURCE).withProperties(
                 PropertyFactory.lineColor("#ffffff"),
                 PropertyFactory.lineWidth(8f),
@@ -57,7 +65,7 @@ internal fun drawDirections(
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),
         )
-        style.addLayer(
+        add(
             LineLayer(LINE_LAYER, LINE_SOURCE).withProperties(
                 PropertyFactory.lineColor(ROUTE_BLUE),
                 PropertyFactory.lineWidth(5f),
@@ -76,7 +84,7 @@ internal fun drawDirections(
     )
     (style.getSource(STOPS_SOURCE) as? GeoJsonSource)?.setGeoJson(points) ?: run {
         style.addSource(GeoJsonSource(STOPS_SOURCE, points))
-        style.addLayer(
+        add(
             CircleLayer(STOPS_CIRCLE, STOPS_SOURCE).withProperties(
                 PropertyFactory.circleRadius(9f),
                 PropertyFactory.circleColor(ROUTE_BLUE),
@@ -84,7 +92,7 @@ internal fun drawDirections(
                 PropertyFactory.circleStrokeColor("#ffffff"),
             ),
         )
-        style.addLayer(
+        add(
             SymbolLayer(STOPS_LABEL, STOPS_SOURCE).withProperties(
                 PropertyFactory.textFont(LABEL_FONT),
                 PropertyFactory.textField(Expression.get("letter")),
@@ -101,7 +109,7 @@ internal fun drawDirections(
     )
     (style.getSource(MARK_SOURCE) as? GeoJsonSource)?.setGeoJson(marked) ?: run {
         style.addSource(GeoJsonSource(MARK_SOURCE, marked))
-        style.addLayer(
+        add(
             CircleLayer(MARK_LAYER, MARK_SOURCE).withProperties(
                 PropertyFactory.circleRadius(6f),
                 PropertyFactory.circleColor("#ffffff"),

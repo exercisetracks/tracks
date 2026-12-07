@@ -3,11 +3,13 @@
 package com.tracks.app.car
 
 import android.graphics.Rect
+import android.location.Location
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -69,6 +71,51 @@ class CarMapRendererTest {
     fun an_area_the_host_reports_past_the_screens_edge_is_held_to_the_screen() {
         val p = CarMapRenderer.padding(Rect(-50, -50, 2000, 2000), 800, 480, CarMapRenderer.View.NorthUp)
         assertTrue(p.all { it >= 0.0 }, p.toList().toString())
+    }
+
+    /**
+     * The turn card covers the left third, and the car was drawn in the
+     * middle of the screen, under it, when the host left the card in the
+     * stable area.
+     */
+    @Test
+    fun a_trips_turn_card_keeps_the_car_out_from_under_it() {
+        val (x, _) = puck(CarMapRenderer.padding(Rect(0, 0, 1200, 600), 1200, 600, CarMapRenderer.View.NorthUp, card = true), 1200, 600)
+        val room = 1200 * CarMapRenderer.CARD_SHARE
+        assertEquals(room + (1200 - room) / 2, x, 0.001)
+    }
+
+    @Test
+    fun a_host_that_made_room_for_the_card_is_not_given_more() {
+        val (x, _) = puck(CarMapRenderer.padding(Rect(400, 0, 1200, 600), 1200, 600, CarMapRenderer.View.NorthUp, card = true), 1200, 600)
+        assertEquals(800.0, x)
+    }
+
+    @Test
+    fun a_card_the_host_puts_on_the_right_is_left_where_it_is() {
+        // A right-hand-drive layout: room kept on the right is the card's.
+        val (x, _) = puck(CarMapRenderer.padding(Rect(0, 0, 800, 600), 1200, 600, CarMapRenderer.View.NorthUp, card = true), 1200, 600)
+        assertEquals(400.0, x)
+    }
+
+    @Test
+    fun on_a_portrait_screen_the_card_takes_no_room_beside_the_map() {
+        val (x, _) = puck(CarMapRenderer.padding(Rect(0, 0, 600, 1000), 600, 1000, CarMapRenderer.View.NorthUp, card = true), 600, 1000)
+        assertEquals(300.0, x)
+    }
+
+    private fun fix(bearing: Float?, speed: Float?) = Location("test").apply {
+        bearing?.let { this.bearing = it }
+        speed?.let { this.speed = it }
+    }
+
+    /** At a standstill a fix has no bearing, and the arrow swung to north at every red light. */
+    @Test
+    fun standing_still_the_arrow_keeps_the_way_the_car_last_went() {
+        assertEquals(90f, CarMapRenderer.headingOf(fix(bearing = null, speed = 0f), last = 90f))
+        assertEquals(90f, CarMapRenderer.headingOf(fix(bearing = 300f, speed = 0.2f), last = 90f), "a crawl's bearing is noise")
+        assertEquals(120f, CarMapRenderer.headingOf(fix(bearing = 120f, speed = 12f), last = 90f))
+        assertNull(CarMapRenderer.headingOf(fix(bearing = null, speed = 0f), last = null))
     }
 
     @Test

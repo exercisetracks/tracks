@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Hawk Fugagli
+  SPDX-License-Identifier: AGPL-3.0-or-later
+
+  The car map's location arrow (CarMapRenderer.activatePuck), pointing up:
+  MapLibre turns it to the car's bearing. Darker than the route's blue, with
+  a white edge and a soft shadow, so it stands out on the line it drives
+  along, by day and by night. The point it marks is the drawable's centre.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#40000000"
+        android:pathData="M24,7 L40,43 L24,35 L8,43 Z" />
+    <path
+        android:fillColor="#1E3A8A"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:pathData="M24,5 L39,41 L24,33 L9,41 Z" />
+</vector>

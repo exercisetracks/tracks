@@ -25,6 +25,7 @@ import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import androidx.core.content.ContextCompat
+import com.tracks.app.R
 import com.tracks.app.nav.Navigator
 import com.tracks.app.ui.map.DirectionsViewModel
 import com.tracks.app.ui.map.drawDirections
@@ -44,7 +45,9 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.LocationComponentConstants
 import org.maplibre.android.location.LocationComponentOptions
+import org.maplibre.android.location.OnLocationCameraTransitionListener
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
@@ -71,7 +74,9 @@ import kotlin.math.ln
  *   turn card, not the arrival strip, not a media card beside the map in a
  *   split screen. The puck is kept centred in it, so when the host says
  *   "the left third is now the music player", the map slides right and the
- *   car stays in view.
+ *   car stays in view. While a trip's turn card is up, the left third is
+ *   kept clear as well, unless the host already keeps a card's width clear
+ *   ([padding]). On a car, the puck was seen centred under the card.
  * - *The visible area* is larger: it grows when the map buttons fade out
  *   after a few seconds. Centring on it would make the map lurch every time
  *   the buttons came and went, so it places only the map's attribution,
@@ -100,6 +105,9 @@ import kotlin.math.ln
  * road between fixes as drivers expect; off the line it is the raw fix
  * again, since that is where the car is. During the host's test drive
  * ([CarAutoDrive]) the invented fixes stand in for the GPS.
+ *
+ * The puck is an arrow, drawn above the route line ([activatePuck]): under
+ * the line it showed as a white dot crossed by blue.
  */
 internal class CarMapRenderer(
     private val carContext: CarContext,
@@ -154,6 +162,14 @@ internal class CarMapRenderer(
     private var drawn: Pair<DirectionsDoc?, Any?>? = null
     private var docAlong: Pair<DirectionsDoc, DoubleArray>? = null
     private var listening = false
+    /** A trip is up, so its turn card covers the left of the screen ([padding]). */
+    private var tripShown = false
+    /**
+     * Which way the car last pointed. A fix at a standstill carries no
+     * bearing, and the arrow, and the heading-up map with it, would
+     * otherwise swing to north at every red light.
+     */
+    private var heading: Float? = null
 
     private val locationManager get() = carContext.getSystemService(LocationManager::class.java)
 
@@ -266,6 +282,9 @@ internal class CarMapRenderer(
     override fun onStableAreaChanged(stableArea: Rect) {
         if (stable == stableArea) return
         stable = Rect(stableArea)
+        // Screen pixels only. Each host lays the screen out its own way, and
+        // this line is how to see, on a car, what room it left the map.
+        Log.i(TAG, "stable area ${stableArea.toShortString()} of ${root?.width}x${root?.height}, visible ${visible?.toShortString()}")
         applyCamera(animate = true)
     }
 
@@ -475,10 +494,21 @@ internal class CarMapRenderer(
         val ms = if (animate) BUTTON_MS.toLong() else 0L
         val pad = padding()
         if (following && lc != null) {
-            lc.cameraMode = if (view == View.HeadingUp) CameraMode.TRACKING_GPS else CameraMode.TRACKING_GPS_NORTH
-            lc.paddingWhileTracking(pad, ms)
-            lc.tiltWhileTracking(if (view == View.HeadingUp) HEADING_TILT else 0.0, ms)
-            lc.zoomWhileTracking(targetZoom(), ms)
+            // Changing the camera mode flies the camera to the puck. During
+            // that flight the component turns down padding, tilt and zoom
+            // (each *WhileTracking call is dropped with a log line). They
+            // used to be set straight after the mode, so they were lost on
+            // every recentre and when the map first loaded, and the puck
+            // stayed in the middle of the screen. Now they are set when the
+            // flight ends. With no flight, the listener is called at once.
+            val mode = if (view == View.HeadingUp) CameraMode.TRACKING_GPS else CameraMode.TRACKING_GPS_NORTH
+            lc.setCameraMode(
+                mode, if (animate) RECENTRE_MS else 0L, targetZoom(), null, tilt(),
+                object : OnLocationCameraTransitionListener {
+                    override fun onLocationCameraTransitionFinished(cameraMode: Int) = track(ms)
+                    override fun onLocationCameraTransitionCanceled(cameraMode: Int) = track(ms)
+                },
+            )
         } else {
             // Not following: the same point stays in the middle of what can
             // be seen, so a split screen does not hide what was panned to.
@@ -492,6 +522,25 @@ internal class CarMapRenderer(
     }
 
     /**
+     * Following: the padding, tilt and zoom, each set on the camera directly
+     * when the component still refuses it. It does that before its first
+     * fix, and a puck that appears later must still land in the right place.
+     */
+    private fun track(ms: Long) {
+        if (!following) return
+        val m = map ?: return
+        val lc = m.locationComponent.takeIf { it.isLocationComponentActivated } ?: return
+        val pad = padding()
+        val tilt = tilt()
+        val zoom = targetZoom()
+        if (refused { lc.paddingWhileTracking(pad, ms, it) }) m.moveCamera(CameraUpdateFactory.paddingTo(pad))
+        if (refused { lc.tiltWhileTracking(tilt, ms, it) }) m.moveCamera(CameraUpdateFactory.tiltTo(tilt))
+        if (refused { lc.zoomWhileTracking(zoom, ms, it) }) m.moveCamera(CameraUpdateFactory.zoomTo(zoom))
+    }
+
+    private fun tilt(): Double = if (view == View.HeadingUp) HEADING_TILT else 0.0
+
+    /**
      * Keep the puck inside the area nothing covers. Heading up, the top of
      * that area is padded out too, which puts the puck about three quarters
      * of the way down: the road ahead is what matters.
@@ -500,7 +549,7 @@ internal class CarMapRenderer(
         val v = root ?: return DoubleArray(4)
         val w = v.width.takeIf { it > 0 } ?: return DoubleArray(4)
         val h = v.height.takeIf { it > 0 } ?: return DoubleArray(4)
-        return padding(stable ?: visible, w, h, view)
+        return padding(stable ?: visible, w, h, view, card = tripShown)
     }
 
     /** Closer at walking and town speeds, wider on a highway, plus the driver's shift. */
@@ -548,9 +597,29 @@ internal class CarMapRenderer(
                 // Fixes are pushed in (onFix, onState), so the guided puck
                 // can sit on the line; MapLibre's own engine would not know.
                 .useDefaultLocationEngine(false)
-                // No pulsing ring: Google's review allows no animation on a
-                // car screen but the map's own movement (SA-1).
-                .locationComponentOptions(LocationComponentOptions.builder(ctx).trackingGesturesManagement(false).pulseEnabled(false).build())
+                .locationComponentOptions(
+                    LocationComponentOptions.builder(ctx)
+                        .trackingGesturesManagement(false)
+                        // No pulsing ring: Google's review allows no animation
+                        // on a car screen but the map's own movement (SA-1).
+                        .pulseEnabled(false)
+                        // An arrow, as in every car's navigation: GPS mode
+                        // draws this, turned to the fix's bearing. MapLibre's
+                        // own is a small pale arrow in a white disc, which
+                        // reads as a dot from the driver's seat. The white
+                        // circle GPS mode also draws under the arrow (the
+                        // background icons) is blanked, or the arrow would
+                        // sit on a dot again.
+                        .gpsDrawable(R.drawable.car_puck)
+                        .backgroundDrawable(R.drawable.car_puck_blank)
+                        .backgroundDrawableStale(R.drawable.car_puck_blank)
+                        // One size at every zoom. MapLibre shrinks the puck
+                        // as the map zooms out, so it would change size with
+                        // speed.
+                        .minZoomIconScale(1f)
+                        .maxZoomIconScale(1f)
+                        .build(),
+                )
                 .build(),
         )
         lc.isLocationComponentEnabled = true
@@ -574,12 +643,19 @@ internal class CarMapRenderer(
     private fun take(fix: Location) {
         lastFix = fix
         if (fix.hasSpeed()) speedMps = fix.speed.toDouble()
-        if (!startedOnLine()) push(fix)
+        if (!startedOnLine()) push(pointed(fix))
         if (following) {
             val lc = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
             val want = targetZoom()
             if (kotlin.math.abs((map?.cameraPosition?.zoom ?: want) - want) > ZOOM_SLACK) lc.zoomWhileTracking(want, ZOOM_MS)
         }
+    }
+
+    /** [fix], pointing the way the car last moved when it carries no bearing of its own. */
+    private fun pointed(fix: Location): Location {
+        val h = headingOf(fix, heading) ?: return fix
+        heading = h
+        return if (fix.hasBearing() && fix.bearing == h) fix else Location(fix).apply { bearing = h }
     }
 
     /** A guided trip on its line: the puck comes from the guidance, not the raw fix. */
@@ -589,6 +665,11 @@ internal class CarMapRenderer(
     }
 
     private fun onState(st: Navigator.State?) {
+        // A trip's card came or went: the room kept for it changes.
+        if ((st != null) != tripShown) {
+            tripShown = st != null
+            applyCamera(animate = true)
+        }
         val s = style ?: return
         // By identity: a new route is a new document, and comparing two
         // routes' geometry point by point every second is work for nothing.
@@ -603,16 +684,21 @@ internal class CarMapRenderer(
                 st?.stops?.drop(1)?.let { rest -> listOf(null) + rest.map { DirectionsViewModel.Stop(it.lng, it.lat, it.name.orEmpty()) } }
                     ?: emptyList(),
                 null,
+                // Under the arrow, whichever was added first: MapLibre puts
+                // each new layer on top, and the line hid the puck.
+                below = PUCK_LAYERS.firstOrNull { s.getLayer(it) != null },
             )
         }
         val g = st?.guidance ?: return
         if (g.offRoute || g.arrived) return
         val onLine = g.onLine
+        val along = lineBearing(st.doc, g.alongM).toFloat()
+        heading = along
         push(
             Location("tracks-route").apply {
                 longitude = onLine[0]
                 latitude = onLine[1]
-                bearing = lineBearing(st.doc, g.alongM).toFloat()
+                bearing = along
                 speed = speedMps.toFloat()
                 accuracy = 5f
                 time = System.currentTimeMillis()
@@ -637,12 +723,37 @@ internal class CarMapRenderer(
         return NavigationSession.bearing(coords[from][0], coords[from][1], coords[to][0], coords[to][1])
     }
 
+    /**
+     * Whether the location component turned [call] down. It refuses by
+     * cancelling at once, inside the call. A cancel that comes later is an
+     * animation cut short by the next one, which is not a refusal.
+     */
+    private fun refused(call: (MapLibreMap.CancelableCallback) -> Unit): Boolean {
+        var inside = true
+        var no = false
+        call(
+            object : MapLibreMap.CancelableCallback {
+                override fun onCancel() {
+                    if (inside) no = true
+                }
+
+                override fun onFinish() {}
+            },
+        )
+        inside = false
+        return no
+    }
+
     companion object {
         private const val TAG = "CarMap"
         private const val PREFS = "car_map"
         private const val KEY_VIEW = "view"
         private const val FIX_MS = 1000L
         private const val BUTTON_MS = 300
+        /** The flight back to the puck on recentre, MapLibre's own length. */
+        private const val RECENTRE_MS = 750L
+        /** Slower than this, a fix's bearing is not trusted to turn the arrow. */
+        private const val HEADING_MIN_MPS = 1.0
         private const val ZOOM_MS = 1500L
         private const val FLING_MS = 300L
         private const val FLING_S = 0.15f
@@ -650,6 +761,23 @@ internal class CarMapRenderer(
         private const val HEADING_TILT = 55.0
         /** Heading up, this share of the stable height is padded off the top. */
         private const val HEADING_PUCK_SHIFT = 0.45
+        /** The share of a landscape screen a trip's turn card covers, on the left. */
+        const val CARD_SHARE = 0.35
+        /** A host that already keeps this much of [CARD_SHARE] clear on a side has made room for the card. */
+        private const val HOST_ROOM = 0.8
+
+        /**
+         * MapLibre's location layers, lowest first (the order its symbol
+         * renderer stacks them in). The route goes under the first present.
+         */
+        private val PUCK_LAYERS = listOf(
+            LocationComponentConstants.PULSING_CIRCLE_LAYER,
+            LocationComponentConstants.ACCURACY_LAYER,
+            LocationComponentConstants.SHADOW_LAYER,
+            LocationComponentConstants.BACKGROUND_LAYER,
+            LocationComponentConstants.FOREGROUND_LAYER,
+            LocationComponentConstants.BEARING_LAYER,
+        )
         /** Speed zoom is re-applied only past this many levels' difference. */
         private const val ZOOM_SLACK = 0.3
         private const val ZOOM_SHIFT_MIN = -6.0
@@ -689,16 +817,38 @@ internal class CarMapRenderer(
          * [area] of a [width] × [height] surface: the stable area, so a media
          * card beside the map moves the car out from under it. Heading up,
          * the puck sits low in that area.
+         *
+         * With a trip's turn [card] up on a landscape screen, the left
+         * [CARD_SHARE] is kept clear too, so the puck sits in the middle of
+         * the map beside the card rather than under it. The host is not
+         * trusted to have done it: on a car the puck was seen centred under
+         * the card. If the host already keeps a card's width clear on either
+         * side (the card may stand on the right of a right-hand-drive
+         * layout), the card is taken to be there, and nothing is added. On a
+         * portrait screen the card is above the map, and heading up already
+         * puts the puck low.
          */
-        fun padding(area: Rect?, width: Int, height: Int, view: View): DoubleArray {
+        fun padding(area: Rect?, width: Int, height: Int, view: View, card: Boolean = false): DoubleArray {
             val a = area ?: Rect(0, 0, width, height)
-            val left = a.left.coerceIn(0, width).toDouble()
+            var left = a.left.coerceIn(0, width).toDouble()
             val right = (width - a.right).coerceIn(0, width).toDouble()
+            if (card && width > height) {
+                val room = width * CARD_SHARE
+                if (maxOf(left, right) < room * HOST_ROOM) left = room
+            }
             val bottom = (height - a.bottom).coerceIn(0, height).toDouble()
             var top = a.top.coerceIn(0, height).toDouble()
             if (view == View.HeadingUp) top += a.height().coerceAtLeast(0) * HEADING_PUCK_SHIFT
             return doubleArrayOf(left, top, right, bottom)
         }
+
+        /**
+         * The way to draw [fix] pointing: its own bearing once the car is
+         * moving, otherwise the [last] one kept. At a crawl a GPS bearing is
+         * noise, and at a standstill there is none.
+         */
+        fun headingOf(fix: Location, last: Float?): Float? =
+            if (fix.hasBearing() && (!fix.hasSpeed() || fix.speed >= HEADING_MIN_MPS)) fix.bearing else last
 
         /**
          * The two line vertices to take a bearing between at [alongM]: the

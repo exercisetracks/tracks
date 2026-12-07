@@ -11,7 +11,9 @@ car screen would be a second view of it rather than a second navigator.
 ## Status
 
 Built on the `experimental` branch, December 2026, and covered by unit
-tests. Nothing here has run in a car yet; see Verification and "As built".
+tests. The maintainer first drove with it in December 2026; what that drive
+found is under "From the first drive". The rest is unverified in a car; see
+Verification and "As built".
 
 - [x] Plan (this file)
 - [x] The car app: service, session, host allowlist, the map on the car's screen
@@ -83,6 +85,9 @@ NavigationService ──► the phone's notification, with a CarAppExtender for 
   1 Hz. While a trip is guided and on the route, the puck is drawn at the
   matched point on the line, pointing along it, as Google Maps does. This
   keeps the arrow from wandering off the road between fixes.
+- **The puck** is a navigation arrow (`car_puck.xml`), drawn above the route
+  line. At a standstill, when a fix has no bearing, it keeps the way the car
+  last went.
 
 ## The car screen
 
@@ -96,7 +101,8 @@ NavigationService ──► the phone's notification, with a CarAppExtender for 
 - **End** during a trip.
 
 **The view:**
-- **North up:** flat (no tilt). The puck is centred in the stable area.
+- **North up:** flat (no tilt). The puck is centred in the stable area,
+  less the turn card's third while a trip is up (see "What the host says").
 - **Heading up:** tilted 55°. The map turns with the direction of travel, and
   the puck sits low in the stable area so more of the road ahead shows.
 - **The choice is kept** between drives.
@@ -113,7 +119,11 @@ NavigationService ──► the phone's notification, with a CarAppExtender for 
 - **The bottom estimate:** time left, distance left and arrival time.
 - **Off the route:** the card shows "Finding a new route" while one is asked
   for, then "Off the route" with which way the line is, if none can be made.
-- **At the end:** "You have arrived" and the destination.
+- **At the end:** "You have arrived" and the destination. The trip ends by
+  itself 30 s later, on the car and the phone; Done ends it sooner. The car
+  going away (the engine off) ends a trip whose car had stopped. A car park
+  short of the destination counts as arriving ([navigation-plan.md](navigation-plan.md),
+  "As built, navigation").
 - **The trip** is also reported to `NavigationManager`, so the host knows
   Tracks is navigating and a car with an instrument cluster can show the
   turn. The host's "stop navigation" ends the trip.
@@ -138,6 +148,13 @@ must follow. These are the messages and what the map does with each.
   "the left third is now the music player", the map slides and the car
   stays in view. Not following, the point that was in the middle stays in
   the middle of what can be seen.
+- **The turn card** keeps the left third (`CARD_SHARE`, 35 %) clear while a
+  trip is up on a landscape screen, so the puck sits in the middle of the
+  map beside the card. The host is not trusted to have left the card out of
+  the stable area. If it already keeps that much clear on either side, the
+  card is taken to be there (the right, in a right-hand-drive layout), and
+  nothing is added. `CarMap` logs each stable area the host reports, in
+  screen pixels, to show what a given host does.
 - **The visible area** is larger, and changes whenever the map buttons fade
   out and back. Centring on it would make the map lurch each time, so it only
   places the map's credit (OpenStreetMap's licence asks for it), in its
@@ -229,6 +246,26 @@ com.exercisetracks.app/com.tracks.app.car.TracksCarAppService AUTO_DRIVE`
 the current one, is driven along its line at the speeds its steps were priced
 at. The phone's GPS is ignored meanwhile (`Navigator.simulated`), and
 nothing it invents is recorded.
+
+## From the first drive
+
+The maintainer drove with it in December 2026, through Android Auto:
+
+- *The trip did not end when the drive did*; it had to be ended on the
+  phone. Arrival left the trip at "You have arrived" until Done, and a car
+  park short of the route's end never counted as arriving at all. Now a
+  trip ends by itself after arriving, a drive arrives in a car park beside
+  the end, and the car going away while stopped ends the drive.
+- *Following put the puck in the middle of the screen*, under the turn card.
+  MapLibre's location component refuses padding, tilt and zoom while it flies
+  the camera to the puck after a mode change, and the renderer set them in
+  that window, so on recentre and on the map's first load they were lost.
+  They are now set when the flight ends, falling back to the camera itself
+  if still refused. The card's third is kept clear as well (above).
+- *The puck drew under the route line, as a dot.* MapLibre puts each new
+  layer on top, and the route was drawn after the puck; its GPS-mode puck
+  is also a pale arrow in a white disc. The route now goes under the puck's
+  layers, and the puck is an arrow of its own, with the disc blanked.
 
 ## Audit, December 2026
 
@@ -362,7 +399,11 @@ Open questions that only hardware can answer:
   - the templates built for each state: idle, first fix pending, guiding,
     re-routing, off the route, arrived, location not allowed, a message;
   - the maneuver mapping and the distances;
-  - the camera's padding for a split screen, heading up, and odd areas;
+  - the camera's padding for a split screen, heading up, odd areas, and the
+    turn card's room;
+  - the arrow's heading kept at a standstill;
+  - a trip ending by itself after arriving, and when the car goes away
+    stopped (`NavigatorTest`), and arriving in a car park (`NavigationSessionTest`);
   - every `geo:` form, and the links refused;
   - a spoken destination from request to trip, and each failure's words;
   - the test drive's position and speed, and the real GPS ignored meanwhile;
