@@ -3,7 +3,8 @@
   SPDX-FileCopyrightText: 2026 Hawk Fugagli
   SPDX-License-Identifier: AGPL-3.0-or-later
 
-  The car map's view switch while north up: the travel arrow; a tap turns heading up.
+  The car map's view button when a tap turns heading up (from the overview, or from
+  north up with no route): the travel arrow.
   White: the car host tints its buttons to its own day or night colour.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"

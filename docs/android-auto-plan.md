@@ -10,14 +10,14 @@ car screen would be a second view of it rather than a second navigator.
 
 ## Status
 
-Built on the `experimental` branch, December 2026, and covered by unit
-tests. The maintainer first drove with it in December 2026; what that drive
+Built on the `experimental` branch, December 2026, now on `main`, and
+covered by unit tests. The maintainer first drove with it in December 2026; what that drive
 found is under "From the first drive". The rest is unverified in a car; see
 Verification and "As built".
 
 - [x] Plan (this file)
 - [x] The car app: service, session, host allowlist, the map on the car's screen
-- [x] Map controls: north up or heading up, zoom, pan, recentre
+- [x] Map controls: three views (heading up, north up, the whole route), each with its own zoom kept, pan, recentre
 - [x] Navigation screens: the turn card, the arrival estimate, re-routing, arrival, End
 - [x] The trip reported to the car (`NavigationManager`), for an instrument cluster and the host
 - [x] What the host says: the stable and visible areas, a new surface, day and night
@@ -29,14 +29,17 @@ Verification and "As built".
 
 ## What the maintainer asked for
 
-- **Gearslip and AARE first; stock Android Auto must also work.** Tracks is
+- **Gearslip first; AARE and stock Android Auto must also work.** Tracks is
   not on Google Play, so for now it runs under Gearslip or AARE, the open
-  phone-side replacements for Android Auto. The same build must work under
+  phone-side replacements for Android Auto, and Gearslip is the one it is
+  built for (December 2026; see "Gearslip"). The same build must work under
   Google's Android Auto once Tracks is on Play.
 - **Only the map on the car screen**, and almost nothing else:
   - the map;
-  - north up, or heading up and tilted, "first person" like Google Maps;
-  - zoom buttons;
+  - one view button with Google Maps' three views: heading up and tilted
+    ("first person"), north up, and north up showing the whole route;
+  - zoom buttons in every view, each view's zoom remembered between drives
+    (which Google Maps does not do);
   - the navigation screens, modelled on Google Maps.
 - **No other features.** There is no search, no library, no places list, no
   settings. A trip is started on the phone, from the directions card, and the
@@ -97,19 +100,34 @@ NavigationService ──► the phone's notification, with a CarAppExtender for 
 - **recentre**, once the map has been panned away from the puck.
 
 **The top-right strip:**
-- the view button, switching between north up and heading up;
+- the view button, which steps through the views as Google Maps' does:
+  heading up, north up, the whole route, and back. Its icon is the view a
+  tap turns to. With no trip there is no route to show, so it steps
+  between the first two;
 - **End** during a trip.
 
-**The view:**
-- **North up:** flat (no tilt). The puck is centred in the stable area,
-  less the turn card's third while a trip is up (see "What the host says").
+**The views:**
 - **Heading up:** tilted 55°. The map turns with the direction of travel, and
   the puck sits low in the stable area so more of the road ahead shows.
-- **The choice is kept** between drives.
-- **Zoom** while following depends on speed:
-  - closer at walking and town speeds;
-  - wider on a highway.
-  - The zoom buttons shift that zoom, and the shift holds until recentre.
+- **North up:** flat (no tilt). The puck is centred in the stable area,
+  less the turn card's third while a trip is up (see "What the host says").
+- **The whole route:** north up and flat, framing the part of the route
+  still ahead and the car, inside the same room the other views keep clear.
+  It is framed again when the route changes and every 30 s as the drive
+  eats into it, not on every fix, so the map holds still to be read. Chosen
+  with no trip up, it shows north up until the next trip.
+- **Choosing a view always takes the map back to it**, panned or not.
+- **The view is kept** between drives.
+
+**Zoom:**
+- While following in heading up or north up, the zoom depends on speed:
+  closer at walking and town speeds, wider on a highway.
+- The zoom buttons shift that zoom, and **each view keeps its own shift**,
+  between drives too: a closer heading up stays closer next time, without
+  making north up closer. Recentre keeps it. In the whole-route view the
+  shift is added to the zoom that fits the route.
+- On a panned map the buttons zoom that map alone and change no view's
+  shift.
 
 **Navigating:**
 - **The turn card:** the next maneuver's arrow, its distance, and the road
@@ -249,7 +267,7 @@ list before submitting; it changes.
 | MR-1 | A dark map at night | **Not met, by choice:** `NightStyle` exists but is off (`CarMapRenderer.NIGHT_MAP`; see "A night map") |
 | VI-1 | Tell the driver to use the phone only when safe | The location prompt on the car |
 | DR-1, DR-2, DR-3 | Respond in 2 s, show content within 10 s | The style waits 8 s at most, then a plain ground; retried every 30 s |
-| EP-2 | Remember the user's state | The view (north or heading up) is kept |
+| EP-2 | Remember the user's state | The view, and each view's zoom, are kept |
 | SA-1 | No animation but the map's own | The puck's pulsing ring is off |
 
 **The test drive:** `adb shell dumpsys activity service
@@ -290,6 +308,12 @@ The maintainer drove with it in December 2026, through Android Auto:
   shrink to fit. Now they are the road. The arrival estimate below the card
   (time, distance, arrival) is laid out by the host from those three values
   alone; nothing Tracks sends makes it larger.
+
+- *The view button did not always work.* Pressed on a map that had been
+  panned, it changed only its icon: the camera stayed where the pan left
+  it until recentre. Now choosing a view always takes the camera back to
+  it. The button also became Google Maps' three views, and the zoom
+  buttons' shift, which recentre used to drop, is kept for each view.
 
 ## Audit, December 2026
 
@@ -366,6 +390,41 @@ could act as a "car" and read the route.
 - **Minimum 2:** the map action strip, pan and the surface gestures need it.
 - **Gearslip** offers level 8 and refuses apps whose minimum is above it.
 
+## Gearslip
+
+Gearslip is the host Tracks is built for first. It hosts templated car
+apps as Android Auto does, so Tracks is the same app under all three hosts.
+What its guide for app developers (`docs/BUILDING_APPS.md` in the Gearslip
+repository) says, and what came of it:
+
+- **The Gearslip SDK** is for apps that are not templated: lists, grids and
+  panes described to Gearslip and drawn by it in its own style. Its first
+  version lends no surface, and the guide says to write a templated app to
+  draw a map. So Tracks stays templated, and uses nothing from the SDK.
+- **"Works with Gearslip":** the manifest says so
+  (`app.seb3thehacker.gearslip.works_with`), with one sentence about the app
+  in the car (`app.seb3thehacker.gearslip.about`, `@string/gearslip_about`). Gearslip lists
+  such an app at the top of its recommended apps and marks it on the app's
+  page. The guide also offers a badge for the README; adding one is the
+  maintainer's call.
+- **What it already matched:**
+  - the API level: Gearslip offers 8, and Tracks asks for 2 (see "Car API
+    level");
+  - the areas: under the navigation template, the stable area is the visible
+    area less a strip along the bottom for the trip estimate, and the turn
+    card floats over the map, as in Android Auto. Tracks centres on the
+    stable area and keeps the card's third clear;
+  - gestures: click, scroll, fling and scale, never raw touches, all handled
+    by the renderer;
+  - day and night arrive as a configuration change. The car map is day only
+    for now (see "A night map");
+  - car hardware is always "unsupported", and nothing depends on it;
+  - a navigation app opens by itself on the car's home screen when it was the
+    last one used. Nothing to do.
+- **What only Gearslip can change:** the size of the trip estimate. Gearslip
+  draws it from the three values Tracks sends (time, distance, arrival), and
+  in 0.5.0-alpha it draws them large, in a strip of its own.
+
 ## Before a Play listing
 
 The code side is above ("Google's quality guidelines"). What is left is the
@@ -381,7 +440,7 @@ The code is in `mobile/app/src/main/java/com/tracks/app/car/`:
 |---|---|
 | `TracksCarAppService` | The exported entry point and its host allowlist. |
 | `TracksCarSession` | One car connection: wires the phone's `Navigator` and the cached map style to the rest. |
-| `CarMapRenderer` | The map on the car's surface (a `VirtualDisplay` holding a `MapView`), the follow camera, gestures, and the car's own GPS listener. |
+| `CarMapRenderer` | The map on the car's surface (a `VirtualDisplay` holding a `MapView`), the three views and each one's zoom, gestures, and the car's own GPS listener. |
 | `CarMapScreen` | The one `NavigationTemplate`: buttons, the turn card, the arrival estimate. |
 | `CarGuidance` | `Navigator.State` in the library's terms, the distance rounding, and when to rebuild. |
 | `CarNavigation` | Tells the host navigation started or ended, sends the trip, and hears the host's stop and test drive. |
@@ -429,6 +488,10 @@ Open questions that only hardware can answer:
   - the camera's padding for a split screen, heading up, odd areas, and the
     turn card's room;
   - the arrow's heading kept at a standstill;
+  - the view button's three steps (two with no trip), a view chosen on a
+    panned map taking the camera back, each view's zoom kept between drives
+    and through recentre, and the whole-route frame (`CarScreenTest`,
+    `CarMapRendererTest`);
   - a trip ending by itself after arriving, and when the car goes away near
     the end but not elsewhere (`NavigatorTest`), and arriving in a car park
     (`NavigationSessionTest`);

@@ -15,6 +15,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -44,6 +45,8 @@ import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.location.LocationComponent
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.LocationComponentConstants
 import org.maplibre.android.location.LocationComponentOptions
@@ -93,12 +96,22 @@ import kotlin.math.ln
  * - *Gestures*: drag, fling and pinch, the host's double tap (a pinch by 2)
  *   and the rotary controller's nudges in pan mode, which arrive as drags.
  *
- * The camera follows the puck in one of two views, as Google Maps does:
- * north up and flat, or heading up, tilted, with the puck low on the screen
- * so the road ahead has the room. The choice is kept between drives.
- * Panning lets go of the puck until recentred. While following, the zoom
- * closes in at town speeds and opens out on a highway; the zoom buttons
- * shift it, until the next recentre.
+ * The camera keeps to one of three views, taken in turn with one button,
+ * as in Google Maps ([cycleView]):
+ *
+ * - *Heading up*: following the puck, tilted, the map turned to the way of
+ *   travel, with the puck low on the screen so the road ahead has the room.
+ * - *North up*: following the puck, flat, north at the top.
+ * - *Overview*: flat and north up, the route still ahead framed whole, and
+ *   framed again as it shrinks. Only while there is a route.
+ *
+ * The view is kept between drives. Panning lets go until recentred, and
+ * choosing a view always returns the camera to it. Following, the zoom
+ * closes in at town speeds and opens out on a highway; zooming, with the
+ * buttons or a pinch, sets the view's own offset from that (from the
+ * route's frame in the overview), which is kept between drives too
+ * ([zoomShift]). Google Maps forgets it; a driver who likes the
+ * perspective view closer should only have to say so once.
  *
  * Location is the phone's GPS, asked for only while the car screen has a
  * map. While a trip is guided along its line the puck is drawn at the
@@ -120,16 +133,32 @@ internal class CarMapRenderer(
     private val onCameraChanged: () -> Unit,
 ) : SurfaceCallback {
 
-    enum class View { NorthUp, HeadingUp }
+    /** The views, in the order the button takes them ([next]). */
+    enum class View { HeadingUp, NorthUp, Overview }
 
     private val prefs = carContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
 
+    /** The view chosen, kept between drives; what the map shows is [shownView]. */
     var view: View = runCatching { View.valueOf(prefs.getString(KEY_VIEW, null) ?: "") }.getOrDefault(View.HeadingUp)
         private set
 
-    /** The camera keeps to the puck; false once the map is panned. */
+    /** The view on screen: [view], but north up when an overview has no route to show. */
+    val shownView: View get() = effective(view, route = navigator.state.value != null)
+
+    /** The camera keeps to its view (the puck, or in the overview the route); false once the map is panned. */
     var following: Boolean = true
         private set
+
+    /**
+     * Each view's zoom offset, in levels: from the speed's zoom while
+     * following, from the route's frame in the overview. Kept between drives.
+     */
+    private val shifts = java.util.EnumMap<View, Double>(View::class.java).apply {
+        for (v in View.entries) put(v, prefs.getFloat(KEY_ZOOM + v.name, 0f).toDouble())
+    }
+
+    /** [v]'s zoom offset, as kept. */
+    fun zoomShift(v: View): Double = shifts[v] ?: 0.0
 
     /** The night style is up: the host's dark mode, while the night map is on ([nightMap]). */
     var night: Boolean = nightMap(carContext.isDarkMode)
@@ -158,8 +187,9 @@ internal class CarMapRenderer(
     private var styleIsDay = false
     private var blankNight: Boolean? = null
 
-    private var zoomShift = 0.0
     private var speedMps = 0.0
+    /** When the overview last framed the route, on the elapsed-time clock. */
+    private var framedAt = 0L
     private var drawn: Pair<DirectionsDoc?, Any?>? = null
     private var docAlong: Pair<DirectionsDoc, DoubleArray>? = null
     private var listening = false
@@ -439,9 +469,9 @@ internal class CarMapRenderer(
         if (scaleFactor <= 0f) return
         val delta = ln(scaleFactor.toDouble()) / ln(2.0)
         if (following) {
-            // A pinch while following zooms about the puck and keeps
-            // following, as on the phone.
-            zoomShift = (zoomShift + delta).coerceIn(ZOOM_SHIFT_MIN, ZOOM_SHIFT_MAX)
+            // A pinch while following zooms the view and keeps following,
+            // as on the phone; the zoom it ends at is the view's from now on.
+            shiftZoom(delta)
             applyCamera(animate = false)
         } else {
             // The host sends a double tap at (-1, -1): about the centre.
@@ -452,26 +482,44 @@ internal class CarMapRenderer(
 
     // ── Buttons, from the screen ─────────────────────────────────────────────
 
+    /** The zoom buttons: the view's own zoom while it holds, the map's alone once panned. */
     fun zoomBy(levels: Double) {
-        val m = map ?: return
         if (following) {
-            zoomShift = (zoomShift + levels).coerceIn(ZOOM_SHIFT_MIN, ZOOM_SHIFT_MAX)
+            shiftZoom(levels)
             applyCamera(animate = true)
         } else {
-            m.animateCamera(CameraUpdateFactory.zoomBy(levels), BUTTON_MS)
+            map?.animateCamera(CameraUpdateFactory.zoomBy(levels), BUTTON_MS)
         }
     }
 
-    fun toggleView() {
-        view = if (view == View.HeadingUp) View.NorthUp else View.HeadingUp
+    /** Move the view on screen's zoom by [levels], and keep it. */
+    private fun shiftZoom(levels: Double) {
+        val v = shownView
+        val s = (zoomShift(v) + levels).coerceIn(ZOOM_SHIFT_MIN, ZOOM_SHIFT_MAX)
+        shifts[v] = s
+        // A pinch writes many times a second; apply() puts each in memory
+        // and writes only the latest to disk.
+        prefs.edit().putFloat(KEY_ZOOM + v.name, s.toFloat()).apply()
+    }
+
+    /**
+     * The view button: heading up, north up, the overview while there is a
+     * route, and round again. The camera always goes to the view chosen,
+     * panned or not. The two-way switch it replaces only changed its icon on
+     * a panned map, and a drag on the map is all it takes to pan one: on a
+     * car it seemed not to work at times.
+     */
+    fun cycleView() {
+        view = next(shownView, route = navigator.state.value != null)
         prefs.edit().putString(KEY_VIEW, view.name).apply()
+        following = true
         applyCamera(animate = true)
         onCameraChanged()
     }
 
+    /** Back to the view, at the zoom kept for it. */
     fun recenter() {
         following = true
-        zoomShift = 0.0
         applyCamera(animate = true)
         onCameraChanged()
     }
@@ -495,7 +543,10 @@ internal class CarMapRenderer(
         val lc = m.locationComponent.takeIf { it.isLocationComponentActivated }
         val ms = if (animate) BUTTON_MS.toLong() else 0L
         val pad = padding()
-        if (following && lc != null) {
+        val shown = shownView
+        if (following && shown == View.Overview) {
+            frameRoute(m, lc, animate)
+        } else if (following && lc != null) {
             // Changing the camera mode flies the camera to the puck. During
             // that flight the component turns down padding, tilt and zoom
             // (each *WhileTracking call is dropped with a log line). They
@@ -503,7 +554,7 @@ internal class CarMapRenderer(
             // every recentre and when the map first loaded, and the puck
             // stayed in the middle of the screen. Now they are set when the
             // flight ends. With no flight, the listener is called at once.
-            val mode = if (view == View.HeadingUp) CameraMode.TRACKING_GPS else CameraMode.TRACKING_GPS_NORTH
+            val mode = if (shown == View.HeadingUp) CameraMode.TRACKING_GPS else CameraMode.TRACKING_GPS_NORTH
             lc.setCameraMode(
                 mode, if (animate) RECENTRE_MS else 0L, targetZoom(), null, tilt(),
                 object : OnLocationCameraTransitionListener {
@@ -516,7 +567,7 @@ internal class CarMapRenderer(
             // be seen, so a split screen does not hide what was panned to.
             val at = m.cameraPosition
             val target = CameraPosition.Builder(at).padding(pad).apply {
-                if (view == View.NorthUp) bearing(0.0).tilt(0.0)
+                if (shown != View.HeadingUp) bearing(0.0).tilt(0.0)
             }.build()
             if (animate) m.animateCamera(CameraUpdateFactory.newCameraPosition(target), BUTTON_MS)
             else m.moveCamera(CameraUpdateFactory.newCameraPosition(target))
@@ -529,7 +580,8 @@ internal class CarMapRenderer(
      * fix, and a puck that appears later must still land in the right place.
      */
     private fun track(ms: Long) {
-        if (!following) return
+        // A flight that ends after the overview was chosen is not to undo it.
+        if (!following || shownView == View.Overview) return
         val m = map ?: return
         val lc = m.locationComponent.takeIf { it.isLocationComponentActivated } ?: return
         val pad = padding()
@@ -540,7 +592,46 @@ internal class CarMapRenderer(
         if (refused { lc.zoomWhileTracking(zoom, ms, it) }) m.moveCamera(CameraUpdateFactory.zoomTo(zoom))
     }
 
-    private fun tilt(): Double = if (view == View.HeadingUp) HEADING_TILT else 0.0
+    private fun tilt(): Double = if (shownView == View.HeadingUp) HEADING_TILT else 0.0
+
+    /**
+     * The overview: the route still ahead framed whole in the room the map
+     * has, flat and north up, at the zoom kept for it. The camera lets go of
+     * the puck, which moves on through the frame.
+     */
+    private fun frameRoute(m: MapLibreMap, lc: LocationComponent?, animate: Boolean) {
+        val st = navigator.state.value ?: return
+        lc?.cameraMode = CameraMode.NONE
+        val b = aheadBounds(st) ?: return
+        val pad = padding()
+        val v = root ?: return
+        // Room round the route, so its ends are not on the screen's edge.
+        val mx = v.width * OVERVIEW_MARGIN
+        val my = v.height * OVERVIEW_MARGIN
+        val inset = doubleArrayOf(pad[0] + mx, pad[1] + my, pad[2] + mx, pad[3] + my)
+        val fit = m.getCameraForLatLngBounds(
+            LatLngBounds.from(b[3], b[2], b[1], b[0]),
+            IntArray(4) { inset[it].toInt() }, 0.0, 0.0,
+        ) ?: return
+        val target = CameraPosition.Builder(fit)
+            .zoom((fit.zoom + zoomShift(View.Overview)).coerceIn(MIN_ZOOM, OVERVIEW_MAX_ZOOM))
+            .bearing(0.0)
+            .tilt(0.0)
+            .padding(inset)
+            .build()
+        framedAt = SystemClock.elapsedRealtime()
+        if (animate) m.animateCamera(CameraUpdateFactory.newCameraPosition(target), RECENTRE_MS.toInt())
+        else m.moveCamera(CameraUpdateFactory.newCameraPosition(target))
+    }
+
+    /** What the overview frames: see the companion's [aheadBounds]. */
+    private fun aheadBounds(st: Navigator.State): DoubleArray? {
+        val coords = st.doc.geometry.coordinates
+        val along = docAlong?.takeIf { it.first === st.doc }?.second
+            ?: Geo.along(coords).also { docAlong = st.doc to it }
+        val here = lastFix?.let { listOf(it.longitude, it.latitude) }
+        return aheadBounds(coords, along, st.guidance?.alongM ?: 0.0, here)
+    }
 
     /**
      * Keep the puck inside the area nothing covers. Heading up, the top of
@@ -551,11 +642,11 @@ internal class CarMapRenderer(
         val v = root ?: return DoubleArray(4)
         val w = v.width.takeIf { it > 0 } ?: return DoubleArray(4)
         val h = v.height.takeIf { it > 0 } ?: return DoubleArray(4)
-        return padding(stable ?: visible, w, h, view, card = tripShown)
+        return padding(stable ?: visible, w, h, shownView, card = tripShown)
     }
 
-    /** Closer at walking and town speeds, wider on a highway, plus the driver's shift. */
-    private fun targetZoom(): Double = (zoomForSpeed(speedMps) + zoomShift).coerceIn(3.0, 19.5)
+    /** Closer at walking and town speeds, wider on a highway, plus the view's own shift. */
+    private fun targetZoom(): Double = (zoomForSpeed(speedMps) + zoomShift(shownView)).coerceIn(MIN_ZOOM, 19.5)
 
     // ── Location ─────────────────────────────────────────────────────────────
 
@@ -646,7 +737,8 @@ internal class CarMapRenderer(
         lastFix = fix
         if (fix.hasSpeed()) speedMps = fix.speed.toDouble()
         if (!startedOnLine()) push(pointed(fix))
-        if (following) {
+        // The speed's zoom is for following; the overview is framed instead.
+        if (following && shownView != View.Overview) {
             val lc = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
             val want = targetZoom()
             if (kotlin.math.abs((map?.cameraPosition?.zoom ?: want) - want) > ZOOM_SLACK) lc.zoomWhileTracking(want, ZOOM_MS)
@@ -678,7 +770,8 @@ internal class CarMapRenderer(
         val doc = st?.doc
         val key = doc to st?.stops
         val last = drawn
-        if (last == null || last.first !== doc || last.second != key.second) {
+        val newRoute = last == null || last.first !== doc || last.second != key.second
+        if (newRoute) {
             drawn = key
             drawDirections(
                 s, doc,
@@ -691,6 +784,14 @@ internal class CarMapRenderer(
                 below = PUCK_LAYERS.firstOrNull { s.getLayer(it) != null },
             )
         }
+        // The overview frames a new route (a re-route; the first is framed
+        // when the trip comes up) at once, and the shrinking route ahead now
+        // and then, not on every fix: a camera that moves each second is one
+        // more thing on the screen to look at.
+        val rerouted = newRoute && last?.first != null && last.first !== doc
+        if (following && shownView == View.Overview && doc != null &&
+            (rerouted || SystemClock.elapsedRealtime() - framedAt >= OVERVIEW_REFRAME_MS)
+        ) applyCamera(animate = true)
         val g = st?.guidance ?: return
         if (g.offRoute || g.arrived) return
         val onLine = g.onLine
@@ -765,6 +866,15 @@ internal class CarMapRenderer(
         private const val TAG = "CarMap"
         private const val PREFS = "car_map"
         private const val KEY_VIEW = "view"
+        /** Each view's zoom offset, by the view's name. */
+        private const val KEY_ZOOM = "zoom_"
+        private const val MIN_ZOOM = 3.0
+        /** The overview never closes in further than this, however short the route left. */
+        private const val OVERVIEW_MAX_ZOOM = 17.0
+        /** The overview's room round the route, as a share of the screen's width and height. */
+        private const val OVERVIEW_MARGIN = 0.06
+        /** How often the overview frames the route ahead again as it shrinks. */
+        private const val OVERVIEW_REFRAME_MS = 30_000L
         private const val FIX_MS = 1000L
         private const val BUTTON_MS = 300
         /** The flight back to the puck on recentre, MapLibre's own length. */
@@ -817,6 +927,41 @@ internal class CarMapRenderer(
             """{"version":8,"sources":{},"layers":[{"id":"ground","type":"background","paint":{"background-color":"#15171a"}}]}"""
 
         private fun dp(ctx: android.content.Context, v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
+
+        /** The view the button turns [view] to: an overview only when there is a [route] for it. */
+        fun next(view: View, route: Boolean): View = when (effective(view, route)) {
+            View.HeadingUp -> View.NorthUp
+            View.NorthUp -> if (route) View.Overview else View.HeadingUp
+            View.Overview -> View.HeadingUp
+        }
+
+        /**
+         * The view shown for [view]: an overview with no [route] shows north
+         * up, the overview's own flat, north-up look, and is the overview
+         * again when the next trip starts.
+         */
+        fun effective(view: View, route: Boolean): View = if (view == View.Overview && !route) View.NorthUp else view
+
+        /**
+         * `[west, south, east, north]` of the route from [alongM] metres on
+         * (from the point at or behind it, so the car's own stretch is in)
+         * and of [here], where the car is: what the overview frames. Null for
+         * a route with no points.
+         */
+        fun aheadBounds(coords: List<List<Double>>, along: DoubleArray, alongM: Double, here: List<Double>?): DoubleArray? {
+            if (coords.isEmpty()) return null
+            var w = Double.MAX_VALUE
+            var s = Double.MAX_VALUE
+            var e = -Double.MAX_VALUE
+            var n = -Double.MAX_VALUE
+            fun add(p: List<Double>) {
+                w = minOf(w, p[0]); e = maxOf(e, p[0]); s = minOf(s, p[1]); n = maxOf(n, p[1])
+            }
+            val from = if (along.size == coords.size) bearingSpan(along, alongM, 0.0).first else 0
+            for (i in from..coords.lastIndex) add(coords[i])
+            here?.let(::add)
+            return doubleArrayOf(w, s, e, n)
+        }
 
         /**
          * The following zoom for a speed: 17.5 up to town speeds

@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 Hawk Fugagli
   SPDX-License-Identifier: AGPL-3.0-or-later
 
-  The car map's view switch while heading up: a compass needle; a tap turns north up.
+  The car map's view button when a tap turns north up (from heading up): a compass needle.
   White: the car host tints its buttons to its own day or night colour.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"

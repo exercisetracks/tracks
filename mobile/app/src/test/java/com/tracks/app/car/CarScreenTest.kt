@@ -12,6 +12,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.core.app.ApplicationProvider
+import com.tracks.app.R
+import com.tracks.app.car.CarMapRenderer.View
 import com.tracks.app.map.PhoneDirections
 import com.tracks.app.nav.Navigator
 import com.tracks.app.ui.status.StatusBoard
@@ -114,13 +116,92 @@ class CarScreenTest {
         assertNull(navigator.state.value)
     }
 
+    private fun tapView() = template().actionStrip!!.actions.first().onClickDelegate!!.sendClick(TestCallback)
+
+    private fun viewIcon(): Int = template().actionStrip!!.actions.first().icon!!.icon!!.resId
+
     @Test
-    fun the_view_switch_turns_heading_up_to_north_up_and_back() {
-        assertEquals(CarMapRenderer.View.HeadingUp, renderer.view)
-        template().actionStrip!!.actions.first().onClickDelegate!!.sendClick(TestCallback)
-        assertEquals(CarMapRenderer.View.NorthUp, renderer.view)
-        template().actionStrip!!.actions.first().onClickDelegate!!.sendClick(TestCallback)
-        assertEquals(CarMapRenderer.View.HeadingUp, renderer.view)
+    fun with_no_route_the_view_button_turns_heading_up_to_north_up_and_back() {
+        assertEquals(View.HeadingUp, renderer.shownView)
+        tapView()
+        assertEquals(View.NorthUp, renderer.shownView)
+        tapView()
+        assertEquals(View.HeadingUp, renderer.shownView)
+    }
+
+    /** Google Maps' three: following in perspective, flat and north up, and the whole route. */
+    @Test
+    fun during_a_trip_the_view_button_also_shows_the_whole_route() {
+        startTrip()
+        tapView()
+        assertEquals(View.NorthUp, renderer.shownView)
+        tapView()
+        assertEquals(View.Overview, renderer.shownView)
+        tapView()
+        assertEquals(View.HeadingUp, renderer.shownView)
+    }
+
+    @Test
+    fun the_view_button_shows_the_view_a_tap_turns_to() {
+        assertEquals(R.drawable.ic_car_north_up, viewIcon())
+        tapView()
+        assertEquals(R.drawable.ic_car_heading_up, viewIcon(), "no route: north up turns back to heading up")
+        startTrip()
+        assertEquals(R.drawable.ic_car_overview, viewIcon())
+        tapView()
+        assertEquals(R.drawable.ic_car_heading_up, viewIcon())
+    }
+
+    /**
+     * The two-way switch only changed its icon once the map was panned, and
+     * a drag on the map is all it takes to pan it: on a car the button
+     * seemed not to work at times.
+     */
+    @Test
+    fun choosing_a_view_on_a_panned_map_takes_the_camera_back_to_it() {
+        renderer.onPanMode(true)
+        assertFalse(renderer.following)
+        tapView()
+        assertTrue(renderer.following)
+        assertEquals(3, template().mapActionStrip!!.actions.size, "no recentre: the map holds its view again")
+    }
+
+    @Test
+    fun an_overview_with_no_route_left_shows_north_up_until_the_next_trip() {
+        startTrip()
+        tapView()
+        tapView()
+        navigator.end()
+        assertEquals(View.NorthUp, renderer.shownView)
+        startTrip()
+        assertEquals(View.Overview, renderer.shownView)
+    }
+
+    /**
+     * Google Maps forgets a driver's zoom between drives. Here each view
+     * keeps its own, so the perspective view, once set closer, stays closer.
+     */
+    @Test
+    fun each_view_keeps_its_own_zoom_for_the_next_drive() {
+        renderer.zoomBy(1.0)
+        tapView()
+        renderer.zoomBy(-1.0)
+        renderer.zoomBy(-1.0)
+        val next = CarMapRenderer(carContext, navigator, { null }, TestScope(), {})
+        assertEquals(1.0, next.zoomShift(View.HeadingUp))
+        assertEquals(-2.0, next.zoomShift(View.NorthUp))
+        assertEquals(0.0, next.zoomShift(View.Overview))
+    }
+
+    /** Recentring used to throw the driver's zoom away. */
+    @Test
+    fun recentring_keeps_the_zoom_the_view_was_given() {
+        renderer.zoomBy(1.0)
+        renderer.onPanMode(true)
+        // Zooming a panned map is the map's alone, not the view's.
+        renderer.zoomBy(3.0)
+        renderer.recenter()
+        assertEquals(1.0, renderer.zoomShift(View.HeadingUp))
     }
 
     @Test
@@ -174,9 +255,9 @@ class CarScreenTest {
 
     @Test
     fun the_chosen_view_is_kept_for_the_next_drive() {
-        renderer.toggleView()
+        renderer.cycleView()
         val next = CarMapRenderer(carContext, navigator, { null }, TestScope(), {})
-        assertEquals(CarMapRenderer.View.NorthUp, next.view)
+        assertEquals(View.NorthUp, next.view)
     }
 
     @Test

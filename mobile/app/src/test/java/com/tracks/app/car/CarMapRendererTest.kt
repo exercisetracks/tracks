@@ -137,4 +137,36 @@ class CarMapRendererTest {
         assertEquals(false, CarMapRenderer.nightMap(hostDark = true))
         assertEquals(false, CarMapRenderer.nightMap(hostDark = false))
     }
+
+    // ── The overview ─────────────────────────────────────────────────────────
+
+    /** A route 10 km due east along the equator, a vertex each kilometre: invented, at sea. */
+    private val east = (0..10).map { listOf(it * 0.009, 0.0) }
+    private val alongEast = DoubleArray(11) { it * 1000.0 }
+
+    @Test
+    fun the_overview_frames_the_route_still_ahead_and_the_car() {
+        val b = CarMapRenderer.aheadBounds(east, alongEast, 4500.0, listOf(0.0405, 0.0003))!!
+        // From the vertex behind the car (4 km) to the end, and the car itself.
+        assertEquals(listOf(0.036, 0.0, 0.09, 0.0003), b.toList().map { Math.round(it * 1e6) / 1e6 })
+    }
+
+    @Test
+    fun before_the_first_fix_the_overview_frames_the_whole_route() {
+        val b = CarMapRenderer.aheadBounds(east, alongEast, 0.0, null)!!
+        assertEquals(0.0, b[0])
+        assertEquals(0.09, b[2], 1e-9)
+    }
+
+    /** Off the route the car may be outside the line's box, and must stay in the frame. */
+    @Test
+    fun a_car_off_the_route_widens_the_frame_to_keep_it_in() {
+        val b = CarMapRenderer.aheadBounds(east, alongEast, 2000.0, listOf(0.02, -0.01))!!
+        assertEquals(-0.01, b[1])
+    }
+
+    @Test
+    fun a_route_with_no_points_has_nothing_to_frame() {
+        assertNull(CarMapRenderer.aheadBounds(emptyList(), DoubleArray(0), 0.0, null))
+    }
 }

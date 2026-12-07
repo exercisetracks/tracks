@@ -435,6 +435,18 @@
         <meta-data
             android:name="androidx.car.app.minCarApiLevel"
             android:value="2" />
+        <!--
+          Gearslip, the car host Tracks is built for first, lists apps that
+          carry this flag as "Works with Gearslip" in its Recommended apps,
+          with the sentence beside it. A label only: Gearslip finds and runs
+          the car app the same way without it (its docs/BUILDING_APPS.md).
+        -->
+        <meta-data
+            android:name="app.seb3thehacker.gearslip.works_with"
+            android:value="true" />
+        <meta-data
+            android:name="app.seb3thehacker.gearslip.about"
+            android:resource="@string/gearslip_about" />
         <service
             android:name=".car.TracksCarAppService"
             android:exported="true">

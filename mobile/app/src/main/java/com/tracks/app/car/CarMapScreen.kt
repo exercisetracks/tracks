@@ -116,17 +116,16 @@ internal class CarMapScreen(
         }
     }
 
-    /** The view switch, and End while there is a trip ("Done" once arrived). */
+    /** The view button, and End while there is a trip ("Done" once arrived). */
     private fun actionStrip(st: Navigator.State?): ActionStrip = ActionStrip.Builder().apply {
         if (st == null && !renderer.permitted()) {
             addAction(Action.Builder().setTitle("Allow").setOnClickListener { askForLocation() }.build())
         }
-        // The button shows what a tap turns to, as the phone's map button
-        // does: the compass returns north up, the arrow turns heading up.
-        addAction(
-            if (renderer.view == CarMapRenderer.View.HeadingUp) iconAction(R.drawable.ic_car_north_up) { renderer.toggleView() }
-            else iconAction(R.drawable.ic_car_heading_up) { renderer.toggleView() },
-        )
+        // The button shows the view a tap turns to, as the phone's map
+        // button does: heading up, north up, the whole route while there is
+        // one, and round again (CarMapRenderer.cycleView).
+        val next = CarMapRenderer.next(renderer.shownView, route = st != null)
+        addAction(iconAction(viewIcon(next)) { renderer.cycleView() })
         if (st != null) {
             addAction(
                 Action.Builder()
@@ -144,6 +143,13 @@ internal class CarMapScreen(
         addAction(iconAction(R.drawable.ic_car_zoom_out) { renderer.zoomBy(-1.0) })
         addAction(Action.PAN)
     }.build()
+
+    @DrawableRes
+    private fun viewIcon(view: CarMapRenderer.View): Int = when (view) {
+        CarMapRenderer.View.HeadingUp -> R.drawable.ic_car_heading_up
+        CarMapRenderer.View.NorthUp -> R.drawable.ic_car_north_up
+        CarMapRenderer.View.Overview -> R.drawable.ic_car_overview
+    }
 
     private fun iconAction(@DrawableRes icon: Int, onClick: () -> Unit): Action =
         Action.Builder()
