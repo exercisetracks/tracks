@@ -40,6 +40,32 @@ class DirectionsWordsTest {
         assertEquals("Arrive at Trailhead", DirectionsWords.stepText(step("arrive"), arriveAt = "Trailhead"))
     }
 
+    /**
+     * The car's card wraps a sentence to three lines on a narrow card and
+     * shrinks its text to fit; the arrow beside it already says which way.
+     */
+    @Test
+    fun the_car_card_names_the_road_and_leaves_the_turn_to_the_arrow() {
+        assertEquals("Monroe Avenue", DirectionsWords.cardText(step("turn_left", road("Monroe Avenue"))))
+        assertEquals("High Street", DirectionsWords.cardText(step("keep_right", road("High Street", "B1234"))))
+        assertEquals("I 90", DirectionsWords.cardText(step("turn_slight_right", road(ref = "I 90", cls = "motorway"))))
+        assertEquals("Main Street", DirectionsWords.cardText(step("depart", road("Main Street"))))
+        assertEquals("Trailhead", DirectionsWords.cardText(step("arrive"), arriveAt = "Trailhead"))
+        assertEquals("Arrive", DirectionsWords.cardText(step("arrive")))
+    }
+
+    @Test
+    fun the_car_card_keeps_the_words_no_arrow_can_show() {
+        assertEquals("3rd exit onto Via Roma", DirectionsWords.cardText(step("roundabout", road("Via Roma"), exit = 3)))
+        assertEquals("Take the 2nd exit", DirectionsWords.cardText(step("roundabout", exit = 2)))
+        assertEquals("Exit onto Via Roma", DirectionsWords.cardText(step("roundabout", road("Via Roma"))))
+        assertEquals("Turn left onto the track", DirectionsWords.cardText(step("turn_left", road(cls = "track"))))
+        assertEquals("Turn sharp left", DirectionsWords.cardText(step("turn_sharp_left", road(cls = "residential"))))
+        assertEquals("Take the exit on the right",
+            DirectionsWords.cardText(step("off_ramp_right", road(cls = "motorway_link"))))
+        assertEquals("Start", DirectionsWords.cardText(step("depart")))
+    }
+
     @Test
     fun every_maneuver_the_goldens_hold_has_its_own_words() {
         val json = Json { ignoreUnknownKeys = true }

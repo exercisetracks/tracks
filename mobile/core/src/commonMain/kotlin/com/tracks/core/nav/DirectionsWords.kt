@@ -52,6 +52,35 @@ object DirectionsWords {
         return name ?: ref ?: UNNAMED[road.roadClass] ?: ""
     }
 
+    /**
+     * One step as a car's turn card words it: the road, as Google Maps' card
+     * does, because the arrow beside it already shows the turn. The full
+     * sentence ([stepText]) wrapped to two or three lines on a card a third
+     * of the screen wide, and hosts shrink a long cue to fit, so the card's
+     * height and its text size changed from one turn to the next.
+     *
+     * A road with a name or number is named as speech names it (the number
+     * in brackets beside a name made the line longest of all). Where nothing
+     * names it, the sentence stays: "Turn left onto the track" says what
+     * the arrow cannot. A roundabout keeps its exit, which no arrow shows;
+     * an exit ramp keeps only its verb, which already says it is a ramp.
+     */
+    fun cardText(step: RouteStep, arriveAt: String = ""): String {
+        val r = step.road
+        val named = if (r?.name != null || r?.ref != null) roadLabel(r, spoken = true) else ""
+        val type = step.maneuver.type
+        return when {
+            type == "arrive" -> arriveAt.ifEmpty { "Arrive" }
+            type == "roundabout" -> {
+                val exit = step.maneuver.exit?.let { "${ordinal(it)} exit" } ?: "exit"
+                if (named.isNotEmpty()) "${exit.replaceFirstChar(Char::uppercaseChar)} onto $named" else "Take the $exit"
+            }
+            named.isNotEmpty() -> named
+            type.startsWith("off_ramp") -> VERBS.getValue(type)
+            else -> stepText(step, arriveAt)
+        }
+    }
+
     fun ordinal(n: Int): String {
         val v = n % 100
         val suffix = if (v in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }

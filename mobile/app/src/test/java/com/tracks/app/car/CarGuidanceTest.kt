@@ -139,7 +139,7 @@ class CarGuidanceTest {
     @Test
     fun while_guiding_the_card_shows_the_next_turn_and_its_rounded_distance() {
         val info = assertIs<RoutingInfo>(guidance.navigationInfo(state(guided(step = 1, toStepM = 287.0))))
-        assertEquals("Turn right onto Long Road", info.currentStep?.cue.toString())
+        assertEquals("Long Road", info.currentStep?.cue.toString())
         assertEquals(300.0, info.currentDistance?.displayDistance)
         assertEquals(Distance.UNIT_METERS, info.currentDistance?.displayUnit)
         assertNotNull(info.currentStep?.maneuver?.icon, "the arrow is drawn, as on the phone")
@@ -150,7 +150,7 @@ class CarGuidanceTest {
         // The depart step is 150 m long: within a car's 300 m, so the right
         // turn after it is the card's "then".
         val info = assertIs<RoutingInfo>(guidance.navigationInfo(state(guided(step = 0, toStepM = 0.0))))
-        assertEquals("Turn right onto Long Road", info.nextStep?.cue.toString())
+        assertEquals("Long Road", info.nextStep?.cue.toString())
     }
 
     @Test
@@ -207,7 +207,7 @@ class CarGuidanceTest {
     fun the_hosts_trip_carries_the_next_turn_the_road_and_the_destination() {
         val trip = guidance.trip(state(guided(step = 1)), now)
         assertEquals(1, trip.steps.size)
-        assertEquals("Turn right onto Long Road", trip.steps.single().cue.toString())
+        assertEquals("Long Road", trip.steps.single().cue.toString())
         assertEquals("Mill Lane", trip.currentRoad.toString())
         assertEquals("the depot", trip.destinations.single().name.toString())
         assertEquals(1, trip.destinationTravelEstimates.size)

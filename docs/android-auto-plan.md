@@ -112,8 +112,12 @@ NavigationService ──► the phone's notification, with a CarAppExtender for 
   - The zoom buttons shift that zoom, and the shift holds until recentre.
 
 **Navigating:**
-- **The turn card:** the next maneuver's icon, its distance and its words
-  (the same `stepText` the phone banner and voice use).
+- **The turn card:** the next maneuver's arrow, its distance, and the road
+  it turns onto (`DirectionsWords.cardText`), as Google Maps' card shows it.
+  The phone banner and the voice keep the whole sentence (`stepText`); on
+  the card it wrapped and shrank. A roundabout keeps its exit and an
+  unnamed way its sentence, which no arrow can show. The arrow is the
+  phone's drawing, its ink centred in the bitmap (`ManeuverGlyph`).
 - **A "then" chip** when the turn after it comes close behind, using the same
   distance bands by mode as the spoken "…, then …".
 - **The bottom estimate:** time left, distance left and arrival time.
@@ -269,6 +273,16 @@ The maintainer drove with it in December 2026, through Android Auto:
   layer on top, and the route was drawn after the puck; its GPS-mode puck
   is also a pale arrow in a white disc. The route now goes under the puck's
   layers, and the puck is an arrow of its own, with the disc blanked.
+- *The turn card looked uneven*: its spacing and text size changed from
+  turn to turn, and it was larger than it needed to be. Two causes on
+  Tracks' side. Every arrow was drawn from the middle of its bitmap, so a
+  left turn's ink sat a fifth of the box to the left and an eighth low, a
+  right turn's to the right, and every arrow's tail was cut flat at the
+  bottom edge. Now each arrow's ink is centred. The card's words were the
+  whole spoken sentence, which wrapped to two or three lines that hosts
+  shrink to fit. Now they are the road. The arrival estimate below the card
+  (time, distance, arrival) is laid out by the host from those three values
+  alone; nothing Tracks sends makes it larger.
 
 ## Audit, December 2026
 
@@ -402,6 +416,8 @@ Open questions that only hardware can answer:
   - the templates built for each state: idle, first fix pending, guiding,
     re-routing, off the route, arrived, location not allowed, a message;
   - the maneuver mapping and the distances;
+  - the card's short words (`DirectionsWordsTest`) and each arrow's ink
+    centred in its bitmap, measured on its pixels (`ManeuverGlyphTest`);
   - the camera's padding for a split screen, heading up, odd areas, and the
     turn card's room;
   - the arrow's heading kept at a standstill;

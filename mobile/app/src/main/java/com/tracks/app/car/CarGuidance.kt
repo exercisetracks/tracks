@@ -28,9 +28,10 @@ import kotlin.math.roundToInt
  * arrival estimate, and the trip the host is told about.
  *
  * The same state the phone's banner draws, so the two screens agree on
- * every turn and distance. The words are the phone's ([DirectionsWords]);
- * the host lays them out in its own turn card, which is what makes the car
- * screen look like every other navigation app there, Google Maps included.
+ * every turn and distance. The words are the phone's ([DirectionsWords]),
+ * in the short form a card that narrow needs; the host lays them out in its
+ * own turn card, which is what makes the car screen look like every other
+ * navigation app there, Google Maps included.
  */
 internal class CarGuidance(private val imperial: () -> Boolean) {
 
@@ -145,8 +146,13 @@ internal class CarGuidance(private val imperial: () -> Boolean) {
             .setRemainingTimeSeconds(seconds.toLong().coerceAtLeast(0))
             .build()
 
+    /**
+     * The card's words are the short ones ([DirectionsWords.cardText]): the
+     * road, beside an arrow that shows the turn. [Step.Builder.setRoad] still
+     * carries the road's full label for a cluster or a head-up display.
+     */
     private fun step(s: RouteStep, destination: String): Step =
-        Step.Builder(DirectionsWords.stepText(s, destination))
+        Step.Builder(DirectionsWords.cardText(s, destination))
             .setManeuver(maneuver(s))
             .apply { s.road?.let { r -> DirectionsWords.roadLabel(r).takeIf { it.isNotEmpty() }?.let(::setRoad) } }
             .build()
