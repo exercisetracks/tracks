@@ -7,6 +7,7 @@ import com.tracks.app.ui.status.StatusBoard
 import com.tracks.app.ui.status.StatusSource
 import com.tracks.core.nav.DirectionsDoc
 import com.tracks.core.nav.DirectionsWords
+import com.tracks.core.nav.Geo
 import com.tracks.core.nav.Navigation
 import com.tracks.core.nav.NavigationSession
 import com.tracks.core.nav.PhoneRouteStop
@@ -35,7 +36,7 @@ import kotlinx.coroutines.launch
  *
  * **A trip ends by itself.** On arrival it ends once "You have arrived" has
  * been said and seen ([ARRIVED_END_MS]); Done ends it sooner. A trip shown in a
- * car also ends when the car goes away while standing still ([carLeft]).
+ * car also ends when the car goes away near the destination ([carLeft]).
  * Nobody should have to take a phone out of a pocket to end a drive that is
  * over.
  *
@@ -85,9 +86,8 @@ class Navigator(
     private var told = false
     /** Ends the trip a while after arriving. */
     private var ending: Job? = null
-    /** The last fix's speed and when it came: whether the car was moving when it went. */
-    private var lastSpeedMps: Double? = null
-    private var lastFixAt: Long? = null
+    /** Where the last fix put the user, `[lng, lat]`: how near the end the car was when it went. */
+    private var lastFix: List<Double>? = null
 
     var voice: Voice? = null
         set(value) {
@@ -106,8 +106,7 @@ class Navigator(
         told = false
         lastReroute = null
         ending?.cancel()
-        lastSpeedMps = null
-        lastFixAt = null
+        lastFix = null
         begin(answer, stops, mode)
         opening = cues!!.opening(answer.doc)
         voice?.let { v -> opening?.let { v.say(it, true) }; opening = null }
@@ -136,8 +135,7 @@ class Navigator(
         if (fromSimulation != simulated) return
         val s = session ?: return
         val st = _state.value ?: return
-        lastSpeedMps = fix.speedMps
-        lastFixAt = now()
+        lastFix = listOf(fix.lng, fix.lat)
         val g = s.update(fix) ?: return
         _state.update { it?.copy(guidance = g) }
         cues?.next(s.doc, g, fix.speedMps)?.let { cue -> voice?.say(cue.text, cue.buzz) }
@@ -201,25 +199,30 @@ class Navigator(
      * The car this trip was shown on went away: its engine was turned off,
      * or the phone was unplugged (`car/CarNavigation`).
      *
-     * If the car had stopped, or the trip had arrived, the drive is over
-     * wherever it stopped, and the trip ends. A car park short of the
-     * destination may never count as arriving, and a trip left running would
-     * keep guiding a phone in a pocket. If the car was moving, the link
-     * dropped mid-drive: the trip goes on, spoken from the phone, and the car
-     * shows it again when it reconnects. Unplugging at a red light therefore
-     * ends the trip, which a spoken destination starts again. A drive that
-     * kept guiding a parked car was the worse mistake.
+     * Within [CAR_LEFT_NEAR_M] of the destination, or arrived, the drive is
+     * over and the trip ends: a car park beside the destination may never
+     * count as arriving, and a trip left running would keep guiding a phone
+     * in a pocket. Anywhere else the trip goes on, spoken from the phone, and
+     * the car shows it again when it comes back: an engine turned off for
+     * fuel or a stop on the way, a cable pulled at a red light, or a host
+     * that dropped the link. Ending those was the first drive's mistake; the
+     * driver then had to ask for the destination again.
+     *
+     * Near is a straight line from the last fix to the last stop, not what is
+     * left along the route: a car park across the street from the destination
+     * can be a long way round by road. A stop on the way is not the end, so
+     * parking at one keeps the trip. With no fix yet nothing says the car is
+     * near, and the trip goes on.
      */
     fun carLeft() {
         val st = _state.value ?: return
-        if (st.arrived || !moving()) end()
+        if (st.arrived || nearEnd(st)) end()
     }
 
-    /** The last fix was recent and faster than a car park crawl. A fix with no speed is no evidence of moving. */
-    private fun moving(): Boolean {
-        val at = lastFixAt ?: return false
-        val speed = lastSpeedMps ?: return false
-        return speed >= MOVING_MPS && now() - at <= FRESH_FIX_MS
+    private fun nearEnd(st: State): Boolean {
+        val at = lastFix ?: return false
+        val end = st.stops.lastOrNull() ?: return false
+        return Geo.haversineM(at, listOf(end.lng, end.lat)) <= CAR_LEFT_NEAR_M
     }
 
     /**
@@ -239,8 +242,7 @@ class Navigator(
         rerouting = null
         ending?.cancel()
         ending = null
-        lastSpeedMps = null
-        lastFixAt = null
+        lastFix = null
         session = null
         cues = null
         opening = null
@@ -262,10 +264,11 @@ class Navigator(
          */
         const val ARRIVED_END_MS = 30_000L
 
-        /** Below this (about 5 km/h) a car is standing or crawling in a car park. */
-        const val MOVING_MPS = 1.5
-
-        /** A fix older than this says nothing about whether the car is moving now. */
-        const val FRESH_FIX_MS = 10_000L
+        /**
+         * A car that goes away this near the destination has parked for it:
+         * about a fifth of a mile, room for a car park's far corner or a
+         * space on the next street.
+         */
+        const val CAR_LEFT_NEAR_M = 300.0
     }
 }

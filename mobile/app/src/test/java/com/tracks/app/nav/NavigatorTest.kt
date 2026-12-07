@@ -146,36 +146,69 @@ class NavigatorTest {
     }
 
     /**
+     * The first drive's rule ended a trip whenever the car went away standing
+     * still, so an engine turned off for fuel ended the drive, and the
+     * destination had to be asked for again.
+     */
+    @Test
+    fun the_car_going_away_mid_trip_keeps_the_trip_for_when_it_comes_back() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
+        n.at(11.0, north(1000.0), speed = 0.0)
+        n.carLeft()
+        assertNotNull(n.state.value, "the phone keeps guiding, and the car shows the trip again")
+    }
+
+    /**
      * A car park short of the destination may never count as arriving, and
      * the trip went on guiding a parked car until it was ended on the phone.
      */
     @Test
-    fun the_car_going_away_while_stopped_ends_the_drive() {
+    fun the_car_going_away_near_the_destination_ends_the_drive() {
         val n = navigator()
         n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
-        n.at(11.0, north(1900.0), speed = 0.0)
+        n.at(11.0, north(1750.0), speed = 0.0)
+        assertTrue(!n.state.value!!.arrived)
         n.carLeft()
         assertNull(n.state.value)
     }
 
     @Test
-    fun the_car_going_away_at_speed_is_a_dropped_link_and_the_trip_goes_on() {
+    fun a_little_further_out_the_trip_goes_on() {
         val n = navigator()
         n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
-        n.at(11.0, north(300.0), speed = 20.0)
+        n.at(11.0, north(2000.0 - Navigator.CAR_LEFT_NEAR_M - 50.0), speed = 0.0)
         n.carLeft()
-        assertNotNull(n.state.value, "the voice keeps guiding until the car is back")
+        assertNotNull(n.state.value)
+    }
+
+    /** Near is as the crow flies: a car park across a river can be a long way round. */
+    @Test
+    fun a_car_park_off_the_route_beside_the_destination_is_near() {
+        val n = navigator()
+        n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
+        n.at(11.0 + east, north(2000.0), speed = 0.0)
+        assertTrue(!n.state.value!!.arrived)
+        n.carLeft()
+        assertNull(n.state.value)
     }
 
     @Test
-    fun a_last_fix_too_old_to_say_the_car_is_moving_ends_the_drive() {
-        // Into an underground car park at speed, then no fix until the engine is off.
+    fun parking_at_a_stop_on_the_way_keeps_the_trip() {
+        val n = navigator()
+        val via = listOf(stops[0], PhoneRouteStop(11.0, north(1000.0), "the bakery"), stops[1])
+        n.start(PhoneDirections.Answer(doc(), true), via, "car", false)
+        n.at(11.0, north(1000.0), speed = 0.0)
+        n.carLeft()
+        assertNotNull(n.state.value)
+    }
+
+    @Test
+    fun with_no_fix_yet_nothing_says_the_car_is_near_and_the_trip_goes_on() {
         val n = navigator()
         n.start(PhoneDirections.Answer(doc(), true), stops, "car", false)
-        n.at(11.0, north(300.0), speed = 8.0)
-        clock += Navigator.FRESH_FIX_MS + 1
         n.carLeft()
-        assertNull(n.state.value)
+        assertNotNull(n.state.value)
     }
 
     @Test

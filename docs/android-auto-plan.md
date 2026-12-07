@@ -121,8 +121,9 @@ NavigationService ──► the phone's notification, with a CarAppExtender for 
   for, then "Off the route" with which way the line is, if none can be made.
 - **At the end:** "You have arrived" and the destination. The trip ends by
   itself 30 s later, on the car and the phone; Done ends it sooner. The car
-  going away (the engine off) ends a trip whose car had stopped. A car park
-  short of the destination counts as arriving ([navigation-plan.md](navigation-plan.md),
+  going away (the engine off) within 300 m of the destination ends the trip;
+  anywhere else the trip goes on from the phone and is back on the car when
+  it reconnects. A car park short of the destination counts as arriving ([navigation-plan.md](navigation-plan.md),
   "As built, navigation").
 - **The trip** is also reported to `NavigationManager`, so the host knows
   Tracks is navigating and a car with an instrument cluster can show the
@@ -255,7 +256,9 @@ The maintainer drove with it in December 2026, through Android Auto:
   phone. Arrival left the trip at "You have arrived" until Done, and a car
   park short of the route's end never counted as arriving at all. Now a
   trip ends by itself after arriving, a drive arrives in a car park beside
-  the end, and the car going away while stopped ends the drive.
+  the end, and the car going away within 300 m of the end ends the drive.
+  (A first fix ended it whenever the car went away standing still; the
+  maintainer wanted a stop for fuel to keep the trip, so it resumes.)
 - *Following put the puck in the middle of the screen*, under the turn card.
   MapLibre's location component refuses padding, tilt and zoom while it flies
   the camera to the puck after a mode change, and the renderer set them in
@@ -402,8 +405,9 @@ Open questions that only hardware can answer:
   - the camera's padding for a split screen, heading up, odd areas, and the
     turn card's room;
   - the arrow's heading kept at a standstill;
-  - a trip ending by itself after arriving, and when the car goes away
-    stopped (`NavigatorTest`), and arriving in a car park (`NavigationSessionTest`);
+  - a trip ending by itself after arriving, and when the car goes away near
+    the end but not elsewhere (`NavigatorTest`), and arriving in a car park
+    (`NavigationSessionTest`);
   - every `geo:` form, and the links refused;
   - a spoken destination from request to trip, and each failure's words;
   - the test drive's position and speed, and the real GPS ignored meanwhile;

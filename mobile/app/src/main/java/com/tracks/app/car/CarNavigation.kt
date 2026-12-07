@@ -26,8 +26,10 @@ import kotlinx.coroutines.launch
  * ends by itself a little later ([Navigator.ARRIVED_END_MS]).
  *
  * The car going away (this session ending: the engine off, the phone
- * unplugged) is how the phone learns that a drive is over. [Navigator.carLeft]
- * then ends a trip whose car had stopped, so nobody has to end it on the phone.
+ * unplugged) is how the phone learns that a drive may be over.
+ * [Navigator.carLeft] ends a trip whose car went away near the destination,
+ * so nobody has to end it on the phone; anywhere else the trip goes on, and
+ * [onCreate] shows it again when the car comes back.
  */
 internal class CarNavigation(
     carContext: CarContext,
