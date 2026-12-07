@@ -21,8 +21,8 @@ Verification and "As built".
 - [x] Navigation screens: the turn card, the arrival estimate, re-routing, arrival, End
 - [x] The trip reported to the car (`NavigationManager`), for an instrument cluster and the host
 - [x] What the host says: the stable and visible areas, a new surface, day and night
-- [x] A night map, derived on the phone from the day style (`NightStyle`)
-- [x] Google's quality guidelines for navigation apps, as far as code can meet them (below)
+- [x] A night map, derived on the phone from the day style (`NightStyle`): **off** since December 2026 (see "A night map")
+- [x] Google's quality guidelines for navigation apps, as far as code can meet them (below), but for MR-1, the dark map, off by choice
 - [x] Performance and security audit (below)
 - [ ] A hand-built night style on the server, to replace the derived one
 - [ ] The Play listing itself: the maintainer's decision, not started
@@ -171,14 +171,21 @@ must follow. These are the messages and what the map does with each.
   density builds the map again, since every line would be sized wrongly. A
   map left without a surface is parked, and released after two minutes.
 - **Day and night** arrive as a configuration change
-  (`Session.onCarConfigurationChanged`, `CarContext.isDarkMode`); the map
-  swaps to the night style (see "A night map").
+  (`Session.onCarConfigurationChanged`, `CarContext.isDarkMode`). The map
+  would swap to the night style, which is off for now (see "A night map");
+  the host's own cards and buttons follow its day and night either way.
 - **Gestures:** drag, fling, pinch, the host's double tap, and the rotary
   controller in pan mode. Entering pan mode stops following at once.
 - **Gearslip** reports the same rectangle as both areas for a
   `NavigationTemplate`; Android Auto reports them apart. Both are handled.
 
 ## A night map
+
+**Off since December 2026.** The maintainer did not like it, so the car shows the day map at every hour (`CarMapRenderer.NIGHT_MAP`).
+That gives up Google's dark-map guideline (MR-1), so Tracks does not qualify
+for a Play listing on Android Auto while it is off. The code below stays,
+with its tests, for a night style worth turning back on; a hand-built one on
+the server is the likely way.
 
 The server builds one style, the day one. `core/.../nav/NightStyle` derives a
 night style from it on the phone, so it needs no server change and works
@@ -239,7 +246,7 @@ list before submitting; it changes.
 | NF-6, VC-1 | Navigation intents from the assistant | `GeoRequest`, `CarDestinations` |
 | NF-7 | A simulated drive on request | `CarAutoDrive` |
 | (audio) | Audio focus for guidance, ducking other audio | `RunCues(guidanceFocus = true)`: transient, ducking, `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`, released after each cue |
-| MR-1 | A dark map at night | `NightStyle` |
+| MR-1 | A dark map at night | **Not met, by choice:** `NightStyle` exists but is off (`CarMapRenderer.NIGHT_MAP`; see "A night map") |
 | VI-1 | Tell the driver to use the phone only when safe | The location prompt on the car |
 | DR-1, DR-2, DR-3 | Respond in 2 s, show content within 10 s | The style waits 8 s at most, then a plain ground; retried every 30 s |
 | EP-2 | Remember the user's state | The view (north or heading up) is kept |
@@ -363,7 +370,8 @@ could act as a "car" and read the route.
 
 The code side is above ("Google's quality guidelines"). What is left is the
 listing itself (the store entry, screenshots, the review), which is the
-maintainer's decision (`mobile/RELEASE.md`), and a hand-built night style.
+maintainer's decision (`mobile/RELEASE.md`), and a night map the maintainer
+is happy to turn back on (MR-1 is not met while it is off).
 
 ## As built
 
@@ -406,7 +414,7 @@ Open questions that only hardware can answer:
   should allow it; if it does not, the car says "Open Tracks on your phone".
 - **The heads-up turn notification** on each host, and how Gearslip and
   AARE draw a `CarAppExtender`.
-- **The night style** on a real map, in a dark car.
+- **The night style** on a real map, in a dark car, if it is turned back on.
 
 ## Verification
 

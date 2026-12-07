@@ -87,8 +87,9 @@ import kotlin.math.ln
  *   while they reload. Only a change of density, which would size every
  *   line wrongly, starts again. A map left without a surface is parked, and
  *   let go after a while so a car app nobody returns to holds no memory.
- * - *Day or night* ([night]) swaps between the day style and the night one
- *   derived from it ([NightStyle]).
+ * - *Day or night* ([night]) would swap between the day style and the
+ *   night one derived from it ([NightStyle]); the night map is off for now
+ *   ([NIGHT_MAP]), so the car shows the day map at every hour.
  * - *Gestures*: drag, fling and pinch, the host's double tap (a pinch by 2)
  *   and the rotary controller's nudges in pan mode, which arrive as drags.
  *
@@ -130,8 +131,8 @@ internal class CarMapRenderer(
     var following: Boolean = true
         private set
 
-    /** The host's dark mode: the night style. */
-    var night: Boolean = carContext.isDarkMode
+    /** The night style is up: the host's dark mode, while the night map is on ([nightMap]). */
+    var night: Boolean = nightMap(carContext.isDarkMode)
         private set
 
     private var display: VirtualDisplay? = null
@@ -337,7 +338,8 @@ internal class CarMapRenderer(
     // ── Style ────────────────────────────────────────────────────────────────
 
     /** The car switched between day and night. */
-    fun setNight(on: Boolean) {
+    fun setNight(hostDark: Boolean) {
+        val on = nightMap(hostDark)
         if (on == night) return
         night = on
         loadStyle()
@@ -745,6 +747,21 @@ internal class CarMapRenderer(
     }
 
     companion object {
+        /**
+         * The night map is off: the car shows the day map at every hour. The
+         * maintainer did not like the derived night style ([NightStyle]),
+         * and turned it off knowing that Google's quality
+         * guidelines ask for a dark map at night (MR-1 in
+         * docs/android-auto-plan.md), so Tracks does not qualify for a Play
+         * listing on Android Auto while it is off. A night style worth
+         * keeping, drawn by hand on the server, is the way back. Until then
+         * the code for it stays, and stays tested; this turns it on again.
+         */
+        const val NIGHT_MAP = false
+
+        /** Whether the night style shows when the host is [hostDark]. */
+        fun nightMap(hostDark: Boolean): Boolean = NIGHT_MAP && hostDark
+
         private const val TAG = "CarMap"
         private const val PREFS = "car_map"
         private const val KEY_VIEW = "view"

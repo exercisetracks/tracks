@@ -126,4 +126,15 @@ class CarMapRendererTest {
         assertEquals(3 to 4, CarMapRenderer.bearingSpan(along, 100.0, 15.0))
         assertEquals(0 to 1, CarMapRenderer.bearingSpan(along, -3.0, 0.0))
     }
+
+    /**
+     * The maintainer did not like the derived night map and turned it off,
+     * at the cost of Google's dark-map guideline; a car at night must still
+     * get the day map rather than the night one.
+     */
+    @Test
+    fun the_car_shows_the_day_map_even_when_the_host_is_dark() {
+        assertEquals(false, CarMapRenderer.nightMap(hostDark = true))
+        assertEquals(false, CarMapRenderer.nightMap(hostDark = false))
+    }
 }
