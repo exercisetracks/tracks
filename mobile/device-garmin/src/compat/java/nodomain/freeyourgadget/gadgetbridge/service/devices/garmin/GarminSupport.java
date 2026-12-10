@@ -2987,13 +2987,24 @@ public class GarminSupport extends AbstractBTLESingleDeviceSupport implements IC
     /** Delete one installed app, named by the id and type the watch reported. */
     public void deleteInstalledApp(final byte[] storeAppId,
                                    final GdiInstalledAppsService.InstalledAppsService.AppType type) {
-        sendProtobufRequest("delete app", Smart.newBuilder()
+        sendProtobufRequest("delete app", deleteAppRequest(storeAppId, type));
+    }
+
+    /**
+     * The request {@link #deleteInstalledApp} sends: the store id and type
+     * exactly as the app list gave them. Built here, apart from the sending,
+     * so a test can build it: until vendor patch 19 the proto required a
+     * number nothing set, and this threw on every delete.
+     */
+    static Smart deleteAppRequest(final byte[] storeAppId,
+                                  final GdiInstalledAppsService.InstalledAppsService.AppType type) {
+        return Smart.newBuilder()
                 .setInstalledAppsService(GdiInstalledAppsService.InstalledAppsService.newBuilder()
                         .setDeleteAppRequest(
                                 GdiInstalledAppsService.InstalledAppsService.DeleteAppRequest.newBuilder()
                                         .setStoreAppId(ByteString.copyFrom(storeAppId))
                                         .setAppType(type)))
-                .build());
+                .build();
     }
 
     public void onAppListReceived(

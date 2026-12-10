@@ -265,6 +265,17 @@ if one stops applying, rather than silently shipping an unpatched refresh.
     the 5 in that field as a varint. Upstream made the same change after
     0.93.0; drop both 17 and 18 on a refresh past it.
 
+19. **`gdi_installed_apps_service.proto`** — `DeleteAppRequest` carries the
+    app's store id in field 1, as bytes, beside its type in field 2. 0.95.1
+    had a required `uint32 nativeAppId` in field 1 and the store id as an
+    optional field 3; nothing fills in the number, so every delete threw
+    "Message was missing required fields" on the phone and never reached the
+    watch. Upstream fixed this after 0.95.1 ("Garmin: Fix the deletion of
+    apps", 2026-10-18), and its later protos, aligned with opengarmin, keep
+    the same layout. That layout is upstream's word: no capture of Garmin
+    Connect deleting an app has been taken here yet. Drop this patch on a
+    refresh past it.
+
 Patches 7–12 record edits that were made in place between August and
 September 2026 and found on 2026-09-30; until then a refresh would have
 reverted every one of them silently.
