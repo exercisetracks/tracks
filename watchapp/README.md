@@ -126,6 +126,7 @@ bundled into the phone app. See [docs/music-testing.md](../docs/music-testing.md
 | `TracksPairing.mc` | Asks the phone for the server, user and password; applies an answer only if its revision is newer; switching account or signing out |
 | `AccountMenu.mc` | Account menu: who, sign in from phone, sign in on watch (keyboard + login check), log out |
 | `Navidrome.mc` | Login, paged lists, stream URLs; `NavidromeList` walks a list under the response ceiling |
+| `Reply.mc` | Carries a request's callback in place of `:context`, which a cancelled request does not deliver |
 | `TracksSync.mc` | The sync — login, list, page, reconcile, download, retry, delete |
 | `TracksSyncDelegate.mc` | The two delegates the system can be handed for a sync; the charger's must be the deprecated one |
 | `TracksLibrary.mc` | Flat storage: chosen playlists, their songs, song ↔ media-store ids |
@@ -219,6 +220,15 @@ The Tracks server has no music endpoint for the watch; `GET
   it never showed. The next cover is now issued from a timer, and art stops
   after three failures in a row. Do not chain requests directly from a
   callback whose failure path might be synchronous.
+- **A cancelled request is called back at once, without its context.**
+  `Communications.cancelAllRequests()` calls each pending callback from inside
+  the cancel, with -1003 (`REQUEST_CANCELLED`) and only two arguments, so a
+  callback declared to take `:context` as a third cannot be called and the app
+  dies ("Not Enough Arguments Error"). The sync's watchdog cancels whatever is
+  in flight, and a stall during a list crashed the app that way (simulator,
+  SDK 9.2.0). No request here passes `:context` — `Reply.mc` carries the
+  callback instead — and the sync marks itself as ending before it cancels, so
+  nothing called back from the cancel starts more work.
 
 ## Notes from getting this to compile
 

@@ -92,10 +92,9 @@ module Navidrome {
             {
                 :method => Communications.HTTP_REQUEST_METHOD_POST,
                 :headers => { "Content-Type" => Communications.REQUEST_CONTENT_TYPE_JSON },
-                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON,
-                :context => callback
+                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
-            new Lang.Method(Navidrome, :onLogin)
+            new Reply(new Lang.Method(Navidrome, :onLogin), callback).method(:onResponse)
         );
     }
 
@@ -127,10 +126,9 @@ module Navidrome {
             null,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
-                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON,
-                :context => callback
+                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
-            new Lang.Method(Navidrome, :onPage)
+            new Reply(new Lang.Method(Navidrome, :onPage), callback).method(:onResponse)
         );
     }
 
@@ -230,10 +228,9 @@ module Navidrome {
             null,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
-                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON,
-                :context => callback
+                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
-            new Lang.Method(Navidrome, :onSubsonic)
+            new Reply(new Lang.Method(Navidrome, :onSubsonic), callback).method(:onResponse)
         );
     }
 

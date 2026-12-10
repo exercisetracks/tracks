@@ -83,7 +83,7 @@ class TracksSync {
     private var _skipped as Lang.Number;                   // playlists that could not be resolved
     private var _failed as Lang.Number;                    // songs that did not download, even on retry
     private var _streak as Lang.Number;                    // consecutive download failures
-    private var _cancelled as Lang.Boolean;
+    private var _cancelled as Lang.Boolean;                // ending: what still comes back is ignored
     private var _playlists as Lang.Number;       // how many were queued, for the listing progress
     private var _byRequest as Lang.Boolean;      // the user pressed for this one
     private var _watchdog;                                 // Timer, or null once stopped
@@ -272,6 +272,10 @@ class TracksSync {
     //! battery with it.
     function onStall() as Void {
         System.println("sync: stalled; ending it so the radio comes down");
+        // Ending before the cancel, not after: the cancel calls whatever is
+        // pending back on the spot (see Reply), and a song download that
+        // heard REQUEST_CANCELLED as one more failure went on to the next.
+        _cancelled = true;
         Communications.cancelAllRequests();
         abort(:network);
     }
