@@ -149,7 +149,7 @@ build() {
     (cd "$HERE/.." && tar --exclude=.dev.env --exclude=build --exclude=sim -cf - .) | tar -xf - -C "$src"
     (cd "$src" && TRACKS_DEV_URL=https://music.example.com TRACKS_DEV_USER=demo \
         TRACKS_DEV_PASS=demo-password TRACKS_DEV_PLAYLISTS="${TRACKS_DEV_PLAYLISTS:-~recent}" \
-        ./build.sh "$DEVICE" --dev | grep -E "ERROR|BUILD")
+        ./build.sh "$DEVICE" --dev 2>&1 | grep -E "ERROR|BUILD")
     cp "$src/build/TracksMusic-dev.prg" "$WORK/TracksMusic.prg"
     echo "Built $WORK/TracksMusic.prg"
 }

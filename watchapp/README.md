@@ -176,8 +176,10 @@ bundled into the phone app. See [docs/music-testing.md](../docs/music-testing.md
   finds *inside* an audio file, and Navidrome's transcode has none in it.
 - **The player** gets the native control set — library, volume, play,
   next, previous, repeat, shuffle, providers — so its ring of icons lays out
-  as it does for My Music. Shuffle and repeat are the app's to implement
-  and are; the current song is never deleted out from under the player.
+  as it does for My Music. Volume is left for the system to add: named in
+  the profile as well, it showed twice on a fēnix 6X Pro, once dead.
+  Shuffle and repeat are the app's to implement and are; the current song
+  is never deleted out from under the player.
 
 ## What it talks to
 

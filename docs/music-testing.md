@@ -234,6 +234,8 @@ on the server is what to look at.
   not yet explained.
 - The player's more menu should offer library, volume, play, next, previous,
   repeat, shuffle and providers, laid out as for My Music; DOWN skips.
+  There is one volume icon, and it opens whatever the watch shows for those
+  earbuds (a filling bar with some, an up/down list with others).
 
 ## Stage 7b — Automatic sync
 
