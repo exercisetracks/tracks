@@ -126,7 +126,8 @@ bundled into the phone app. See [docs/music-testing.md](../docs/music-testing.md
 | `TracksPairing.mc` | Asks the phone for the server, user and password; applies an answer only if its revision is newer; switching account or signing out |
 | `AccountMenu.mc` | Account menu: who, sign in from phone, sign in on watch (keyboard + login check), log out |
 | `Navidrome.mc` | Login, paged lists, stream URLs; `NavidromeList` walks a list under the response ceiling |
-| `TracksSyncDelegate.mc` | The sync — login, list, page, reconcile, download, retry, delete |
+| `TracksSync.mc` | The sync — login, list, page, reconcile, download, retry, delete |
+| `TracksSyncDelegate.mc` | The two delegates the system can be handed for a sync; the charger's must be the deprecated one |
 | `TracksLibrary.mc` | Flat storage: chosen playlists, their songs, song ↔ media-store ids |
 | `TracksContentIterator.mc` | Feeds the player its songs, in order |
 | `TracksContentDelegate.mc` | Playback callbacks (deliberately empty) |
@@ -224,9 +225,15 @@ The Tracks server has no music endpoint for the watch; `GET
 Written against CIQ **9.2.0**, and a few things the obvious reading gets wrong:
 
 - **`has` is a reserved operator**, so a method cannot be called `has`.
-- **`Media.notifySyncProgress`/`notifySyncComplete` are deprecated.** The live
-  ones are on `Communications`. Garmin's own `monkeymusic` sample still uses the
-  old pair.
+- **`Media.SyncDelegate` and its notify calls are deprecated, and still
+  needed.** Their replacements on `Communications` serve a sync the user
+  starts, but a sync the system starts on the charger, handed a
+  `Communications.SyncDelegate`, never leaves 0% on the fēnix 6X Pro and its
+  generation: reported to Garmin in 2021, and what this app did through more
+  than twelve hours on a charger in 2026. So the charger's sync gets the old
+  delegate and reports through `Media` (`TracksSyncDelegate.mc`), which is
+  unverified on a watch until the charger's sync is seen to finish. Garmin's
+  own `monkeymusic` sample still uses the old pair.
 - **The app does not own the content iterator.** `AudioContentProviderApp`
   supplies a `ContentDelegate` (via `getContentDelegate(args)`), and *that*
   returns the `ContentIterator`. There is no `getContentIterator` on the app.

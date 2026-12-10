@@ -247,6 +247,15 @@ first time; by the retry it is cached) → delete what is no longer wanted →
 straight after a batch of deletions dies inside the system's callback
 dispatch, and freeing space first is a weak argument on a watch with gigabytes.
 
+Which delegate the system is handed depends on who started the sync. One the
+watch starts by itself on the charger gets the deprecated `Media.SyncDelegate`
+and reports through `Media`'s notify calls: handed the newer
+`Communications.SyncDelegate`, that sync never left 0% on a fēnix 6X Pro, a
+Connect IQ bug reported on Garmin's forum in 2021 and never fixed. A sync the
+user pressed for keeps the newer delegate, which `Communications.startSync`
+needs. `TracksSyncDelegate.mc` has the details; the split is unverified on a
+watch until Stage 7b of [music-testing.md](music-testing.md) passes.
+
 `isSyncNeeded()`, which the watch asks whenever it is on the charger, answers
 yes once a day while a playlist is ticked: every yes brings the Wi-Fi radio up
 and re-lists the library, and playlists do not change by the hour. A sync the

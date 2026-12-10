@@ -4,6 +4,7 @@
 using Toybox.Application;
 using Toybox.Application.Storage;
 using Toybox.Communications;
+using Toybox.Media;
 
 //! Tracks Music — an audio content provider for the user's own music server.
 //!
@@ -46,7 +47,7 @@ class TracksMusicApp extends Application.AudioContentProviderApp {
             TracksLibrary.setSelected(TracksConfig.devPlaylists());
             // As if pressed: otherwise isSyncNeeded's once-an-hour retry rule
             // swallows the sync of any build made within the hour of the last.
-            TracksLibrary.setSyncRequested(true);
+            TracksLibrary.pressSync();
             Communications.startSync();
         }
     }
@@ -70,9 +71,21 @@ class TracksMusicApp extends Application.AudioContentProviderApp {
         return [view, new PlaybackDelegate(view)];
     }
 
-    //! The sync asks the phone itself before it starts; see onStartSync.
+    //! Which kind of delegate depends on who started the sync: the charger's
+    //! sync is only heard through the deprecated Media one, and a pressed sync
+    //! needs the Communications one. TracksSyncDelegate.mc has the whole story.
+    //! The `has` check is for firmware that has finally removed the deprecated
+    //! class, where the newer one is all there is. The sync asks the phone
+    //! itself before it starts; see TracksSync.onStartSync.
     function getSyncDelegate() {
-        return new TracksSyncDelegate();
+        if (TracksLibrary.syncPressed() || !(Media has :SyncDelegate)) {
+            return new TracksSyncDelegate();
+        }
+        // The SDK now types this method as returning a Communications
+        // delegate only, but the firmware takes either: Media.SyncDelegate is
+        // what an audio provider returned here before API 3.1 brought the
+        // other one, and SubMusic returns it here today. Hence the cast.
+        return new TracksChargerSyncDelegate() as Communications.SyncDelegate;
     }
 
     //! `args` is whatever Media.startPlayback was given — a playlist id, or

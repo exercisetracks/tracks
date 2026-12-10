@@ -225,6 +225,15 @@ day while a playlist is ticked, or an hour after a sync that failed — so start
 this stage at least a day after the last sync. Star a song in Navidrome, then
 check it arrived under *Liked songs* without touching the watch.
 
+**Expected:** the sync screen climbs past 0% and ends, and the watch charges as
+usual. Stuck at 0% for good, with charging held back, is the Connect IQ bug
+that `TracksSyncDelegate.mc` works around. To see what the app thought
+happened, create an empty `GARMIN/APPS/LOGS/TRACKSMUSIC.TXT` on the watch over
+USB before the charge (Connect IQ writes a sideloaded app's trace to a file
+named after its `.prg`, if one is there), then look for
+`sync: started by the system`, followed by `sync: done` or the reason it
+stopped.
+
 ## Stage 8 — The cable path (optional, needs the dock)
 
 If the watch is plugged into the machine running the server, `garmin-sync`

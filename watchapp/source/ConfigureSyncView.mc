@@ -289,10 +289,11 @@ class PlaylistMenuDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item) {
         var id = item.getId();
         if (id == :sync) {
-            // Mark it as asked for, so it overtakes the once-a-day rule the
+            // Mark it as pressed for, so it overtakes the once-a-day rule the
             // automatic sync follows — otherwise pressing this on the same day
-            // as the last sync would appear to do nothing at all.
-            TracksLibrary.setSyncRequested(true);
+            // as the last sync would appear to do nothing at all — and so the
+            // system is handed the delegate a pressed sync needs.
+            TracksLibrary.pressSync();
             // No popView first, deliberately. startSync() exits the app into
             // sync mode on its own; popping a view immediately before it queues
             // that pop against the system's "Connecting" sync view instead, and

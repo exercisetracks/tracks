@@ -271,10 +271,10 @@ class SignInView extends WatchUi.View {
 
     //! Verify the typed account inside a sync, where the watch's own Wi-Fi is
     //! up. The sync checks it before anything else and keeps it only if the
-    //! server accepts it (TracksSyncDelegate.onStartSync).
+    //! server accepts it (TracksSync.onStartSync).
     function checkOverWifi() {
         TracksConfig.setCandidate(candidate());
-        TracksLibrary.setSyncRequested(true);
+        TracksLibrary.pressSync();
         // No popView first — see PlaylistMenuDelegate: startSync takes the
         // screen itself, and a pop queued just before it kills the Wi-Fi
         // bring-up.
