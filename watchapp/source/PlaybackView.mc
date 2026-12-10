@@ -148,20 +148,24 @@ module PlayMenu {
         var songs = WatchUi.loadResource(Rez.Strings.SongCount);
 
         // Always first: the way to add or re-sync music without leaving.
-        menu.addItem(new WatchUi.MenuItem(
-            WatchUi.loadResource(Rez.Strings.GetMusic), null, :get, {}
+        // Under it, when the last sync was: the one thing to know before
+        // deciding whether to get more.
+        menu.addItem(new WatchUi.IconMenuItem(
+            WatchUi.loadResource(Rez.Strings.GetMusic), MenuLook.lastSynced(), :get,
+            MenuLook.icon(Rez.Drawables.MenuDownload), {}
         ));
-        menu.addItem(new WatchUi.MenuItem(
+        menu.addItem(new WatchUi.IconMenuItem(
             WatchUi.loadResource(Rez.Strings.AllMusic),
             Lang.format(songs, [TracksLibrary.allRefs().size()]),
             :all,
+            MenuLook.icon(Rez.Drawables.MenuNote),
             {}
         ));
 
         var list = TracksLibrary.downloaded();
         for (var i = 0; i < list.size(); i++) {
-            menu.addItem(new WatchUi.MenuItem(
-                list[i][1], Lang.format(songs, [list[i][2]]), list[i][0], {}
+            menu.addItem(new WatchUi.IconMenuItem(
+                list[i][1], Lang.format(songs, [list[i][2]]), list[i][0], MenuLook.listIcon(list[i][0]), {}
             ));
         }
         return menu;

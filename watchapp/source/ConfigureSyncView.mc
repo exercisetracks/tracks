@@ -239,8 +239,9 @@ module PlaylistMenu {
     //! Pick something, then send it.
     function build() {
         var menu = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.Download) });
-        menu.addItem(new WatchUi.MenuItem(
-            WatchUi.loadResource(Rez.Strings.PickSongs), null, :pick, {}
+        menu.addItem(new WatchUi.IconMenuItem(
+            WatchUi.loadResource(Rez.Strings.PickSongs), null, :pick,
+            MenuLook.icon(Rez.Drawables.MenuSearch), {}
         ));
 
         var list = TracksLibrary.playlists();
@@ -252,8 +253,10 @@ module PlaylistMenu {
             // What is on the watch when ticked; the server's count when not.
             var enabled = Lang.format(WatchUi.loadResource(Rez.Strings.SongCount), [here]) + " " + onWatch;
             var disabled = (count == null)
-                ? null
-                : Lang.format(WatchUi.loadResource(Rez.Strings.SongCount), [count]);
+                ? MenuLook.builtinNote(id)
+                : (count == 0)
+                    ? WatchUi.loadResource(Rez.Strings.NoneYet)
+                    : Lang.format(WatchUi.loadResource(Rez.Strings.SongCount), [count]);
             menu.addItem(new WatchUi.ToggleMenuItem(
                 list[i][1],
                 { :enabled => enabled, :disabled => disabled },
@@ -266,15 +269,20 @@ module PlaylistMenu {
         // Last, under the choices it acts on. A selection is saved the moment
         // it is toggled, so scrolling past everything to reach this is the
         // gesture that says "that is my list, fetch it".
-        menu.addItem(new WatchUi.MenuItem(
+        // Its sublabel was "Download what is ticked", which the round edge
+        // cut to "Download what is"; when the last sync was says more anyway.
+        menu.addItem(new WatchUi.IconMenuItem(
             WatchUi.loadResource(Rez.Strings.SyncNow),
-            WatchUi.loadResource(Rez.Strings.SyncNowHint), :sync, {}
+            MenuLook.lastSynced(), :sync, MenuLook.icon(Rez.Drawables.MenuSync), {}
         ));
 
         // Below sync: rarely wanted, and a wrong press here costs nothing —
         // everything that deletes asks first.
-        menu.addItem(new WatchUi.MenuItem(
-            WatchUi.loadResource(Rez.Strings.Account), AccountMenu.summary(), :account, {}
+        // The user alone: "user @ host" was cut off at the "@". The host is
+        // inside, on the account screen.
+        menu.addItem(new WatchUi.IconMenuItem(
+            WatchUi.loadResource(Rez.Strings.Account), AccountMenu.who(), :account,
+            MenuLook.icon(Rez.Drawables.MenuPerson), {}
         ));
         return menu;
     }
@@ -289,10 +297,11 @@ class PlaylistMenuDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item) {
         var id = item.getId();
         if (id == :sync) {
-            // Mark it as asked for, so it overtakes the once-a-day rule the
+            // Mark it as pressed for, so it overtakes the once-a-day rule the
             // automatic sync follows — otherwise pressing this on the same day
-            // as the last sync would appear to do nothing at all.
-            TracksLibrary.setSyncRequested(true);
+            // as the last sync would appear to do nothing at all — and so the
+            // system is handed the delegate a pressed sync needs.
+            TracksLibrary.pressSync();
             // No popView first, deliberately. startSync() exits the app into
             // sync mode on its own; popping a view immediately before it queues
             // that pop against the system's "Connecting" sync view instead, and

@@ -396,8 +396,9 @@ private fun WatchPlaylists(music: MusicUiState, vm: MainViewModel) {
             Checkbox(checked = pl.id in music.watchSelection, onCheckedChange = { vm.setWatchPlaylist(pl.id, it) })
             Column(Modifier.weight(1f)) {
                 Text(pl.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                if (pl.songCount != null) {
-                    Text("${pl.songCount} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val detail = listOfNotNull(pl.note, pl.songCount?.let { "$it songs" }).joinToString(" · ")
+                if (detail.isNotEmpty()) {
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

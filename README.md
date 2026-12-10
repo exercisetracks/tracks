@@ -134,10 +134,14 @@ pick one, with an accent colour of your choice.
   <img src="docs/images/dark-phone.webp" width="24%" alt="Fitness, form and weekly volume on the phone in dark mode">
 </p>
 
+**Tracks Music** on the watch: playlists, liked songs and your play
+history from your own [Navidrome](https://www.navidrome.org) server, fetched
+over the watch's Wi-Fi while it charges, for runs without the phone
+([more](docs/music.md)).
+
+<img src="docs/images/watch-music.webp" width="48%" alt="Tracks Music on the watch: the Play menu with Get music synced a minute ago, and the download list with Recently played ticked and six songs on the watch">
+
 Also included:
-- **Tracks Music**: a watch app that keeps playlists from your own
-  [Navidrome](https://www.navidrome.org) server on the watch
-  ([more](docs/music.md)).
 - **Optional AI coaching** through Ollama, Anthropic or OpenAI.
 - **Several accounts** in one household, each sealed under its own key.
 

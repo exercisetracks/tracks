@@ -94,8 +94,9 @@ leave nothing behind and never need to clean up. Two consequences worth knowing:
   registration need it today).
 
 `watchapp/` has no test suite. Connect IQ has no practical unit-testing story,
-so it is verified in the simulator (`./build.sh fenix6xpro --dev`) and then on
-hardware. Treat watch changes as unverified until they have run on a watch.
+so it is verified in the simulator and then on hardware. `watchapp/sim/sim.sh`
+runs the simulator in a container against a demo music server (see
+[watchapp/README.md](watchapp/README.md)). Treat watch changes as unverified until they have run on a watch.
 
 **A test that depends on today's date is a bug.** Two tests here were written
 with hardcoded 2026 dates and quietly began failing months later when those

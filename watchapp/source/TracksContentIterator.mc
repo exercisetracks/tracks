@@ -203,8 +203,8 @@ class TracksContentIterator extends Media.ContentIterator {
     }
 
     //! The controls the native player offers, in the order the fēnix 6 manual
-    //! lists them. VOLUME and SOURCE the system adds and drives itself; SHUFFLE
-    //! and REPEAT it hands back to this app (onShuffle/onRepeat), reading the
+    //! lists them. VOLUME and SOURCE the system drives itself; SHUFFLE and
+    //! REPEAT it hands back to this app (onShuffle/onRepeat), reading the
     //! resulting state from shuffling()/repeatMode(); the rest it drives
     //! through this iterator. This is the user's own music on their own server,
     //! so every control the player can show is on.
@@ -227,7 +227,13 @@ class TracksContentIterator extends Media.ContentIterator {
             // in onCustomButton with no sub-screen at all. See TracksButtons.
             _shuffleButton,
             _repeatButton,
-            Media.PLAYBACK_CONTROL_VOLUME,
+            // No VOLUME: the watch adds its own volume control whatever the
+            // list says. Named here as well, it came out as a second volume
+            // icon that did nothing, beside the watch's working one (fēnix
+            // 6X Pro, firmware 28.02, 2026-12). Left out, the watch keeps its
+            // own; the simulator, with no earbuds, then shows none at all.
+            // What the watch's control opens depends on the earbuds: a
+            // filling bar with some, an up/down list with others.
             Media.PLAYBACK_CONTROL_SOURCE
         ];
         // Song-start events are how the cover art goes up — see

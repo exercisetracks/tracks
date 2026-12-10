@@ -108,8 +108,12 @@ data class MusicUiState(
     val message: String? = null,
 )
 
-/** One thing the watch app can be asked to keep. */
-data class WatchPlaylist(val id: String, val name: String, val songCount: Int?)
+/**
+ * One thing the watch app can be asked to keep. [note] says what it is when
+ * the name alone could mislead: the built-ins, and a server playlist that
+ * shares a built-in's name.
+ */
+data class WatchPlaylist(val id: String, val name: String, val songCount: Int?, val note: String? = null)
 
 /**
  * The two playlists the watch app synthesises from the server rather than
@@ -117,36 +121,30 @@ data class WatchPlaylist(val id: String, val name: String, val songCount: Int?)
  * cannot collide with a server id — Navidrome never mints one starting `~`.
  */
 private val WATCH_BUILTINS = listOf(
-    WatchPlaylist("~starred", "Liked songs", null),
-    WatchPlaylist("~recent", "Recently played", null),
+    WatchPlaylist("~starred", "Liked songs", null, "Songs you starred"),
+    WatchPlaylist("~recent", "Recently played", null, "Your play history"),
 )
-
-internal data class WatchPlaylists(val playlists: List<WatchPlaylist>, val selected: Set<String>)
 
 /**
  * What the phone offers for the watch: the two built-ins, then the server's
- * playlists.
+ * playlists, every one of them, and nothing ticked that was not ticked.
  *
- * A built-in is dropped when the server already has a playlist of the same
- * name — people who keep a "Liked Songs" smart playlist for devices that
- * cannot read stars saw it twice, once ticked and once not. A tick on the
- * dropped built-in moves to that playlist, so what the watch keeps does not
- * quietly change. Names match ignoring case, spaces and punctuation.
+ * A server playlist named like a built-in is offered beside it, marked as the
+ * server's. Until 2026-12 the built-in was dropped in its favour and its tick
+ * moved over, on the theory that the two were the same list. They are not: a
+ * "Recently played" smart playlist is refreshed by Navidrome only for the user
+ * who owns it, so a watch whose tick had been moved kept a stale four-song
+ * list while the play history it was meant to follow grew. Names match
+ * ignoring case, spaces and punctuation.
  */
-internal fun watchPlaylistsFor(remote: RemotePlaylistList, selected: Set<String>): WatchPlaylists {
+internal fun watchPlaylistsFor(remote: RemotePlaylistList): List<WatchPlaylist> {
     fun key(name: String) = name.lowercase().filter { it.isLetterOrDigit() }
-    val byName = remote.playlists.associateBy { key(it.name) }
+    val builtinNames = WATCH_BUILTINS.map { key(it.name) }.toSet()
     val counts = mapOf("~starred" to remote.starredCount, "~recent" to remote.recentCount)
-    val ticks = selected.toMutableSet()
-    val builtins = WATCH_BUILTINS.mapNotNull { b ->
-        val twin = byName[key(b.name)] ?: return@mapNotNull b.copy(songCount = counts[b.id])
-        if (ticks.remove(b.id)) ticks.add(twin.id)
-        null
-    }
-    return WatchPlaylists(
-        builtins + remote.playlists.map { WatchPlaylist(it.id, it.name, it.songCount) },
-        ticks,
-    )
+    return WATCH_BUILTINS.map { it.copy(songCount = counts[it.id]) } +
+        remote.playlists.map {
+            WatchPlaylist(it.id, it.name, it.songCount, if (key(it.name) in builtinNames) "Playlist on your server" else null)
+        }
 }
 
 /**
@@ -810,19 +808,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 val server = MusicServer(url = login?.url, username = login?.username, configured = login != null)
                 val context = container.appContext
                 val offered = if (login != null) {
-                    watchPlaylistsFor(
-                        runCatching { remotePlaylists(login) }.getOrDefault(RemotePlaylistList()),
-                        WatchMusicPreference.selected(context),
-                    )
+                    watchPlaylistsFor(runCatching { remotePlaylists(login) }.getOrDefault(RemotePlaylistList()))
                 } else {
-                    WatchPlaylists(emptyList(), WatchMusicPreference.selected(context))
+                    emptyList()
                 }
-                WatchMusicPreference.setSelected(context, offered.selected)
                 updateMusic {
                     it.copy(
                         server = server,
-                        watchPlaylists = offered.playlists,
-                        watchSelection = offered.selected,
+                        watchPlaylists = offered,
+                        watchSelection = WatchMusicPreference.selected(context),
                         watchSelectionPending = WatchMusicPreference.isPending(context),
                         watchSongs = WatchMusicPreference.pickedSongs(context),
                         watchAppInstalled = WatchMusicPreference.isAppOnWatch(context),

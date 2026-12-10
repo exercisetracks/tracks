@@ -68,8 +68,8 @@ module TracksPairing {
 
     //! Ask the phone now and apply what it says, subject to the revision.
     //! `callback`, when given, gets the outcome symbol from apply(), or :none
-    //! when the phone did not answer. The callback rides in the request's
-    //! context rather than a module variable, so two pulls in flight — the
+    //! when the phone did not answer. The callback rides with the request (a
+    //! Reply) rather than in a module variable, so two pulls in flight — the
     //! playback and download screens both ask on open — cannot swap answers.
     function pull(callback) {
         var url = TracksConfig.devConfigUrl();
@@ -78,14 +78,13 @@ module TracksPairing {
             null,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
-                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON,
-                :context => (callback == null) ? false : callback
+                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
-            new Lang.Method(TracksPairing, :onPulled)
+            new Reply(new Lang.Method(TracksPairing, :onPulled), callback).method(:onResponse)
         );
     }
 
-    function onPulled(responseCode as Lang.Number, data as Null or Lang.Dictionary or Lang.String or PersistedContent.Iterator, callback as Lang.Object) as Void {
+    function onPulled(responseCode as Lang.Number, data as Null or Lang.Dictionary or Lang.String or PersistedContent.Iterator, callback as Lang.Method or Null) as Void {
         var outcome = (responseCode == 200) ? apply(data, false) : :none;
         if (callback instanceof Lang.Method) {
             (callback as Lang.Method).invoke(outcome);

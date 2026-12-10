@@ -88,7 +88,24 @@ that looks like a phone bug.
 
 The simulator has no phone to pair with, so a dev build carries the music
 server baked in, and kicks off one sync on launch (`monkeydo` starts an audio
-provider straight into playback, and the sync menu is GUI-only):
+provider straight into playback, and the sync menu is GUI-only).
+
+The quickest route is `watchapp/sim/sim.sh`: the simulator in a container,
+a demo Navidrome with an invented library and play history beside it, and
+commands for the menus the GUI otherwise needs a mouse for:
+
+```bash
+cd watchapp
+sim/sim.sh up && sim/sim.sh build && sim/sim.sh run
+sim/sim.sh cancel       # each cover fetch raises a Garmin sign-in: cancel, never sign in
+sim/sim.sh mode sync    # the charger's system-started sync (Settings > Media Mode)
+sim/sim.sh mode sconf   # the download menu; pconf is the play menu
+sim/sim.sh key Down Down Return; sim/sim.sh shot picked
+sim/sim.sh trace
+```
+
+Covers come back 401 there (the cancelled sign-in), which the sync treats as
+no art. To test against your own server instead, on the host:
 
 ```bash
 cd watchapp
@@ -123,11 +140,10 @@ then the player shows the first song. Useful knobs:
   clean slate. After an app crash the simulator will not launch the next run —
   restart it (`pkill -x simulator`).
 
-The two menu screens (download picker, playback picker) need the simulator's
-GUI: **Simulation** menu, on a wrist-sized window. The sync engine and the
-playlist → iterator → player path were verified this way against a live
-Navidrome; the menus compile and follow the same code, and had their first
-outing on hardware.
+On the host, the two menu screens (download picker, playback picker) need
+the simulator's GUI: **Settings › Media Mode**, then Playback Configuration
+or Sync Configuration. `sim/sim.sh mode pconf` and `mode sconf` do the same
+in the container.
 
 ## Stage 3 — Install on the watch
 
@@ -182,7 +198,7 @@ phone is away rather than an error.
 **Expected:** a progress percentage, then "Music up to date" (or a count of
 what could not be fetched). Nothing on the Tracks server changes — the watch
 keeps its own record. The one thing worth checking server-side is Navidrome's
-log, where each song shows as a `stream` with `format=mp3&maxBitRate=192`.
+log, where each song shows as a `stream` with `format=mp3&maxBitRate=128`.
 
 **The first sync of a freshly-transcoded song may report a failure and then
 succeed on its built-in retry** — Navidrome has to transcode FLAC on the fly,
@@ -210,19 +226,41 @@ on the server is what to look at.
 
 - *Pick songs* → an album → tick a song. Back out, *Sync now*: it arrives under
   *Picked songs*. On the phone, *Find a song* does the same by search.
-- When a song starts, its album's cover should appear in the player. If it
-  stays on the default art, the watch could not fetch
-  `getCoverArt.view` over Wi-Fi — the one part of this the simulator could
-  not verify against a real server.
+- When a song starts, its album's cover should appear in the player. A black
+  tile with a white note is the app's own stand-in for an album it holds no
+  art for: the watch could not fetch `getCoverArt.view` over Wi-Fi, the one
+  part of this the simulator could not verify against a real server. On a
+  fēnix 6X Pro (2026-12) the sync's trace showed those requests answered 404,
+  not yet explained.
 - The player's more menu should offer library, volume, play, next, previous,
   repeat, shuffle and providers, laid out as for My Music; DOWN skips.
+  There is one volume icon, and it opens whatever the watch shows for those
+  earbuds (a filling bar with some, an up/down list with others).
 
 ## Stage 7b — Automatic sync
 
-Put the watch on its charger with Wi-Fi in range and wait. Garmin's own
-providers re-sync on every charge; this app says yes to the same question
-(`isSyncNeeded`) whenever a playlist is ticked. Star a song in Navidrome, then
+Put the watch on its charger with Wi-Fi in range and wait. The system asks
+the app whether a sync is needed (`isSyncNeeded`), and the app says yes once a
+day while a playlist is ticked, or an hour after a sync that failed — so start
+this stage at least a day after the last sync. Star a song in Navidrome, then
 check it arrived under *Liked songs* without touching the watch.
+
+**Expected:** the sync screen climbs past 0% and ends, and the watch charges as
+usual. Stuck at 0% for good, with charging held back, is the Connect IQ bug
+that `TracksSyncDelegate.mc` works around. To see what the app thought
+happened, create an empty trace file in `GARMIN/APPS/LOGS/` on the watch over
+USB before the charge (Connect IQ writes an app's trace to a file named after
+the app, if one is there), then look for
+`sync: started by the system`, followed by `sync: done` or the reason it
+stopped.
+
+The file's name is the app's name *on the watch*. An app the phone installed
+keeps the eight-character name the watch gave it, so its trace goes to
+`LOGS/<that name>.TXT`, and a `TRACKSMUSIC.TXT` beside it stays empty. To find
+the name, look in `GARMIN/APPS/DATA/` for the app's data set with no `.SET`
+file beside it. That holds after a new build is copied to
+`GARMIN/APPS/TRACKSMUSIC.PRG` too: on unplugging, the watch updates the
+installed app in place, under its old name, account and downloads kept.
 
 ## Stage 8 — The cable path (optional, needs the dock)
 

@@ -23,4 +23,18 @@
     <bitmap id="IconRepeatOffHi" filename="icon_repeat_off_hi.png"/>
     <bitmap id="IconRepeatOneHi" filename="icon_repeat_one_hi.png"/>
     <bitmap id="IconLibraryHi" filename="icon_library_hi.png"/>
+    <!--
+      Menu row icons, black only: the menus draw a row's icon only while the
+      row is selected, and the selected row is light. DefaultArt is the cover
+      for an album the server has no art for. All from the same generator.
+    -->
+    <bitmap id="MenuDownload" filename="menu_download.png"/>
+    <bitmap id="MenuNote" filename="menu_note.png"/>
+    <bitmap id="MenuClock" filename="menu_clock.png"/>
+    <bitmap id="MenuHeart" filename="menu_heart.png"/>
+    <bitmap id="MenuList" filename="menu_list.png"/>
+    <bitmap id="MenuSync" filename="menu_sync.png"/>
+    <bitmap id="MenuPerson" filename="menu_person.png"/>
+    <bitmap id="MenuSearch" filename="menu_search.png"/>
+    <bitmap id="DefaultArt" filename="default_art.png"/>
 </drawables>

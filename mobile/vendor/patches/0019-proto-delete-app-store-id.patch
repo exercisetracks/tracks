@@ -1,0 +1,22 @@
+diff --git a/mobile/device-garmin/src/main/proto/garmin/gdi_installed_apps_service.proto b/mobile/device-garmin/src/main/proto/garmin/gdi_installed_apps_service.proto
+index 9ba3393..8359544 100644
+--- a/mobile/device-garmin/src/main/proto/garmin/gdi_installed_apps_service.proto
++++ b/mobile/device-garmin/src/main/proto/garmin/gdi_installed_apps_service.proto
+@@ -47,10 +47,15 @@ message InstalledAppsService {
+     repeated InstalledApp installedApps = 3;
+   }
+ 
++  // PATCHED FOR TRACKS (vendor/patches/0019-proto-delete-app-store-id.patch):
++  // field 1 is the app's store id, as bytes, and there is no field 3. 0.95.1
++  // had a required uint32 nativeAppId in field 1 that nothing fills in, so
++  // every delete failed to build ("Message was missing required fields")
++  // before a byte reached the watch. Upstream Gadgetbridge made the same
++  // change after 0.95.1 ("Garmin: Fix the deletion of apps", 2026-10-18).
+   message DeleteAppRequest {
+-    required uint32 nativeAppId = 1;
++    required bytes storeAppId = 1;
+     required AppType appType = 2;
+-    optional bytes storeAppId = 3;
+   }
+ 
+   message DeleteAppResponse {

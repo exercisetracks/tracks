@@ -43,10 +43,17 @@ module TracksLibrary {
     const LAST_SYNC = "last";
     const LAST_ATTEMPT = "lastTry";
     const SYNC_REQUESTED = "askedSync";
+    const SYNC_PRESSED = "pressedSync";
     const PLAY_AFTER = "playAfter";
 
     //! Seconds an armed hand-off stays good for.
     const PLAY_AFTER_WINDOW = 120;
+
+    //! Seconds a press for a sync counts as the reason for the next one. The
+    //! system starts a pressed sync within seconds, once Wi-Fi is up; five
+    //! minutes is that with plenty to spare, and still far short of the next
+    //! time the watch is on its charger.
+    const SYNC_PRESSED_WINDOW = 300;
     const SHUFFLE = "shuffle";
     const REPEAT = "repeat";
     const PLAYING = "playing";
@@ -452,14 +459,44 @@ module TracksLibrary {
         Storage.setValue(LAST_ATTEMPT, seconds);
     }
 
-    //! Set when the user asks for a sync, so that request can overtake the
-    //! once-a-day rule. Cleared as the sync begins.
+    //! Set when a sync is owed — the user asked for one, or an account switch
+    //! left one to do — so it can overtake the once-a-day rule. Cleared as the
+    //! sync begins.
     function syncRequested() {
         return Storage.getValue(SYNC_REQUESTED) == true;
     }
 
     function setSyncRequested(on) {
         Storage.setValue(SYNC_REQUESTED, on);
+    }
+
+    //! The user pressed for a sync ("Sync now", or checking a typed account
+    //! over Wi-Fi): one is owed, and for a few minutes the next to start is
+    //! this one.
+    function pressSync() {
+        setSyncRequested(true);
+        Storage.setValue(SYNC_PRESSED, Time.now().value());
+    }
+
+    //! True for SYNC_PRESSED_WINDOW after pressSync, until a sync starts.
+    //!
+    //! It picks the kind of SyncDelegate the system is handed (see
+    //! TracksSyncDelegate.mc), so it is a moment rather than a flag, for the
+    //! same reason as playAfterSync: a press whose sync never started — Wi-Fi
+    //! not found — must not still count when the charger starts one hours
+    //! later, or that sync gets the delegate the charger's sync is broken
+    //! with, and sits at 0% all night.
+    function syncPressed() {
+        var at = Storage.getValue(SYNC_PRESSED);
+        if (!(at instanceof Lang.Number)) {
+            return false;
+        }
+        var age = Time.now().value() - at;
+        return age >= 0 && age < SYNC_PRESSED_WINDOW;
+    }
+
+    function clearSyncPressed() {
+        Storage.deleteValue(SYNC_PRESSED);
     }
 
     //! Set when a sync the user asked for has just finished, so the next time

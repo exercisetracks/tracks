@@ -100,8 +100,26 @@ encrypted store.
 
 ### Simulator
 
-The simulator has no phone to pair with, so `--dev` bakes a music server in
-(from `.dev.env`, gitignored) and syncs once on launch:
+`sim/sim.sh` runs the simulator in a container, beside a demo Navidrome
+with an invented library, and drives it from the command line. Nothing is
+installed on the host, and no real server or account is involved:
+
+```bash
+sim/sim.sh up               # image, demo library, containers (first time: a minute)
+sim/sim.sh build            # dev build of this checkout, against the demo server
+sim/sim.sh run              # fresh simulator, launch it, print the trace
+sim/sim.sh cancel           # dismiss the Garmin sign-in dialogs: always cancel
+sim/sim.sh mode sync        # relaunch as the charger's sync does
+sim/sim.sh key Down Return  # press buttons
+sim/sim.sh shot menu        # sim/work/shots/menu.png
+sim/sim.sh down
+```
+
+The script's header explains each choice; `sim/work/` (gitignored) keeps the
+library and certificates between runs.
+
+Against your own server instead, on the host, `--dev` bakes a music server
+in (from `.dev.env`, gitignored) and syncs once on launch:
 
 ```bash
 printf 'TRACKS_DEV_URL=https://…\nTRACKS_DEV_USER=…\nTRACKS_DEV_PASS=…\n' > .dev.env
@@ -126,7 +144,9 @@ bundled into the phone app. See [docs/music-testing.md](../docs/music-testing.md
 | `TracksPairing.mc` | Asks the phone for the server, user and password; applies an answer only if its revision is newer; switching account or signing out |
 | `AccountMenu.mc` | Account menu: who, sign in from phone, sign in on watch (keyboard + login check), log out |
 | `Navidrome.mc` | Login, paged lists, stream URLs; `NavidromeList` walks a list under the response ceiling |
-| `TracksSyncDelegate.mc` | The sync — login, list, page, reconcile, download, retry, delete |
+| `Reply.mc` | Carries a request's callback in place of `:context`, which a cancelled request does not deliver |
+| `TracksSync.mc` | The sync — login, list, page, reconcile, download, retry, delete |
+| `TracksSyncDelegate.mc` | The two delegates the system can be handed for a sync; the charger's must be the deprecated one |
 | `TracksLibrary.mc` | Flat storage: chosen playlists, their songs, song ↔ media-store ids |
 | `TracksContentIterator.mc` | Feeds the player its songs, in order |
 | `TracksContentDelegate.mc` | Playback callbacks (deliberately empty) |
@@ -156,8 +176,10 @@ bundled into the phone app. See [docs/music-testing.md](../docs/music-testing.md
   finds *inside* an audio file, and Navidrome's transcode has none in it.
 - **The player** gets the native control set — library, volume, play,
   next, previous, repeat, shuffle, providers — so its ring of icons lays out
-  as it does for My Music. Shuffle and repeat are the app's to implement
-  and are; the current song is never deleted out from under the player.
+  as it does for My Music. Volume is left for the system to add: named in
+  the profile as well, it showed twice on a fēnix 6X Pro, once dead.
+  Shuffle and repeat are the app's to implement and are; the current song
+  is never deleted out from under the player.
 
 ## What it talks to
 
@@ -171,7 +193,7 @@ Navidrome, and the phone for `tracks.invalid/ciq/config`.
 | `GET /api/song?starred=true&_sort=starred_at` | "Liked songs" |
 | `GET /api/song?_sort=play_date&_order=DESC` | "Recently played", stopping at the first never-played song |
 | `GET /api/album`, `GET /api/song?album_id=` | Albums and their songs, for picking |
-| `GET /rest/stream.view?format=mp3&maxBitRate=192` | The audio, transcoded server-side — never the original FLAC |
+| `GET /rest/stream.view?format=mp3&maxBitRate=128` | The audio, transcoded server-side — never the original FLAC |
 | `GET /rest/getCoverArt.view?id=al-…&size=60` | Cover art, one per album |
 
 **Why the native API and not just Subsonic:** a Connect IQ web response is
@@ -197,6 +219,12 @@ The Tracks server has no music endpoint for the watch; `GET
   native `Music/` library. It plays through this app's player, and does **not**
   appear under "My Music". A watch synced over USB *and* via this app has two
   separate libraries.
+- **A menu icon must be a Drawable.** Handed a bitmap, which
+  `IconMenuItem`'s documentation allows, the fenix 6's `Menu2` drew no icon,
+  and the app then died with "Failed invoking <symbol>" and no frames.
+  `MenuIcon` (in `MenuLook.mc`) wraps the bitmap and centres it in the slot
+  the menu hands it. The menu draws the icon only on the selected row, and a
+  sublabel beside one fits about ten characters.
 - **Deletions happen after downloads.** On the simulator a download issued
   straight after a batch of `deleteCachedItem` calls dies inside the system's
   own callback dispatch ("Error in onSong()", no frames). Downloads-then-
@@ -218,15 +246,30 @@ The Tracks server has no music endpoint for the watch; `GET
   it never showed. The next cover is now issued from a timer, and art stops
   after three failures in a row. Do not chain requests directly from a
   callback whose failure path might be synchronous.
+- **A cancelled request is called back at once, without its context.**
+  `Communications.cancelAllRequests()` calls each pending callback from inside
+  the cancel, with -1003 (`REQUEST_CANCELLED`) and only two arguments, so a
+  callback declared to take `:context` as a third cannot be called and the app
+  dies ("Not Enough Arguments Error"). The sync's watchdog cancels whatever is
+  in flight, and a stall during a list crashed the app that way (simulator,
+  SDK 9.2.0). No request here passes `:context` — `Reply.mc` carries the
+  callback instead — and the sync marks itself as ending before it cancels, so
+  nothing called back from the cancel starts more work.
 
 ## Notes from getting this to compile
 
 Written against CIQ **9.2.0**, and a few things the obvious reading gets wrong:
 
 - **`has` is a reserved operator**, so a method cannot be called `has`.
-- **`Media.notifySyncProgress`/`notifySyncComplete` are deprecated.** The live
-  ones are on `Communications`. Garmin's own `monkeymusic` sample still uses the
-  old pair.
+- **`Media.SyncDelegate` and its notify calls are deprecated, and still
+  needed.** Their replacements on `Communications` serve a sync the user
+  starts, but a sync the system starts on the charger, handed a
+  `Communications.SyncDelegate`, never leaves 0% on the fēnix 6X Pro and its
+  generation: reported to Garmin in 2021, and what this app did through more
+  than twelve hours on a charger in 2026. So the charger's sync gets the old
+  delegate and reports through `Media` (`TracksSyncDelegate.mc`), which is
+  unverified on a watch until the charger's sync is seen to finish. Garmin's
+  own `monkeymusic` sample still uses the old pair.
 - **The app does not own the content iterator.** `AudioContentProviderApp`
   supplies a `ContentDelegate` (via `getContentDelegate(args)`), and *that*
   returns the `ContentIterator`. There is no `getContentIterator` on the app.

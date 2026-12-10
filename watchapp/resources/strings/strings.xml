@@ -11,7 +11,6 @@
     <string id="Download">Download</string>
     <string id="Play">Play</string>
     <string id="SyncNow">Sync now</string>
-    <string id="SyncNowHint">Download what is ticked</string>
     <string id="PickSongs">Pick songs</string>
     <string id="GetMusic">Get music</string>
     <string id="Albums">Albums</string>
@@ -72,4 +71,16 @@
     <string id="SearchHint">Find a song by name</string>
     <string id="NoMatches">Nothing matched</string>
     <string id="NoAlbums">No albums</string>
+    <!--
+      Short on purpose: beside a row icon a sublabel fits about ten
+      characters. "Synced 1m ago" fitted and "Synced 11m ago" did not.
+    -->
+    <string id="SyncedAgo">$1$ ago</string>
+    <string id="NotSyncedYet">No sync yet</string>
+    <string id="AgoMinutes">$1$m</string>
+    <string id="AgoHours">$1$h</string>
+    <string id="AgoDays">$1$d</string>
+    <string id="NoneYet">None yet</string>
+    <string id="StarredNote">Your stars</string>
+    <string id="RecentNote">Play history</string>
 </strings>
