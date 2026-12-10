@@ -88,7 +88,24 @@ that looks like a phone bug.
 
 The simulator has no phone to pair with, so a dev build carries the music
 server baked in, and kicks off one sync on launch (`monkeydo` starts an audio
-provider straight into playback, and the sync menu is GUI-only):
+provider straight into playback, and the sync menu is GUI-only).
+
+The quickest route is `watchapp/sim/sim.sh`: the simulator in a container,
+a demo Navidrome with an invented library and play history beside it, and
+commands for the menus the GUI otherwise needs a mouse for:
+
+```bash
+cd watchapp
+sim/sim.sh up && sim/sim.sh build && sim/sim.sh run
+sim/sim.sh cancel       # each cover fetch raises a Garmin sign-in: cancel, never sign in
+sim/sim.sh mode sync    # the charger's system-started sync (Settings > Media Mode)
+sim/sim.sh mode sconf   # the download menu; pconf is the play menu
+sim/sim.sh key Down Down Return; sim/sim.sh shot picked
+sim/sim.sh trace
+```
+
+Covers come back 401 there (the cancelled sign-in), which the sync treats as
+no art. To test against your own server instead, on the host:
 
 ```bash
 cd watchapp
@@ -123,11 +140,10 @@ then the player shows the first song. Useful knobs:
   clean slate. After an app crash the simulator will not launch the next run —
   restart it (`pkill -x simulator`).
 
-The two menu screens (download picker, playback picker) need the simulator's
-GUI: **Simulation** menu, on a wrist-sized window. The sync engine and the
-playlist → iterator → player path were verified this way against a live
-Navidrome; the menus compile and follow the same code, and had their first
-outing on hardware.
+On the host, the two menu screens (download picker, playback picker) need
+the simulator's GUI: **Settings › Media Mode**, then Playback Configuration
+or Sync Configuration. `sim/sim.sh mode pconf` and `mode sconf` do the same
+in the container.
 
 ## Stage 3 — Install on the watch
 

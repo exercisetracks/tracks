@@ -100,8 +100,26 @@ encrypted store.
 
 ### Simulator
 
-The simulator has no phone to pair with, so `--dev` bakes a music server in
-(from `.dev.env`, gitignored) and syncs once on launch:
+`sim/sim.sh` runs the simulator in a container, beside a demo Navidrome
+with an invented library, and drives it from the command line. Nothing is
+installed on the host, and no real server or account is involved:
+
+```bash
+sim/sim.sh up               # image, demo library, containers (first time: a minute)
+sim/sim.sh build            # dev build of this checkout, against the demo server
+sim/sim.sh run              # fresh simulator, launch it, print the trace
+sim/sim.sh cancel           # dismiss the Garmin sign-in dialogs: always cancel
+sim/sim.sh mode sync        # relaunch as the charger's sync does
+sim/sim.sh key Down Return  # press buttons
+sim/sim.sh shot menu        # sim/work/shots/menu.png
+sim/sim.sh down
+```
+
+The script's header explains each choice; `sim/work/` (gitignored) keeps the
+library and certificates between runs.
+
+Against your own server instead, on the host, `--dev` bakes a music server
+in (from `.dev.env`, gitignored) and syncs once on launch:
 
 ```bash
 printf 'TRACKS_DEV_URL=https://…\nTRACKS_DEV_USER=…\nTRACKS_DEV_PASS=…\n' > .dev.env
