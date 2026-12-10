@@ -199,6 +199,12 @@ The Tracks server has no music endpoint for the watch; `GET
   native `Music/` library. It plays through this app's player, and does **not**
   appear under "My Music". A watch synced over USB *and* via this app has two
   separate libraries.
+- **A menu icon must be a Drawable.** Handed a bitmap, which
+  `IconMenuItem`'s documentation allows, the fenix 6's `Menu2` drew no icon,
+  and the app then died with "Failed invoking <symbol>" and no frames.
+  `MenuIcon` (in `MenuLook.mc`) wraps the bitmap and centres it in the slot
+  the menu hands it. The menu draws the icon only on the selected row, and a
+  sublabel beside one fits about ten characters.
 - **Deletions happen after downloads.** On the simulator a download issued
   straight after a batch of `deleteCachedItem` calls dies inside the system's
   own callback dispatch ("Error in onSong()", no frames). Downloads-then-

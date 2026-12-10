@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Generate the player's control-menu icons as PNGs.
+"""Generate the app's icons as PNGs: the player's control menu, the menus'
+row icons, and the cover shown for an album with no art.
 
 No drawing library here, so this rasterises by hand: thick lines via a
-distance test, filled triangles for arrowheads, and a ring for repeat. White
-with an alpha channel, which is what the media player expects to tint.
+distance test, filled triangles for arrowheads, discs, and rings. Colour with
+an alpha channel, except the cover, which is opaque.
 """
 import struct
 import zlib
@@ -147,6 +148,105 @@ def library():
     return img
 
 
+def disk(img, cx, cy, r):
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if d <= r - 0.5:
+                put(img, x, y, 255)
+            elif d < r + 0.5:
+                put(img, x, y, int(255 * (r + 0.5 - d)))
+
+
+# ── menu row icons, 32 px ─────────────────────────────────────────────────
+# 32 px: the row's text starts after the icon, and on the fenix 6 a
+# sublabel beside a 32 px icon already fits only about ten characters before
+# the round edge cuts it.
+
+def menu_download():
+    img = canvas()
+    seg(img, 16, 4, 16, 19, 3.2)
+    tri(img, [(16, 24), (8, 15), (24, 15)])
+    seg(img, 5, 28, 27, 28, 3.2)
+    return img
+
+
+def menu_note():
+    img = canvas()
+    seg(img, 12, 7, 12, 23, 3.0)
+    seg(img, 25, 4, 25, 20, 3.0)
+    seg(img, 12, 7, 25, 4, 3.4)
+    seg(img, 12, 11, 25, 8, 3.0)
+    disk(img, 8.5, 24, 4.2)
+    disk(img, 21.5, 21, 4.2)
+    return img
+
+
+def menu_clock():
+    img = canvas()
+    # 359.9, not 360: ring() takes the ends modulo 360, and 0..0 is empty.
+    ring(img, 16, 16, 12, 3.0, 0, 359.9)
+    seg(img, 16, 16, 16, 9, 3.0)
+    seg(img, 16, 16, 21, 19, 3.0)
+    return img
+
+
+def menu_heart():
+    img = canvas()
+    disk(img, 11, 12, 6.2)
+    disk(img, 21, 12, 6.2)
+    tri(img, [(5.2, 14.5), (26.8, 14.5), (16, 27)])
+    return img
+
+
+def menu_list():
+    img = canvas()
+    for y in (9, 16, 23):
+        disk(img, 6, y, 2.2)
+        seg(img, 11, y, 27, y, 3.0)
+    return img
+
+
+def menu_sync():
+    img = canvas()
+    ring(img, 16, 16, 10, 3.0, start=200, end=340)
+    ring(img, 16, 16, 10, 3.0, start=20, end=160)
+    tri(img, [(26, 16), (31, 10), (21, 10)])
+    tri(img, [(6, 16), (1, 22), (11, 22)])
+    return img
+
+
+def menu_person():
+    img = canvas()
+    disk(img, 16, 10, 6)
+    ring(img, 16, 31, 12, 3.4, start=200, end=340)
+    return img
+
+
+def menu_search():
+    img = canvas()
+    ring(img, 13, 13, 8, 3.0, 0, 359.9)
+    seg(img, 19, 19, 27, 27, 3.6)
+    return img
+
+
+def default_art():
+    """A white note on black, 96 px, for a song whose album has no art.
+
+    Opaque, and only black, white and the greys of the edges: the fenix 6
+    shows 64 colours, and anything off that palette is dithered into a
+    speckled tile. Drawn white on transparent, then flattened onto black.
+    """
+    img = canvas()
+    seg(img, 38, 26, 38, 66, 6)
+    seg(img, 66, 20, 66, 60, 6)
+    seg(img, 38, 26, 66, 20, 7)
+    seg(img, 38, 35, 66, 29, 5)
+    disk(img, 30, 67, 10)
+    disk(img, 58, 61, 10)
+    return [[(a, a, a, 255) for (_, _, _, a) in row] for row in img]
+
+
 if __name__ == "__main__":
     out = sys.argv[1].rstrip("/")
     # Two of everything. The player draws these on a light row normally and on
@@ -162,3 +262,14 @@ if __name__ == "__main__":
         write_png(f"{out}/icon_repeat_off{suffix}.png", repeat(False, True))
         write_png(f"{out}/icon_repeat_one{suffix}.png", repeat(True))
         write_png(f"{out}/icon_library{suffix}.png", library())
+
+    # Menu rows: black only. The menus on the watches this targets draw the
+    # icon on the selected row alone, and that row is always light.
+    globals()["W"] = (0, 0, 0)
+    globals()["S"] = 32
+    for name in ("download", "note", "clock", "heart", "list", "sync", "person", "search"):
+        write_png(f"{out}/menu_{name}.png", globals()[f"menu_{name}"]())
+
+    globals()["W"] = (255, 255, 255)
+    globals()["S"] = 96
+    write_png(f"{out}/default_art.png", default_art())

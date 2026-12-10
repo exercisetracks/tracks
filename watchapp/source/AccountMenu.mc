@@ -69,7 +69,7 @@ module AccountMenu {
         return (cfg == null) ? null : TracksConfig.host(cfg["url"]);
     }
 
-    //! "user @ host", for the download menu's Account row.
+    //! "user @ host", for the signed-in confirmation.
     function summary() {
         var cfg = TracksConfig.load();
         return (cfg == null) ? who() : cfg["user"] + " @ " + TracksConfig.host(cfg["url"]);

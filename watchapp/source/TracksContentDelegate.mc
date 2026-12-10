@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Toybox.Media;
+using Toybox.WatchUi;
 
 //! Hands the player an iterator over what this watch has downloaded, and
 //! answers the player's events.
@@ -65,9 +66,11 @@ class TracksContentDelegate extends Media.ContentDelegate {
             TracksLibrary.setPlaying(contentRefId);
             var songId = TracksLibrary.songFor(contentRefId);
             var albumId = (songId == null) ? null : TracksLibrary.albumOf(songId);
-            // Null falls back to the system's default art rather than leaving
-            // the previous song's cover up.
-            Media.setAlbumArt(TracksLibrary.artFor(albumId));
+            // Always set, so the previous song's cover never stays up. With no
+            // art, our own tile rather than null: null shows the system's
+            // default, which reads as a broken image.
+            var art = TracksLibrary.artFor(albumId);
+            Media.setAlbumArt(art != null ? art : WatchUi.loadResource(Rez.Drawables.DefaultArt));
         } else if (songEvent == Media.SONG_EVENT_STOP || songEvent == Media.SONG_EVENT_COMPLETE) {
             TracksLibrary.setPlaying(null);
         }

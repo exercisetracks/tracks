@@ -210,10 +210,12 @@ on the server is what to look at.
 
 - *Pick songs* → an album → tick a song. Back out, *Sync now*: it arrives under
   *Picked songs*. On the phone, *Find a song* does the same by search.
-- When a song starts, its album's cover should appear in the player. If it
-  stays on the default art, the watch could not fetch
-  `getCoverArt.view` over Wi-Fi — the one part of this the simulator could
-  not verify against a real server.
+- When a song starts, its album's cover should appear in the player. A black
+  tile with a white note is the app's own stand-in for an album it holds no
+  art for: the watch could not fetch `getCoverArt.view` over Wi-Fi, the one
+  part of this the simulator could not verify against a real server. On a
+  fēnix 6X Pro (2026-12) the sync's trace showed those requests answered 404,
+  not yet explained.
 - The player's more menu should offer library, volume, play, next, previous,
   repeat, shuffle and providers, laid out as for My Music; DOWN skips.
 
@@ -228,11 +230,19 @@ check it arrived under *Liked songs* without touching the watch.
 **Expected:** the sync screen climbs past 0% and ends, and the watch charges as
 usual. Stuck at 0% for good, with charging held back, is the Connect IQ bug
 that `TracksSyncDelegate.mc` works around. To see what the app thought
-happened, create an empty `GARMIN/APPS/LOGS/TRACKSMUSIC.TXT` on the watch over
-USB before the charge (Connect IQ writes a sideloaded app's trace to a file
-named after its `.prg`, if one is there), then look for
+happened, create an empty trace file in `GARMIN/APPS/LOGS/` on the watch over
+USB before the charge (Connect IQ writes an app's trace to a file named after
+the app, if one is there), then look for
 `sync: started by the system`, followed by `sync: done` or the reason it
 stopped.
+
+The file's name is the app's name *on the watch*. An app the phone installed
+keeps the eight-character name the watch gave it, so its trace goes to
+`LOGS/<that name>.TXT`, and a `TRACKSMUSIC.TXT` beside it stays empty. To find
+the name, look in `GARMIN/APPS/DATA/` for the app's data set with no `.SET`
+file beside it. That holds after a new build is copied to
+`GARMIN/APPS/TRACKSMUSIC.PRG` too: on unplugging, the watch updates the
+installed app in place, under its old name, account and downloads kept.
 
 ## Stage 8 — The cable path (optional, needs the dock)
 
