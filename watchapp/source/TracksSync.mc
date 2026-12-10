@@ -323,7 +323,20 @@ class TracksSync {
             abort(Navidrome.lastError);
             return;
         }
-        new NavidromeList(Navidrome.playlistsPath(), Navidrome.PLAYLIST_FIELDS, null, null).run(method(:onPlaylists));
+        walk(new NavidromeList(Navidrome.playlistsPath(), Navidrome.PLAYLIST_FIELDS, null, null), method(:onPlaylists));
+    }
+
+    //! Walk a list with every page counted as progress. A list is a page at a
+    //! time — two to four rows a request — so a few hundred liked songs, or a
+    //! server with many playlists, is minutes of requests that each succeed.
+    //! Counting only finished lists, the watchdog took that for a dead sync.
+    private function walk(list as NavidromeList, done as Lang.Method) {
+        list.onEachPage = method(:onListPage);
+        list.run(done);
+    }
+
+    function onListPage() as Void {
+        pet();
     }
 
     function onPlaylists(rows) as Void {
@@ -401,7 +414,7 @@ class TracksSync {
         } else {
             walker = new NavidromeList(Navidrome.playlistTracksPath(id), Navidrome.TRACK_FIELDS, null, null);
         }
-        walker.run(method(:onSongs));
+        walk(walker, method(:onSongs));
     }
 
     //! The playlist at the head of the queue resolved to these songs — as

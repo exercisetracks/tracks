@@ -370,6 +370,11 @@ class NavidromeList {
     private var _asked;     // rows requested by the page in flight
     private var _done;
 
+    //! Called, with nothing, each time a page comes back and the walk goes
+    //! on to the next — "too large" included, since that is the server
+    //! answering too. Null for none. The sync's watchdog hangs off this.
+    var onEachPage = null;
+
     //! @param path          native-API path, see Navidrome.*Path()
     //! @param fields        row fields to keep, in order; each item comes back
     //!                      as an array of just those. Everything else in the
@@ -403,6 +408,14 @@ class NavidromeList {
         fetch();
     }
 
+    //! A page came back and the walk goes on: say so, then ask for the next.
+    private function fetchNext() {
+        if (onEachPage != null) {
+            (onEachPage as Lang.Method).invoke();
+        }
+        fetch();
+    }
+
     private function fetch() {
         _asked = _size;
         if (_limit != null && _limit - _items.size() < _asked) {
@@ -419,7 +432,7 @@ class NavidromeList {
                 } else {
                     _start++;
                 }
-                fetch();
+                fetchNext();
                 return;
             }
             _done.invoke(null);
@@ -454,6 +467,6 @@ class NavidromeList {
             return;
         }
         _start += rows.size();
-        fetch();
+        fetchNext();
     }
 }
