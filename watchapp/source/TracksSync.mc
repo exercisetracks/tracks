@@ -438,17 +438,29 @@ class TracksSync {
                 abort(why);
                 return;
             }
-            // Server-side trouble with this one list: keep the last known
-            // contents, skip it, carry on — the others are still worth having,
-            // and the count is reported at the end.
-            System.println("sync: skipping " + id + " (" + why + ")");
+            // Server-side trouble with this one list: skip it and carry on —
+            // the others are still worth having, and the count is reported at
+            // the end. Its songs from the last sync stay wanted, as if the
+            // list had answered the same again. Left out, every one of them
+            // was deleted at the end as stale: a list that failed to load
+            // emptied itself on the watch.
+            var kept = TracksLibrary.songsOf(id);
+            System.println("sync: skipping " + id + " (" + why + "), keeping its " + kept.size() + " songs");
             _skipped++;
+            want(kept);
             resolveNext();
             return;
         }
 
         System.println("sync: " + id + " -> " + songs.size() + " songs");
         TracksLibrary.saveSongsOf(id, songs);
+        want(songs);
+        resolveNext();
+    }
+
+    //! Add [songId, albumId] pairs to what this sync keeps, and fetches if
+    //! the watch does not hold them yet.
+    private function want(songs) {
         for (var i = 0; i < songs.size(); i++) {
             var songId = songs[i][0];
             if (!_wanted.hasKey(songId)) {
@@ -456,7 +468,6 @@ class TracksSync {
                 _order.add(songId);
             }
         }
-        resolveNext();
     }
 
     // ── 3. the difference between wanted and held ────────────────────────
