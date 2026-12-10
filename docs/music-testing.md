@@ -182,7 +182,7 @@ phone is away rather than an error.
 **Expected:** a progress percentage, then "Music up to date" (or a count of
 what could not be fetched). Nothing on the Tracks server changes — the watch
 keeps its own record. The one thing worth checking server-side is Navidrome's
-log, where each song shows as a `stream` with `format=mp3&maxBitRate=192`.
+log, where each song shows as a `stream` with `format=mp3&maxBitRate=128`.
 
 **The first sync of a freshly-transcoded song may report a failure and then
 succeed on its built-in retry** — Navidrome has to transcode FLAC on the fly,
@@ -219,9 +219,10 @@ on the server is what to look at.
 
 ## Stage 7b — Automatic sync
 
-Put the watch on its charger with Wi-Fi in range and wait. Garmin's own
-providers re-sync on every charge; this app says yes to the same question
-(`isSyncNeeded`) whenever a playlist is ticked. Star a song in Navidrome, then
+Put the watch on its charger with Wi-Fi in range and wait. The system asks
+the app whether a sync is needed (`isSyncNeeded`), and the app says yes once a
+day while a playlist is ticked, or an hour after a sync that failed — so start
+this stage at least a day after the last sync. Star a song in Navidrome, then
 check it arrived under *Liked songs* without touching the watch.
 
 ## Stage 8 — The cable path (optional, needs the dock)

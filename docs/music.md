@@ -202,7 +202,7 @@ unreadable that way. Navidrome's native API pages everything (`_start`/`_end`),
 so the watch reads lists from `/api/…` a few rows at a time — halving the page
 size whenever a response does not fit, down to one row, and stepping over a
 row that will not fit on its own. Streaming still goes through Subsonic
-`stream.view` (mp3, 192 kb/s, transcoded server-side), using the Subsonic
+`stream.view` (mp3, 128 kb/s, transcoded server-side), using the Subsonic
 token that Navidrome's login hands back beside the JWT — which is also why the
 watch never needs to hash anything.
 
@@ -224,7 +224,7 @@ the next sync; un-ticking deletes from the watch immediately, no network
 needed. "Sync now" is the last of the choices, on the charger or off it,
 with Account below it.
 
-Audio is always Navidrome's mp3 transcode at 192 kb/s, never the source
+Audio is always Navidrome's mp3 transcode at 128 kb/s, never the source
 file — a 40 MB FLAC lands as about 5 MB. `Navidrome.MAX_BITRATE` is the one
 constant to change. Cover art is fetched per album at sync time and put up by
 the app when a song starts, because the player only shows art it finds inside
@@ -247,9 +247,11 @@ first time; by the retry it is cached) → delete what is no longer wanted →
 straight after a batch of deletions dies inside the system's callback
 dispatch, and freeing space first is a weak argument on a watch with gigabytes.
 
-`isSyncNeeded()` answers yes whenever a playlist is ticked, which is what makes
-the watch re-sync on every charge — the same behaviour people report from
-Spotify — and a sync that finds nothing new costs a handful of small requests.
+`isSyncNeeded()`, which the watch asks whenever it is on the charger, answers
+yes once a day while a playlist is ticked: every yes brings the Wi-Fi radio up
+and re-lists the library, and playlists do not change by the hour. A sync the
+user pressed for is always needed, a failed one is retried after an hour, and
+an account typed on the watch makes one needed until it has been checked.
 
 ## Testing
 

@@ -171,7 +171,7 @@ Navidrome, and the phone for `tracks.invalid/ciq/config`.
 | `GET /api/song?starred=true&_sort=starred_at` | "Liked songs" |
 | `GET /api/song?_sort=play_date&_order=DESC` | "Recently played", stopping at the first never-played song |
 | `GET /api/album`, `GET /api/song?album_id=` | Albums and their songs, for picking |
-| `GET /rest/stream.view?format=mp3&maxBitRate=192` | The audio, transcoded server-side — never the original FLAC |
+| `GET /rest/stream.view?format=mp3&maxBitRate=128` | The audio, transcoded server-side — never the original FLAC |
 | `GET /rest/getCoverArt.view?id=al-…&size=60` | Cover art, one per album |
 
 **Why the native API and not just Subsonic:** a Connect IQ web response is
