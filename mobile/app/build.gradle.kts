@@ -33,7 +33,7 @@ android {
         // uninstall, which loses the app's data. Every version from 1.1.2 on
         // follows the formula again, and is above it.
         versionCode = 11100
-        versionName = "1.11.0-experimental.1"
+        versionName = "1.11.0-experimental.2"
         // The app is in English only, so the translations its libraries carry
         // (androidx and Material in some eighty languages) would only ever put
         // an English screen around a translated dialog button. About 0.5 MB.
