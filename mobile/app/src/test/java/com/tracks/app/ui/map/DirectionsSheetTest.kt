@@ -77,4 +77,34 @@ class DirectionsSheetTest {
         val hit = com.tracks.core.api.PoiHit("≈ 110 Maple Street", "Address (estimated)", 40.001, -150.27)
         assertEquals(DirectionsViewModel.Stop(-150.27, 40.001, "≈ 110 Maple Street"), stopOf(hit))
     }
+
+    // Three 40 px rows, 44 px apart.
+    private val tops = mapOf(0 to 0f, 1 to 44f, 2 to 88f)
+    private val heights = mapOf(0 to 40, 1 to 40, 2 to 40)
+
+    @Test
+    fun a_stop_held_past_its_neighbours_middle_takes_its_place() {
+        assertEquals(listOf(0, 1, 2), stepped(listOf(0, 1, 2), 0, 20f, tops, heights), "not yet past")
+        assertEquals(listOf(1, 0, 2), stepped(listOf(0, 1, 2), 0, 50f, tops, heights))
+        assertEquals(listOf(0, 2, 1), stepped(listOf(0, 1, 2), 2, 40f, tops, heights))
+    }
+
+    @Test
+    fun a_drag_crosses_one_neighbour_a_step() {
+        // Flung from the top to the bottom in one move, it still goes one
+        // place at a time, so every row between glides past in turn.
+        assertEquals(listOf(1, 0, 2), stepped(listOf(0, 1, 2), 0, 200f, tops, heights))
+    }
+
+    @Test
+    fun an_open_field_follows_its_stop_when_another_is_moved() {
+        // A moved to after C: B and C each move up one, A is now last.
+        assertEquals(2, movedPlace(0, from = 0, to = 2))
+        assertEquals(0, movedPlace(1, from = 0, to = 2))
+        assertEquals(1, movedPlace(2, from = 0, to = 2))
+        // C moved to the front: A and B each move down one.
+        assertEquals(1, movedPlace(0, from = 2, to = 0))
+        assertEquals(0, movedPlace(2, from = 2, to = 0))
+        assertEquals(3, movedPlace(3, from = 2, to = 0), "a stop beyond both is left be")
+    }
 }

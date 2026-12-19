@@ -8,11 +8,13 @@
 // While the panel is open a map click fills the first empty stop (point info
 // is off then: the two would share one click), and a searched place does the
 // same. Each stop is also a search field (StopField) that finds what the
-// search box finds, near the view. Stops are draggable letters. Each change of stops asks for the chosen
+// search box finds, near the view. Stops are draggable letters on the map, and
+// reorder by the handle beside each in the card. Each change of stops asks for the chosen
 // mode first, so its line draws as soon as it can, then the others for their
 // chips one at a time: five routes at once would queue behind each other in
 // the one routing engine anyway. An answer for stops since moved is dropped.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { arrayMove } from "@dnd-kit/sortable";
 import maplibregl from "../../../lib/maplibre";
 import { api } from "../../../api/client";
 import { MODES, phoneRouteOf } from "../utils/directions";
@@ -31,9 +33,17 @@ const FOR_EVERY_MODE = new Set(["outside_areas", "too_far", "bad_stops"]);
 
 export const stopLetter = (i) => String.fromCharCode(65 + i);
 
+// Each stop's place in the list has an id of its own, so a stop dragged to
+// another place in the list keeps its field (and what is typed in it) and
+// animates there, rather than every field below it changing what it holds.
+let nextSlot = 1;
+const slot = (s = null) => ({ id: nextSlot++, s });
+
 export function useDirections(map, ready) {
   const [active, setActive] = useState(false);
-  const [stops, setStops] = useState([null, null]);   // {lng, lat, name} | null
+  const [slots, setSlots] = useState(() => [slot(), slot()]);   // {id, s: {lng, lat, name} | null}
+  const stops = useMemo(() => slots.map((x) => x.s), [slots]);
+  const stopIds = useMemo(() => slots.map((x) => x.id), [slots]);
   const [mode, setMode] = useState("car");
   // On by default: overlanding is driving the tracks a car route avoids, and
   // a route that refuses them is rarely the one asked for. The switch turns
@@ -52,29 +62,31 @@ export function useDirections(map, ready) {
 
   const open = useCallback((dest) => {
     setActive(true);
-    setStops([null, dest ? { lng: dest.lng, lat: dest.lat, name: dest.name || "" } : null]);
+    setSlots([slot(), slot(dest ? { lng: dest.lng, lat: dest.lat, name: dest.name || "" } : null)]);
     setResults({});
   }, []);
   const close = useCallback(() => {
     setActive(false);
-    setStops([null, null]);
+    setSlots([slot(), slot()]);
     setResults({});
     setStepAt(null);
   }, []);
 
   /** A place picked on the map or from search: the first empty stop, if any. */
   const fillNext = useCallback((lngLat, name = "") => {
-    setStops((cur) => {
-      const i = cur.findIndex((s) => s == null);
+    setSlots((cur) => {
+      const i = cur.findIndex((x) => x.s == null);
       if (i < 0) return cur;
-      return cur.map((s, k) => (k === i ? { lng: lngLat.lng, lat: lngLat.lat, name } : s));
+      return cur.map((x, k) => (k === i ? { ...x, s: { lng: lngLat.lng, lat: lngLat.lat, name } } : x));
     });
   }, []);
-  const setStop = useCallback((i, stop) => setStops((cur) => cur.map((s, k) => (k === i ? stop : s))), []);
-  const addStop = useCallback(() => setStops((cur) => [...cur, null]), []);
-  const removeStop = useCallback((i) => setStops((cur) => (cur.length > 2
-    ? cur.filter((_, k) => k !== i) : cur.map((s, k) => (k === i ? null : s)))), []);
-  const reverse = useCallback(() => setStops((cur) => [...cur].reverse()), []);
+  const setStop = useCallback((i, stop) => setSlots((cur) => cur.map((x, k) => (k === i ? { ...x, s: stop } : x))), []);
+  const addStop = useCallback(() => setSlots((cur) => [...cur, slot()]), []);
+  const removeStop = useCallback((i) => setSlots((cur) => (cur.length > 2
+    ? cur.filter((_, k) => k !== i) : cur.map((x, k) => (k === i ? { ...x, s: null } : x)))), []);
+  const reverse = useCallback(() => setSlots((cur) => [...cur].reverse()), []);
+  /** A stop dragged by its handle from place `from` in the list to `to`. */
+  const moveStop = useCallback((from, to) => setSlots((cur) => (from === to ? cur : arrayMove(cur, from, to))), []);
 
   /** A stop's field: what the map's search finds for `q` near the view. */
   const searchStops = useCallback(async (q) => {
@@ -228,7 +240,8 @@ export function useDirections(map, ready) {
   }, [doc]);
 
   return {
-    active, open, close, stops, fillNext, setStop, pickStop, searchStops, addStop, removeStop, reverse,
+    active, open, close, stops, stopIds, fillNext, setStop, pickStop, searchStops, addStop, removeStop, reverse,
+    moveStop,
     mode, setMode, allow4x4, setAllow4x4, results, doc, error: chosen?.error || null,
     loading: !!chosen?.loading, ready: ready2, stepAt, showStep, scrub, sent, sendToPhone,
   };

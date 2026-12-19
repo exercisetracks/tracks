@@ -10,15 +10,30 @@ import { COLORS } from "../palette";
 import { gateByMinZoom } from "../zoomGate";
 import { APPEARS } from "../fade";
 
-// Friendly fallback label per kind, so every POI icon carries text even when OSM
-// has no `name` (an unnamed viewpoint reads "Viewpoint", a bare shaft "Mine
-// Shaft", etc.). Mirrors backend routes/poi.py `_kind_label`.
+// A route's shield kind from its network ("US:I", "US:US", "US:CA",
+// "US:CA:Business", …), as the sprite names them (road_shields.py).
+const SHIELD_NET = ["coalesce", ["get", "network"], ""];
+const SHIELD_KIND = ["case",
+  ["any", ["==", SHIELD_NET, "US:I"], ["==", ["slice", SHIELD_NET, 0, 5], "US:I:"]], "interstate",
+  ["==", ["slice", SHIELD_NET, 0, 5], "US:US"], "us",
+  ["==", ["slice", SHIELD_NET, 0, 3], "US:"], "state",
+  "other"];
+const SHIELD_LEN = ["length", ["to-string", ["get", "shield_text"]]];
+
+// Friendly fallback label per kind, so a POI icon carries text even when OSM
+// has no `name` (a bare shaft reads "Mine Shaft", etc.). Mirrors backend
+// routes/poi.py `_kind_label`, which the point card and search still use.
+//
+// Trailheads and viewpoints are left out on purpose: their icons already say
+// what they are, and an unnamed one labelled "Trailhead" or "Viewpoint" crowded
+// out the names of the ones that have them (about half of all viewpoints have
+// none). Unnamed, they draw the icon alone.
 const KIND_LABELS = {
   peak: "Peak", camp_site: "Campground", campground: "Campground",
   spring: "Spring", hot_spring: "Hot Spring", well: "Well",
   drinking_water: "Drinking Water", mine: "Mine", mine_shaft: "Mine Shaft",
-  quarry: "Quarry", cave: "Cave", falls: "Falls", viewpoint: "Viewpoint",
-  trailhead: "Trailhead", ranger_station: "Ranger Station",
+  quarry: "Quarry", cave: "Cave", falls: "Falls",
+  ranger_station: "Ranger Station",
   picnic_site: "Picnic Area", shelter: "Shelter", wilderness_hut: "Hut",
   alpine_hut: "Alpine Hut", information: "Information", boat_ramp: "Boat Ramp",
   winter_rec: "Winter Recreation", monument: "Monument", tower: "Tower",
@@ -318,6 +333,44 @@ export function buildLabels() {
         "text-halo-width": 2,
         // Fade road labels in over a quarter zoom (12 → 12.25) like the road lines.
         "text-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.25, 1],
+      },
+    },
+    // Route numbers on their shields (sprite: road_shields.py): the basemap's
+    // roads carry each route's number and network, and a freeway was a blank
+    // line without them until its name showed at z12. The network picks the
+    // shield (an Interstate, a US route, a state route, anything else on a
+    // plain plate) and the number's length its width. Upright whatever the
+    // road's bearing, as road signs are. The more important route wins a
+    // crowded spot: Interstates, then US routes, then the rest.
+    {
+      id: "road_shields",
+      source: "basemap",
+      "source-layer": "roads",
+      type: "symbol",
+      minzoom: 6,
+      filter: ["all",
+        ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]],
+        ["has", "shield_text"],
+        ["<=", ["length", ["to-string", ["get", "shield_text"]]], 5]],
+      layout: {
+        "symbol-placement": "line",
+        "symbol-spacing": ["interpolate", ["linear"], ["zoom"], 6, 180, 12, 320],
+        "symbol-sort-key": ["match", SHIELD_KIND, "interstate", 0, "us", 1, "state", 2, 3],
+        "icon-image": ["concat", "shield-", SHIELD_KIND, "-",
+          ["case", ["<=", SHIELD_LEN, 2], "2", ["==", SHIELD_LEN, 3], "3", "4"]],
+        "icon-rotation-alignment": "viewport",
+        "text-rotation-alignment": "viewport",
+        "text-field": ["to-string", ["get", "shield_text"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 9.5,
+        // An Interstate's number sits in the blue, under the red band.
+        "text-offset": ["match", SHIELD_KIND, "interstate", ["literal", [0, 0.2]], ["literal", [0, 0]]],
+        "text-padding": 4,
+      },
+      paint: {
+        "text-color": ["match", SHIELD_KIND, "interstate", "#ffffff", "#191919"],
+        "icon-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0, 6.5, 1],
+        "text-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0, 6.5, 1],
       },
     },
     // Street names: residential, unclassified and living streets from z14,

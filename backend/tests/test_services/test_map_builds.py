@@ -72,10 +72,11 @@ def phases(monkeypatch, reg):
     """Every phase's work replaced by a recorder that writes its output file."""
     ran = []
 
-    def extract(bbox, out, progress=None, cancel=None):
-        ran.append("extract")
+    def extract(bbox, out, progress=None, cancel=None, terrain_only=False):
+        ran.append("extract terrain" if terrain_only else "extract")
         out.mkdir(parents=True, exist_ok=True)
-        (out / "source.pmtiles").write_bytes(b"s")
+        if not terrain_only:
+            (out / "source.pmtiles").write_bytes(b"s")
         (out / "dem.pmtiles").write_bytes(b"d")
 
     def overlay(owned, out, progress=None, cancel=None):
@@ -458,3 +459,122 @@ class TestCorners:
         assert key not in map_builds._index_failed
         assert (map_store.area_dir(1) / "ranges.version").exists()
 
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_an_area_built_in_a_child_has_its_places_drawn_by_the_parent(reg, monkeypatch, code):
+    """The child indexes the area's places but cannot rebuild the places
+    archive (a thread there dies with it), so the parent asks once it is
+    done; even after a failure, which may have come after the indexing."""
+    from app.services import poi_tiles
+    asked = []
+    monkeypatch.setattr(map_builds, "PARALLEL", True)
+    monkeypatch.setattr(map_builds, "_in_child", lambda fn, *a: code)
+    monkeypatch.setattr(poi_tiles, "request_rebuild", lambda *a, **kw: asked.append(1))
+    reg.add(1, "queued", (-141, 0, -140, 1))
+    map_builds.run(reg.rows[1])
+    assert asked == [1]
+
+
+class TestLostMasters:
+    """What a pass of the queue does about a master archive gone from disk
+    (a volume restored without it, a file removed by hand) while the areas
+    built into it are still installed."""
+
+    @pytest.fixture(autouse=True)
+    def installed(self, reg, phases, monkeypatch):
+        monkeypatch.setattr(map_store, "ensure_publiclands", lambda: None)
+        monkeypatch.setattr(map_builds, "_remerge_failed", None)
+        monkeypatch.setattr(settings, "dem_source_url", "https://dem.example/planet.pmtiles")
+        reg.add(1, "installed", (-141, 0, -140, 1))
+        map_store.area_dir(1).mkdir(parents=True, exist_ok=True)
+        (map_store.area_dir(1) / "overlay.pmtiles").write_bytes(b"o")
+        for name in (map_store.MASTER_BASEMAP, map_store.MASTER_OVERLAY,
+                     map_store.MASTER_DEM, map_store.MASTER_CONTOURS):
+            map_store.master_path(name).write_bytes(b"m")
+
+    def test_lost_trails_are_merged_again_from_the_areas_own_parts(self, reg, phases):
+        """Nothing noticed a missing trails archive: every area stayed
+        installed with no trails or public lands on the map."""
+        map_store.master_path(map_store.MASTER_OVERLAY).unlink()
+        map_builds.recover_missing_masters()
+        assert phases == ["rebuild_overlay"]
+        assert reg.rows[1]["status"] == "installed", "nothing downloaded again"
+
+    def test_a_merge_that_failed_is_not_tried_again_every_pass(self, reg, phases, monkeypatch):
+        """The queue passes every few seconds; a merge that cannot succeed
+        must not run on each of them."""
+        def fail(**k):
+            phases.append("rebuild_overlay")
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(map_store, "rebuild_overlay", fail)
+        map_store.master_path(map_store.MASTER_OVERLAY).unlink()
+        map_builds.recover_missing_masters()
+        map_builds.recover_missing_masters()
+        assert phases == ["rebuild_overlay"]
+
+    def test_lost_terrain_is_fetched_again_alone(self, reg, phases):
+        """Terrain is kept nowhere else, so it is downloaded again, but only
+        it: the map detail, the larger download by far, is still in place,
+        and so are the trails and the contours."""
+        map_store.master_path(map_store.MASTER_DEM).unlink()
+        map_builds.recover_missing_masters()
+        assert reg.rows[1]["status"] == "queued"
+        map_builds.run(reg.rows[1])
+        assert reg.rows[1]["status"] == "installed"
+        assert phases == ["extract terrain", ("publish", "master_dem")]
+
+    def test_lost_terrain_and_contours_are_both_made_again(self, reg, phases):
+        map_store.master_path(map_store.MASTER_DEM).unlink()
+        map_store.master_path(map_store.MASTER_CONTOURS).unlink()
+        map_builds.recover_missing_masters()
+        map_store.master_path(map_store.MASTER_DEM).write_bytes(b"m")  # the stand-in publish's
+        map_builds.run(reg.rows[1])
+        assert phases == ["extract terrain", ("publish", "master_dem"), "contours"]
+
+    def test_an_install_with_every_master_in_place_is_left_alone(self, reg, phases):
+        map_builds.recover_missing_masters()
+        assert phases == []
+        assert reg.rows[1]["status"] == "installed"
+
+
+class TestIndexesFollowTheDatabase:
+    @pytest.fixture(autouse=True)
+    def area(self, reg, monkeypatch):
+        monkeypatch.setattr(map_builds, "_database_checked", False)
+        reg.add(1, "installed", (-141, 0, -140, 1))
+        map_store.area_dir(1).mkdir(parents=True, exist_ok=True)
+        for name in map_builds.AREA_INDEXES:
+            map_builds._index_marker(name, 1).write_text(str(map_builds.AREA_INDEXES[name][0]))
+
+    def _start(self, monkeypatch, identity):
+        monkeypatch.setattr(map_builds, "_database_checked", False)
+        monkeypatch.setattr(map_builds, "_database_identity", lambda conn: identity)
+        map_builds._markers_follow_database(None)
+
+    def test_a_database_made_again_has_every_area_indexed_again(self, monkeypatch):
+        """The markers sit on disk with the maps, the rows in Postgres: a
+        database lost and made again under the same map files kept every
+        marker, and search found nothing in any area."""
+        self._start(monkeypatch, "c/1")
+        self._start(monkeypatch, "c/2")
+        assert not any(map_builds._index_current(n, 1) for n in map_builds.AREA_INDEXES)
+
+    def test_the_same_database_keeps_its_markers(self, monkeypatch):
+        self._start(monkeypatch, "c/1")
+        self._start(monkeypatch, "c/1")
+        assert all(map_builds._index_current(n, 1) for n in map_builds.AREA_INDEXES)
+
+    def test_an_install_from_before_the_stamp_is_not_indexed_again(self, monkeypatch):
+        """Its first start after the update adopts the database it finds,
+        rather than re-indexing every area on every server at once."""
+        self._start(monkeypatch, "c/1")
+        assert all(map_builds._index_current(n, 1) for n in map_builds.AREA_INDEXES)
+        assert (map_store.data_dir() / map_builds.INDEX_DATABASE).read_text() == "c/1"
+
+
+def test_the_database_identity_is_read_from_postgres(db):
+    """The real query, so a Postgres that refused it would show up here."""
+    ident = map_builds._database_identity(db.connection())
+    cluster, oid = ident.split("/")
+    assert oid.isdigit() and cluster != ""

@@ -520,3 +520,34 @@ describe('public lands from the pack', () => {
     expect(Math.max(...placeNames)).toBeLessThan(at('publiclands_pack_labels'));
   });
 });
+
+// An unnamed trailhead or viewpoint once read "Trailhead" / "Viewpoint", which
+// said nothing the icon did not and took the space a real name needed.
+describe('trailhead and viewpoint labels', () => {
+  const layerOf = (id) => buildLabels().find((l) => l.id === id);
+  const textAt = (layer, zoom, properties) => {
+    const spec = latest[`layout_${layer.type}`]['text-field'];
+    const expr = createPropertyExpression(layer.layout['text-field'], 'text-field', spec);
+    expect(expr.result).toBe('success');
+    const v = expr.value.evaluate({ zoom }, { type: 'Point', properties });
+    return typeof v === 'string' ? v : v.toString();
+  };
+
+  it('draws a trailhead by its own name, and an unnamed one with no label', () => {
+    const layer = layerOf('poi_trailhead_icons');
+    expect(textAt(layer, 14, { kind: 'trailhead', name: 'Ocean Ridge Trailhead' })).toBe('Ocean Ridge Trailhead');
+    expect(textAt(layer, 14, { kind: 'trailhead' })).toBe('');
+  });
+
+  it('draws a viewpoint by its own name, and an unnamed one with no label', () => {
+    const layer = layerOf('poi_db_icons');
+    const at = { min_zoom: 10, label_zoom: 10 };
+    expect(textAt(layer, 16, { ...at, kind: 'viewpoint', name: 'Gull Point' })).toBe('Gull Point');
+    expect(textAt(layer, 16, { ...at, kind: 'viewpoint' })).toBe('');
+  });
+
+  it('still labels other unnamed kinds by what they are', () => {
+    const layer = layerOf('poi_db_icons');
+    expect(textAt(layer, 16, { min_zoom: 10, label_zoom: 10, kind: 'mine_shaft' })).toBe('Mine Shaft');
+  });
+});

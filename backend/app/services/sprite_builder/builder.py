@@ -22,6 +22,7 @@ from app.services.sprite_builder.palette import (
     BUILD_VERSION, ICON_PX, PATTERN_PX, SPRITE_NAME, _sprite_dir,
 )
 from app.services.sprite_builder.registry import FIXED_SIZE, PATTERNS, SYMBOLS
+from app.services.sprite_builder.road_shields import shield_images
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ def _build_ratio(ratio: int) -> None:
     for name, fn in PATTERNS.items():
         images[name] = _render_pattern(fn, PATTERN_PX * ratio)
     images.update(emblem_images(ratio))
+    images.update(shield_images(ratio))
 
     sheet, manifest = _pack(images, ratio)
     sd = _sprite_dir()
