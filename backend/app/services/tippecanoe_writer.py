@@ -54,7 +54,9 @@ OVERLAY_MAX_ZOOM = 15
 # master_publiclands (map_store.rebuild_publiclands), written through the same
 # attribute list and floor, so an area's part now has nothing below z6.
 OVERLAY_DETAIL_MIN_ZOOM = 6
-OVERLAY_LAYER_MIN_ZOOM: dict[str, int] = {"landuse": OVERLAY_MIN_ZOOM}
+# The shields (master_publiclands, shield_points) start at z6, written a zoom
+# early to fade in (FADE_LEAD).
+OVERLAY_LAYER_MIN_ZOOM: dict[str, int] = {"landuse": OVERLAY_MIN_ZOOM, "shields": 5}
 
 # A feature is drawn whole from the zoom it is graded (its `min_zoom`, or a
 # public-land name's `label_z`), and fades in over the zoom before it
@@ -71,8 +73,9 @@ OVERLAY_LAYER_MIN_ZOOM: dict[str, int] = {"landuse": OVERLAY_MIN_ZOOM}
 # far more, because each zoom grades in so much: trails at z9 doubled and z8
 # went from a sliver to 3.5 MB, water at z10 grew sixfold, areas and infra by
 # a third to most of again. They are not led. The frontend mirrors this list
-# (style/fade.js, OVERLAY_LEAD).
-FADE_LEAD: dict[str, int] = {"landuse": 1}
+# (style/fade.js, OVERLAY_LEAD). The shields are points, a few to a tile, and
+# are led as well.
+FADE_LEAD: dict[str, int] = {"landuse": 1, "shields": 1}
 
 
 def overlay_min_zoom(layer: str | None, mz: int, max_zoom: int = OVERLAY_MAX_ZOOM) -> int:
@@ -168,6 +171,8 @@ OVERLAY_ATTRIBUTES: dict[str, frozenset[str]] = {
         # The zoom a centre label's name shows from (ranked by landuse_labels).
         "label_z",
     }),
+    # Route shields (shield_points): which shield, its number, its zoom.
+    "shields": frozenset({"network", "shield_text", "min_zoom"}),
 }
 
 #: The properties the builders emit that are dropped, and why — kept beside the

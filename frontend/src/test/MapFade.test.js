@@ -282,6 +282,7 @@ const GATED_FEATURES = {
   labels_parks: { kind: 'park' },
   publiclands_pack_labels: { label: 1 },
   poi_water_icons: { kind: 'well' },
+  road_shields: { network: 'US:I', shield_text: '5' },
 };
 
 describe('the style fades everything in', () => {
@@ -389,6 +390,20 @@ describe('the style fades everything in', () => {
       && l.type === 'line' && Array.isArray(l.paint?.['line-opacity']));
     const r = (z) => lineAt(road.paint['line-opacity'], z, { kind: 'minor_road', min_zoom: 13 });
     expect(r(12.5) / r(13)).toBeLessThan(0.7);
+  });
+
+  // Placed by MapLibre along the road lines, shields slid along the road at
+  // every zoom. They are points the server placed (shield_points.py), each
+  // drawn from the zoom before its own, fading in there.
+  it('draws each shield at its own place, fading in over the zoom before its own', () => {
+    const layer = style.layers.find((l) => l.id === 'road_shields');
+    expect([layer.source, layer['source-layer']]).toEqual(['publiclands', 'shields']);
+    expect(layer.layout['symbol-placement'] ?? 'point').toBe('point');
+    expect(JSON.stringify(layer.filter)).toContain('min_zoom');
+    const at = (z) => lineAt(layer.paint['icon-opacity'], z, { network: 'US:I', shield_text: '5', min_zoom: 9 });
+    expect(at(8)).toBe(0);
+    expect(at(8.5)).toBeGreaterThan(0);
+    expect(at(9)).toBe(1);
   });
 
   // MapLibre has to parse every curve per tile; a fade must not balloon it.

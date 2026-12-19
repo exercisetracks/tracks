@@ -24,7 +24,7 @@ tiles under it and any number of them sit side by side on a phone.
 | `contours` | 8-12 | master_contours |
 | `dem` | 6-12 | planet_dem_z7 z6-7 (the cell's parents) + master_dem z8-12 |
 | `pois` | 8-13 | master_pois (poi_tiles): the map's places, ranked |
-| `publiclands` | 8-12 | master_publiclands: the public lands around the areas (map_store) |
+| `publiclands` | 8-12 | master_publiclands: the public lands around the areas and the route shields in them (map_store) |
 | `search` | — | Postgres: the cell's places, corners, houses and blocks, as SQLite (search_packs) |
 
 Below z8 a tile spans many cells, so those zooms come as **shared** packs, one

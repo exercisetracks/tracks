@@ -279,7 +279,8 @@ PUBLICLANDS_MAX_ZOOM = 12
 #: and small parts are held back longer (_AREA_GRADES).
 #: 4: names at each part's pole of inaccessibility, and more across big areas
 #: (_more_label_points).
-PUBLICLANDS_BUILD = 4
+#: 5: route shields, in a `shields` layer (shield_points).
+PUBLICLANDS_BUILD = 5
 #: What the master was last built from (`_parcel_inputs`), beside it.
 _PUBLICLANDS_INPUTS = ".publiclands-inputs"
 #: Inputs a rebuild failed on, in this process: not tried again every pass.
@@ -289,9 +290,13 @@ _publiclands_failed: str | None = None
 def _parcel_inputs(files: list[Path]) -> str:
     """A digest of the parcel files: their paths, sizes and mtimes. A file
     is only ever replaced by a rename or removed, so this moves exactly when
-    an area's public land does."""
+    an area's public land does. The areas' high-res parts and the planet
+    basemap are in it too, for the shields: placed on the basemap's roads
+    inside the parts' bounds (shield_points)."""
     parts = []
-    for p in files:
+    shields = sorted(p for p in (data_dir() / "regions").glob("*/overlay*.pmtiles")
+                     if ".building" not in p.name)
+    for p in [*files, *shields, data_dir() / "planet_basemap.pmtiles"]:
         try:
             st = p.stat()
         except FileNotFoundError:
@@ -330,7 +335,10 @@ def read_parcels(files: list[Path]):
 
 
 def rebuild_publiclands(progress_cb=None, cancel=None) -> int:
-    """master_publiclands = the union of every area's public-land parcels.
+    """master_publiclands = the union of every area's public-land parcels,
+    and the route shields inside the areas (shield_points: placed once here
+    so they hold still as the map zooms; in this master because it already
+    spans the areas from z4 and reaches the web and the phone's packs).
 
     The union is dissolved, graded and its names ranked in one pass
     (landuse_builder.build_landuse_features): ranked area by area, two
@@ -340,7 +348,7 @@ def rebuild_publiclands(progress_cb=None, cancel=None) -> int:
     a failed build leaves the previous master serving. Returns its features.
     """
     global _publiclands_failed
-    from app.services import download_cancel, landuse_builder, tippecanoe_writer
+    from app.services import download_cancel, landuse_builder, shield_points, tippecanoe_writer
 
     files = parcel_files()
     inputs = _parcel_inputs(files)
@@ -350,7 +358,10 @@ def rebuild_publiclands(progress_cb=None, cancel=None) -> int:
         feats = landuse_builder.build_landuse_features(read_parcels(files)) if files else []
         if cancel is not None:
             cancel.raise_if_cancelled()
-        if not feats:
+        shields = shield_points.shield_features(data_dir())
+        if cancel is not None:
+            cancel.raise_if_cancelled()
+        if not feats and not shields:
             master.unlink(missing_ok=True)
         else:
             work = data_dir() / "work"
@@ -359,8 +370,11 @@ def rebuild_publiclands(progress_cb=None, cancel=None) -> int:
                 ndjson = Path(tmp) / "landuse.ndjson"
                 tippecanoe_writer.features_to_ndjson(
                     feats, ndjson, max_zoom=PUBLICLANDS_MAX_ZOOM, layer="landuse")
+                shield_ndjson = Path(tmp) / "shields.ndjson"
+                tippecanoe_writer.features_to_ndjson(
+                    shields, shield_ndjson, max_zoom=PUBLICLANDS_MAX_ZOOM, layer="shields")
                 tippecanoe_writer.build_overlay(
-                    {"landuse": ndjson}, master,
+                    {"landuse": ndjson, "shields": shield_ndjson}, master,
                     min_zoom=PUBLICLANDS_MIN_ZOOM, max_zoom=PUBLICLANDS_MAX_ZOOM,
                     progress_cb=progress_cb, cancel=cancel,
                     extra_args=("-n", "Public lands", "-A", "© OpenStreetMap contributors"))
@@ -374,7 +388,8 @@ def rebuild_publiclands(progress_cb=None, cancel=None) -> int:
     _publiclands_failed = None
     stamp.write_text(_built_from(inputs, master))
     write_tile_versions()
-    logger.info("Public lands rebuilt from %d parcel file(s): %d features", len(files), len(feats))
+    logger.info("Public lands rebuilt from %d parcel file(s): %d features, %d shields",
+                len(files), len(feats), len(shields))
     return len(feats)
 
 

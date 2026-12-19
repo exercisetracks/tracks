@@ -108,7 +108,7 @@ const OWN_ZOOM = ["ceil", ["coalesce", ["get", "min_zoom"], 0]];
 const ARRIVAL = ["-", OWN_ZOOM, 1];
 
 // tippecanoe_writer.FADE_LEAD: the overlay layers written a zoom early.
-const OVERLAY_LEAD = new Set(["landuse"]);
+const OVERLAY_LEAD = new Set(["landuse", "shields"]);
 const ours = (layer) => (OVERLAY_LEAD.has(layer) ? ARRIVAL : OWN_ZOOM);
 
 const SOURCE_GATES = {
@@ -122,6 +122,8 @@ const SOURCE_GATES = {
   "overlay/areas": ours("areas"),
   // The public-land pack is written through the overlay's `landuse` layer.
   "publiclands/landuse": ours("landuse"),
+  // The route shields (backend shield_points.py) ride in the same archive.
+  "publiclands/shields": ours("shields"),
 };
 
 const round = (v) => Math.round(v * 10000) / 10000;
