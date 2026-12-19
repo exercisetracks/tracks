@@ -371,6 +371,26 @@ describe('the style fades everything in', () => {
     }
   });
 
+  // Over a whole zoom, linearly, trails took so long to come in that they
+  // read as tiles still loading. They are front-loaded into the first half of
+  // it; everything else keeps its even fade.
+  it('fades a trail in over the first half of its zoom', () => {
+    const trails = style.layers.filter((l) => l.source === 'overlay' && l['source-layer'] === 'trails'
+      && l.type === 'line' && l.paint?.['line-opacity'] !== 0);
+    expect(trails.length).toBeGreaterThan(0);
+    const feature = { kind: 'path', min_zoom: 12 };
+    for (const layer of trails) {
+      const at = (z) => lineAt(layer.paint['line-opacity'], z, feature);
+      if (!(at(13) > 0)) continue;   // a layer this feature is not drawn by
+      expect(at(12), layer.id).toBe(0);
+      expect(at(12.5) / at(13), layer.id).toBeGreaterThan(0.85);
+    }
+    const road = style.layers.find((l) => l.source === 'basemap' && l['source-layer'] === 'roads'
+      && l.type === 'line' && Array.isArray(l.paint?.['line-opacity']));
+    const r = (z) => lineAt(road.paint['line-opacity'], z, { kind: 'minor_road', min_zoom: 13 });
+    expect(r(12.5) / r(13)).toBeLessThan(0.7);
+  });
+
   // MapLibre has to parse every curve per tile; a fade must not balloon it.
   it('keeps every faded opacity a modest expression', () => {
     for (const layer of style.layers) {
