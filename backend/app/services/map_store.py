@@ -277,7 +277,9 @@ PUBLICLANDS_MAX_ZOOM = 12
 #: parks from z4.
 #: 3: edges are lines where a category ends (landuse_builder._boundary_lines),
 #: and small parts are held back longer (_AREA_GRADES).
-PUBLICLANDS_BUILD = 3
+#: 4: names at each part's pole of inaccessibility, and more across big areas
+#: (_more_label_points).
+PUBLICLANDS_BUILD = 4
 #: What the master was last built from (`_parcel_inputs`), beside it.
 _PUBLICLANDS_INPUTS = ".publiclands-inputs"
 #: Inputs a rebuild failed on, in this process: not tried again every pass.

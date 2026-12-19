@@ -34,7 +34,7 @@ import shapely
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
-from shapely.ops import unary_union
+from shapely.ops import polylabel, unary_union
 
 from app.services import landuse_labels, osm_source, tippecanoe_writer
 from app.services.area_builder import _relation_geometry, _way_polygon
@@ -514,6 +514,170 @@ def label_towns(groups: dict) -> list:
     return landuse_labels.basemap_towns(boxes, min_zoom=LABEL_Z_MIN)
 
 
+
+# ── Where a name is printed ──────────────────────────────────────────────────
+# A name used to sit at the area's representative point: inside it, but often
+# by a hair, and on a ring-shaped or forked forest at the edge of a hole or a
+# fork. Each name is now at the part's pole of inaccessibility, the point
+# farthest from every edge, so the text has as much of the area around it as
+# the shape allows: a name moves to where it fits rather than being dropped.
+#
+# A big forest's one name is off screen once you zoom in on the rest of it, so
+# the build adds more, at points baked in like the first (every install that
+# builds the same parcels prints them in the same places, and none moves as you
+# zoom). Zoom by zoom from the name's own label_z, each new point is the one
+# farthest from every name already placed, taken while that distance is at
+# least LABEL_SPACING_PX on screen. So the names of one area are always at
+# least that far apart, and zooming in only adds names between the ones
+# already showing. The distance is measured halfway through the name's fade:
+# the style fades a name in over the zoom before its label_z, and measured at
+# label_z two names would be half the spacing apart as they appeared. Drawn
+# whole, they are then √2 × the spacing apart (about 2260 px), more than the
+# diagonal of a 1920 × 1080 map. A point is a candidate only from the zoom at which
+# it lies LABEL_CLEAR_PX inside its part, so a name is never printed across an
+# edge just because a far corner of the area was empty.
+#
+# An added name also keeps LABEL_APART_PX from every other area's names
+# showing at its zoom: a forest's ground takes in the wilderness inside it,
+# and its names were printed against the wilderness's. The smaller areas place
+# theirs first (a wilderness before the forest around it), so the forest's
+# move aside. The added names are not ranked against towns the way the first
+# one is: by their zooms town names are sparse, and ranking would cost more
+# build time than the clutter it would save.
+
+#: How far apart one area's names stay on screen, from halfway through their
+#: fade-in: about one desktop screen, so a desktop never shows two at once (a
+#: phone, being smaller, may show none until it zooms further).
+LABEL_SPACING_PX = 1600
+#: How far inside its part a name must be, on screen, before it is printed.
+#: About half a typical name's width.
+LABEL_CLEAR_PX = 60
+#: How far an added name keeps from other areas' names on screen: a long name
+#: in two lines is about 230 px wide.
+LABEL_APART_PX = 300
+_TILE_PX = 512
+# The candidate lattice: a third of the spacing at the last label zoom, aligned
+# to the world (not to the area), so the same area gives the same points
+# whichever other parcels an install has. A huge area gets a coarser lattice,
+# doubled until it has at most _MAX_CANDIDATES points.
+_LATTICE_PER_SPACING = 3
+_MAX_CANDIDATES = 20000
+
+
+def _spacing(z: int) -> float:
+    """How far apart names due at `z` stay, on the Web Mercator world square
+    (0–1): LABEL_SPACING_PX halfway through their fade, half a zoom before."""
+    return LABEL_SPACING_PX / (_TILE_PX * 2.0 ** (z - 0.5))
+
+
+def _to_world(geom):
+    """`geom` on the Web Mercator world square: distances there are screen
+    distances at every latitude, which degrees are not."""
+    def fn(c):
+        lat = np.radians(np.clip(c[:, 1], -85.0, 85.0))
+        return np.column_stack(((c[:, 0] + 180.0) / 360.0,
+                                0.5 - np.log(np.tan(np.pi / 4 + lat / 2)) / (2 * np.pi)))
+    return shapely.transform(geom, fn)
+
+
+def _from_world(x: float, y: float) -> Point:
+    return Point(x * 360.0 - 180.0, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y)))))
+
+
+def _label_anchor(part: Polygon) -> Point:
+    """Where `part`'s name is printed: its pole of inaccessibility, found on the
+    world square so it is the most room on screen rather than in degrees."""
+    w = _to_world(part)
+    try:
+        pt = polylabel(w, tolerance=max(math.sqrt(w.area) / 100.0, 1e-9))
+    except Exception:
+        pt = w.representative_point()
+    if pt.is_empty or not w.contains(pt):
+        pt = w.representative_point()
+    return _from_world(pt.x, pt.y)
+
+
+def _clear_zoom(clear: np.ndarray) -> np.ndarray:
+    """The first zoom at which `clear` (world units) is LABEL_CLEAR_PX on screen."""
+    with np.errstate(divide="ignore"):
+        return np.ceil(np.log2(LABEL_CLEAR_PX / (_TILE_PX * np.maximum(clear, 1e-15))))
+
+
+def _more_label_points(polys: list[Polygon], grades: list[int], first: Point,
+                       first_z: int, others=None) -> list[tuple[Point, int, int]]:
+    """The area's names after the first (at `first`, shown from `first_z`), as
+    (point, part index, zoom) — see "Where a name is printed" above. `others()`
+    gives the other areas' names, rows of (world x, world y, label_z); it is
+    asked only for an area with room for more names, which few are."""
+    least_clear = LABEL_CLEAR_PX / (_TILE_PX * 2.0 ** LABEL_Z_MAX)
+    worlds = [_to_world(p) for p in polys]
+    usable = [k for k, w in enumerate(worlds)
+              if grades[k] <= LABEL_Z_MAX
+              and min(w.bounds[2] - w.bounds[0], w.bounds[3] - w.bounds[1]) > 2 * least_clear]
+    if not usable:
+        return []
+    step = _spacing(LABEL_Z_MAX) / _LATTICE_PER_SPACING
+    box_area = sum((worlds[k].bounds[2] - worlds[k].bounds[0]) * (worlds[k].bounds[3] - worlds[k].bounds[1])
+                   for k in usable)
+    while box_area / (step * step) > _MAX_CANDIDATES:
+        step *= 2
+    xs, ys, zs, owner = [], [], [], []
+    for k in usable:
+        w = worlds[k]
+        x0, y0, x1, y1 = w.bounds
+        gx = np.arange(math.ceil(x0 / step), math.floor(x1 / step) + 1) * step
+        gy = np.arange(math.ceil(y0 / step), math.floor(y1 / step) + 1) * step
+        if not len(gx) or not len(gy):
+            continue
+        mx, my = (a.ravel() for a in np.meshgrid(gx, gy))
+        shapely.prepare(w)
+        inside = shapely.contains_xy(w, mx, my)
+        if not inside.any():
+            continue
+        mx, my = mx[inside], my[inside]
+        rings = [w.exterior, *w.interiors]
+        segs = np.concatenate([np.stack([np.asarray(r.coords)[:-1], np.asarray(r.coords)[1:]], axis=1)
+                               for r in rings])
+        tree = shapely.STRtree(shapely.linestrings(segs))
+        _, clear = tree.query_nearest(shapely.points(mx, my), return_distance=True, all_matches=False)
+        xs.append(mx)
+        ys.append(my)
+        zs.append(np.maximum(_clear_zoom(clear), grades[k]))
+        owner.append(np.full(len(mx), k))
+    if not xs:
+        return []
+    x, y, cz, own = (np.concatenate(a) for a in (xs, ys, zs, owner))
+    # The zooms each candidate is too close to another area's name at, as bits:
+    # a name showing from oz blocks out to LABEL_APART_PX, which on the world
+    # square shrinks by half with each zoom, so up to the first zoom it is
+    # that far away on screen.
+    blocked = np.zeros(len(x), dtype=np.int64)
+    others = others() if others is not None else None
+    if others is not None and len(others):
+        reach = LABEL_APART_PX / (_TILE_PX * 2.0 ** first_z)
+        x0, x1, y0, y1 = x.min() - reach, x.max() + reach, y.min() - reach, y.max() + reach
+        near = others[(others[:, 0] >= x0) & (others[:, 0] <= x1) & (others[:, 1] >= y0) & (others[:, 1] <= y1)]
+        for ox, oy, oz in near:
+            d = np.maximum(np.hypot(x - ox, y - oy), 1e-15)
+            free = np.clip(np.ceil(np.log2(LABEL_APART_PX / (_TILE_PX * d))), 0, LABEL_Z_MAX + 1).astype(np.int64)
+            blocked |= ((np.int64(1) << free) - 1) & ~((np.int64(1) << int(oz)) - 1)
+    fw = _to_world(first)
+    nearest = np.hypot(x - fw.x, y - fw.y)
+    out = []
+    for z in range(first_z, LABEL_Z_MAX + 1):
+        room = np.where((cz <= z) & ((blocked >> z) & 1 == 0), nearest, -1.0)
+        s = _spacing(z)
+        while True:
+            i = int(room.argmax())
+            if room[i] < s:
+                break
+            out.append((_from_world(float(x[i]), float(y[i])), int(own[i]), z))
+            d = np.hypot(x - x[i], y - y[i])
+            np.minimum(nearest, d, out=nearest)
+            np.minimum(room, d, out=room)
+    return out
+
+
 def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
     """Dissolve grouped public-land geometries → `(geom, props, min_zoom)` features
     (+ one center-label point per named area, + precomputed boundary-label points
@@ -582,29 +746,50 @@ def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
                 feats.extend((poly, dict(props), grade) for poly in same)
             else:
                 feats.append((MultiPolygon(same), props, grade))
-        # ONE label point per NAMED area, anchored in its largest part — so a
-        # multi-part area (scattered BLM / national-forest parcels) gets a single
-        # label instead of one per part. Unnamed areas get the wash but no label
+        # ONE ranked label point per NAMED area, anchored in its largest part —
+        # so a multi-part area (scattered BLM / national-forest parcels) gets a
+        # single label instead of one per part at the zooms it shows from; more
+        # are added only further in, a screen apart (_more_label_points). Unnamed areas get the wash but no label
         # (the colour carries the meaning; the click panel still reports the type).
         # The label takes the grade of the part it sits in, which is drawn then.
+        # It sits at the part's pole of inaccessibility (_label_anchor).
         if e["name"]:
             i = max(range(len(e["polys"])), key=lambda k: e["polys"][k].area)
             anchor, grade = e["polys"][i], e["grades"][i]
-            pt = anchor.representative_point()
+            pt = _label_anchor(anchor)
             if not pt.is_empty:
                 labels.append((pt, dict(e["base"], min_zoom=grade, label=1),
                                landuse_labels.LabelCandidate(
-                                   pt.x, pt.y, _area_m2(anchor, pt.y), e["cat"], grade)))
+                                   pt.x, pt.y, _area_m2(anchor, pt.y), e["cat"], grade), e))
     # Every name of the build ranked at once, against each other and the towns
     # (landuse_labels): one candidate per label, made from the part it sits in
     # (its ground area, and its grade, below which the name never shows). The
     # point is written at its label_z, where the name is drawn whole; the tiles
     # carry it a zoom before, where it fades in (tippecanoe_writer.FADE_LEAD).
     zooms = landuse_labels.rank_label_zooms(
-        [c for _, _, c in labels], list(towns), min_zoom=LABEL_Z_MIN, max_zoom=LABEL_Z_MAX)
-    for (pt, props, _), label_z in zip(labels, zooms):
+        [c for _, _, c, _ in labels], list(towns), min_zoom=LABEL_Z_MIN, max_zoom=LABEL_Z_MAX)
+    for (pt, props, _, e), label_z in zip(labels, zooms):
         props["label_z"] = label_z
         feats.append((pt, props, label_z))
+    # The same names again across big areas, for when the first is off screen
+    # ("Where a name is printed" above): smaller areas first, each kept apart
+    # from every name placed before it.
+    firsts = _to_world(shapely.points([(pt.x, pt.y) for pt, _, _, _ in labels])) if labels else []
+    placed = [np.array([(w.x, w.y, z, i) for i, (w, z) in enumerate(zip(firsts, zooms))]).reshape(-1, 4)]
+    order = sorted(range(len(labels)), key=lambda i: (
+        labels[i][3]["area"], labels[i][3]["name"], labels[i][3]["cat"], labels[i][0].x, labels[i][0].y))
+    for i in order:
+        pt, _, _, e = labels[i]
+
+        def others(i=i):
+            every = np.concatenate(placed)
+            return every[every[:, 3] != i, :3]
+        added = _more_label_points(e["polys"], e["grades"], pt, zooms[i], others)
+        for more, k, z in added:
+            feats.append((more, dict(e["base"], min_zoom=e["grades"][k], label=1, label_z=z), z))
+        if added:
+            placed.append(np.array([(w.x, w.y, z, i) for w, (_, _, z) in
+                                    zip(_to_world(shapely.points([(m.x, m.y) for m, _, _ in added])), added)]))
 
     # Boundary-edge labels: precomputed (point, bearing, side) samples along
     # each area's own ring, baked exactly ON the line (see
