@@ -8,7 +8,7 @@
 // A symbol centres on its spot; a pin stands on its point, so it is anchored
 // at the bottom — a pin centred on its coordinate points at ground a pin-height
 // away. A saved place is never culled for clutter: somebody put it there. Its
-// name may be. Grouped under the "My Tracks" toggle with the tracks.
+// name may be. Under the "Waypoints" switch, apart from the tracks.
 const SRC = { source: "saved_places" };
 
 export function buildSavedPlaces() {
