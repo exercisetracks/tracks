@@ -141,10 +141,13 @@ function PointInfoPanel({ point, trails, pois, activities = [], land, info, load
                   </span>
                 )}
               </div>
-              {/* The areas around it, e.g. the national forest a wilderness lies in. */}
+              {/* The areas around it, e.g. the national forest a wilderness
+                  lies in, by name alone, as the phone has them: the name
+                  says what each is ("… Wilderness", "… National Park"), and
+                  its type after it wrapped onto a line of its own. */}
               {(land.areas || []).slice(1).map((a) => (
                 <div key={a.name} className="text-[11px] text-slate-500 dark:text-slate-400">
-                  in <span className="text-slate-700 dark:text-slate-200">{a.name}</span>{a.type ? ` · ${a.type}` : ""}
+                  in <span className="text-slate-700 dark:text-slate-200">{a.name}</span>
                 </div>
               ))}
             </div>
