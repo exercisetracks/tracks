@@ -20,15 +20,20 @@ const SHIELD_KIND = ["case",
   "other"];
 const SHIELD_LEN = ["length", ["to-string", ["get", "shield_text"]]];
 
-// Friendly fallback label per kind, so every POI icon carries text even when OSM
-// has no `name` (an unnamed viewpoint reads "Viewpoint", a bare shaft "Mine
-// Shaft", etc.). Mirrors backend routes/poi.py `_kind_label`.
+// Friendly fallback label per kind, so a POI icon carries text even when OSM
+// has no `name` (a bare shaft reads "Mine Shaft", etc.). Mirrors backend
+// routes/poi.py `_kind_label`, which the point card and search still use.
+//
+// Trailheads and viewpoints are left out on purpose: their icons already say
+// what they are, and an unnamed one labelled "Trailhead" or "Viewpoint" crowded
+// out the names of the ones that have them (about half of all viewpoints have
+// none). Unnamed, they draw the icon alone.
 const KIND_LABELS = {
   peak: "Peak", camp_site: "Campground", campground: "Campground",
   spring: "Spring", hot_spring: "Hot Spring", well: "Well",
   drinking_water: "Drinking Water", mine: "Mine", mine_shaft: "Mine Shaft",
-  quarry: "Quarry", cave: "Cave", falls: "Falls", viewpoint: "Viewpoint",
-  trailhead: "Trailhead", ranger_station: "Ranger Station",
+  quarry: "Quarry", cave: "Cave", falls: "Falls",
+  ranger_station: "Ranger Station",
   picnic_site: "Picnic Area", shelter: "Shelter", wilderness_hut: "Hut",
   alpine_hut: "Alpine Hut", information: "Information", boat_ramp: "Boat Ramp",
   winter_rec: "Winter Recreation", monument: "Monument", tower: "Tower",
