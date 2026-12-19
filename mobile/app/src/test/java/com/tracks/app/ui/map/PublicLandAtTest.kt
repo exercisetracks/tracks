@@ -31,6 +31,29 @@ class PublicLandAtTest {
         )
     }
 
+    /**
+     * A wilderness spanning several forests is graded as one large piece and
+     * the forest piece under the tap as a small one: ordered by size, the
+     * sheet named the forest and put the wilderness around it.
+     */
+    @Test
+    fun `a wilderness is inside the forest even when the forest piece is smaller`() {
+        assertEquals(
+            listOf("Example Wilderness", "Example National Forest"),
+            publicLandAt(listOf(forest.copy(minZoom = 9), wilderness.copy(minZoom = 4))).map { it.name },
+        )
+    }
+
+    /** A recreation area lies in a forest, and a wilderness in it. */
+    @Test
+    fun `a recreation area sits between the wilderness and the forest`() {
+        val nra = LandPiece("Example Recreation Area", "National Recreation Area", "USFS", 4)
+        assertEquals(
+            listOf("Example Wilderness", "Example Recreation Area", "Example National Forest"),
+            publicLandAt(listOf(forest.copy(minZoom = 9), nra, wilderness.copy(minZoom = 4))).map { it.name },
+        )
+    }
+
     /** Land known only by its owner still gives its type. */
     @Test
     fun `land with no name still gives its type`() {

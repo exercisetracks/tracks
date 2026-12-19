@@ -217,14 +217,14 @@ internal val LEGEND_AREAS: List<Pair<String, Color>> = listOf(
  * colours in the served style by PublicLandsStyleTest.
  */
 internal val LEGEND_PUBLIC_LANDS: List<Pair<String, Color>> = listOf(
-    "National Park / Monument" to Color(0xFF7FC2A0),
-    "National Forest" to Color(0xFF9CCB7E),
-    "Wilderness Area" to Color(0xFF3FA097),
-    "BLM public land" to Color(0xFFE9C45F),
-    "State public land" to Color(0xFFBFD45F),
-    "Nature reserve" to Color(0xFF5FBFB2),
+    "National Park / Monument" to Color(0xFF6F9A86),
+    "National Forest" to Color(0xFF8CC77A),
+    "Wilderness Area" to Color(0xFF4E7A5E),
+    "BLM public land" to Color(0xFFEBCB6B),
+    "State public land" to Color(0xFF7FA8D6),
+    "Nature reserve" to Color(0xFF6FBFA6),
     "Military land" to Color(0xFFD98E84),
-    "Tribal / reservation" to Color(0xFFBFA07D),
+    "Tribal / reservation" to Color(0xFFD9A3A0),
 )
 
 /** The plume wash at each NOAA density, over legend paper. */

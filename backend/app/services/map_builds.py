@@ -64,7 +64,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from app.config import settings
-from app.services import download_cancel, map_store, region_registry
+from app.services import download_cancel, map_store, region_registry, tile_archives
 
 logger = logging.getLogger(__name__)
 
@@ -993,7 +993,7 @@ def recover_missing_masters() -> None:
             region_registry.update_status(r["id"], "queued", progress=0.0,
                                           detail="Map files were missing — downloading again…")
         return
-    global _remerge_failed
+    global _remerge_failed, _low_contours_tried
     parts = tuple(map_store.overlay_parts())
     if (parts and parts != _remerge_failed
             and not map_store.master_path(map_store.MASTER_OVERLAY).exists()):
@@ -1022,10 +1022,21 @@ def recover_missing_masters() -> None:
             _in_child(_retrace_contours, str(dem), str(contours))
         else:
             _retrace_contours(str(dem), str(contours))
+    elif dem.exists() and not _low_contours_tried and _contour_zooms_missing(contours):
+        # Once a process: this runs on every pass of the queue, and terrain
+        # with nothing at those zooms would be read through each time.
+        _low_contours_tried = True
+        logger.warning("Contours start after z%d — tracing the zooms before", _contour_min_zoom())
+        if PARALLEL:
+            _in_child(_trace_missing_contour_zooms, str(dem), str(contours))
+        else:
+            _trace_missing_contour_zooms(str(dem), str(contours))
 
 
 #: The overlay parts a re-merge of master_overlay last failed on, if it did.
 _remerge_failed: tuple | None = None
+#: Whether this process has traced the contour zooms an older install lacks.
+_low_contours_tried = False
 
 
 def _remerge_overlay() -> None:
@@ -1050,6 +1061,41 @@ def _retrace_contours(dem: str, contours: str) -> None:
     from app.services.contour_generator import build_contours_pmtiles
     build_contours_pmtiles(Path(dem), Path(contours))
     map_store.write_reload_trigger()
+
+
+def _contour_min_zoom() -> int:
+    from app.services.contour_generator import CONTOUR_MIN_ZOOM
+    return CONTOUR_MIN_ZOOM
+
+
+def _contour_zooms_missing(contours: Path) -> bool:
+    """Whether the contours were traced from a later zoom than they start at
+    now (CONTOUR_MIN_ZOOM moved down), as every install's were before z8."""
+    if not contours.exists():
+        return False
+    try:
+        return int(tile_archives.header(contours).get("min_zoom", 0)) > _contour_min_zoom()
+    except Exception:
+        logger.exception("Reading the contours' header failed")
+        return False
+
+
+def _trace_missing_contour_zooms(dem: str, contours: str) -> None:
+    """Trace only the zooms an older install's contours lack and merge them
+    in: the rest are what a whole retrace would make again, and a whole
+    retrace of a large server takes hours where the low zooms take minutes
+    (each zoom down is a quarter of the tiles of the one above)."""
+    from app.services.contour_generator import build_contours_pmtiles
+    first = int(tile_archives.header(Path(contours)).get("min_zoom", 0))
+    part = Path(contours).with_name("contours-low.pmtiles")
+    part.unlink(missing_ok=True)
+    try:
+        build_contours_pmtiles(Path(dem), part, min_zoom=_contour_min_zoom(), max_zoom=first - 1)
+        if part.exists():
+            map_store.publish(map_store.MASTER_CONTOURS, part)
+            map_store.write_reload_trigger()
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def wait_idle(timeout: float = 30.0) -> bool:

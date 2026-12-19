@@ -40,7 +40,9 @@ var Sources = []Source{
 	// z4-5 until its area is rebuilt (OVERLAY_VERSION), and it is drawn.
 	{"master_overlay", "ov_", 4, 15},
 	{"master_routes", "rt_", 3, 12},
-	{"master_contours", "ct_", 9, 12},
+	// From z8, not the Python's z9: contours are traced from z8 now
+	// (contour_generator.CONTOUR_MIN_ZOOM; spec §11).
+	{"master_contours", "ct_", 8, 12},
 	{"master_pois", "po_", 4, 13},
 	{"master_publiclands", "pl_", 4, 12},
 }

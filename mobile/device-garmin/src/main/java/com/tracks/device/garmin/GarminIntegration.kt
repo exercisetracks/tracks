@@ -1187,6 +1187,19 @@ class GarminIntegration(private val context: Context) : DeviceIntegration {
     }
 
     /**
+     * Send a newer build of an app the watch already has, leaving the old copy
+     * in place for the watch to replace.
+     *
+     * Not [installWatchApp]: that arms the phone's answer with the music
+     * login, for an app that has none yet. An update keeps the account it
+     * has, so it is not a reason to open that window (see
+     * [WatchAppConfig.ARMED_FOR_MS] for why the window is short).
+     */
+    suspend fun updateWatchApp(filename: String, bytes: ByteArray) {
+        pushFile(folder = "GARMIN/APPS", filename = filename, bytes = bytes, lastInBatch = true)
+    }
+
+    /**
      * Tell this phone what to answer when the watch app asks who it belongs to,
      * and which server the proxy may reach on its behalf.
      *
@@ -1210,8 +1223,11 @@ class GarminIntegration(private val context: Context) : DeviceIntegration {
      * One Connect IQ app the watch has installed. [type] is Garmin's own app
      * type number (7 = audio content provider, which is what Tracks Music is);
      * [id] is the opaque handle the watch names it by, needed to delete it.
+     * [fileSize] is the size the watch gives for the app's file, when it
+     * gives one: the phone's fallback for telling an old Tracks Music from
+     * the one it carries, for a copy too old to say its build.
      */
-    data class InstalledApp(val id: ByteArray, val name: String, val type: Int) {
+    data class InstalledApp(val id: ByteArray, val name: String, val type: Int, val fileSize: Long? = null) {
         val isAudioProvider: Boolean get() = type == AUDIO_CONTENT_PROVIDER
         /** Our own music app, as the watch lists it. */
         val isTracksMusic: Boolean get() = isAudioProvider && name.startsWith("Tracks")
@@ -1242,7 +1258,20 @@ class GarminIntegration(private val context: Context) : DeviceIntegration {
             support.requestInstalledApps(GdiInstalledAppsService.InstalledAppsService.AppType.AUDIO_CONTENT_PROVIDER)
             return withTimeout(APP_LIST_TIMEOUT_MS) { result.await() }
                 .filter { isManageableApp(it) }
-                .map { InstalledApp(it.storeAppId.toByteArray(), it.name, it.type.number) }
+                .onEach {
+                    // What the watch says about each, so the size (and the
+                    // version, which a side-loaded app may not have) can be
+                    // checked against a real watch's logs.
+                    Log.i(TAG, "watch app ${it.name}: type ${it.type.number}, " +
+                        "version ${if (it.hasVersion()) it.version else "-"}, " +
+                        "size ${if (it.hasFileSize()) it.fileSize else "-"}")
+                }
+                .map {
+                    InstalledApp(
+                        it.storeAppId.toByteArray(), it.name, it.type.number,
+                        fileSize = if (it.hasFileSize()) it.fileSize else null,
+                    )
+                }
         } catch (e: TimeoutCancellationException) {
             throw IllegalStateException("The watch did not answer with its app list")
         } finally {

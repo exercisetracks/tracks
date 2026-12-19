@@ -12,7 +12,9 @@ into the sections hikers know, and how both clients draw a trail's emblem.
 
 | Piece | File |
 |---|---|
-| The list of famous trails, their stops and colours | `backend/app/services/trail_registry.py` |
+| The famous trails, one file per region, and how to add one | `backend/app/services/long_trails/` (its `README.md`) |
+| What each field of a trail means | `backend/app/services/long_trails/model.py` |
+| The regions joined into one list, in order | `backend/app/services/trail_registry.py` |
 | Cutting a trail at its stops | `backend/app/services/trail_segments.py` |
 | The build: fetch, merge, cut, tile, index | `backend/app/services/global_routes.py`, `route_hierarchy.py` |
 | A trail's identity in the tiles (`trail_id`, `color`, `abbr`) | `backend/app/services/route_registry.py` |
@@ -103,26 +105,21 @@ snapped far from the line, and the alternates. A section under 3/4 or over 4/3
 of its official length usually means a boundary is on the wrong side of a
 junction. The build logs the same warning.
 
-## Adding a trail
+## Adding or removing a trail
 
-1. Check that OSM has it, and under what name: the names its relations use
-   decide the regex. Avoid patterns that catch other routes: `GR ?5([^0-9]|$)`,
-   not `GR ?5`.
-2. Add a `Trail(...)` to `TRAILS` in its region. The `id` is permanent: it
-   names the trail's index file, its logo and its identity in the tiles. A
-   name that also belongs to another trail somewhere else (Foothills, Highline)
-   is told apart by `bbox`.
-3. Look up its relation ids, which writes them to `trail_osm.json`:
+The step-by-step is beside the trails, in
+[backend/app/services/long_trails/README.md](../backend/app/services/long_trails/README.md):
+a `Trail(...)` line in its region's file, `app.scripts.trail_ids` for its
+relation ids, and the registry tests, whose failures say what to change.
+`model.py` there explains every field.
 
-       docker exec -e PYTHONPATH=/app -w /app backend \
-           python -m app.scripts.trail_ids <trail id>
+Order matters: a route is drawn as the first trail whose pattern takes its
+name, region by region in `long_trails.REGIONS`, and within a region in file
+order. `test_every_trail_is_found_by_its_own_name_in_its_own_box` fails when
+an earlier trail takes a later one's name.
 
-   It prints a trail with more than three top relations: usually feeder
-   paths that a narrower `regex` or an `exclude` should leave out. Without
-   ids the trail is still built, by name, only more slowly.
-4. `tests/test_services/test_trail_registry.py` checks that the id is a slug,
-   that the trail is found by its own name, and that no other trail's pattern
-   takes it first.
+A registry change does not rebuild anything by itself: servers pick it up
+at their next monthly build, or at startup when `ROUTES_FORMAT` is raised.
 
 ## Logos
 

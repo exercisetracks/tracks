@@ -116,14 +116,27 @@ internal data class LandPiece(
 )
 
 /**
+ * Designations drawn over the land that manages them, innermost first: a
+ * wilderness lies in a national forest or park (or a recreation area), and a
+ * monument or recreation area in a forest. Every other type is a managing
+ * unit, ranked after these. The web's NESTED_TYPES, in the same order.
+ */
+private val NESTED_TYPES = listOf("Wilderness Area", "National Monument", "National Recreation Area")
+
+private fun nestRank(type: String?): Int = NESTED_TYPES.indexOf(type).let { if (it < 0) NESTED_TYPES.size else it }
+
+/**
  * The land under a tap, as the web's `publicLandAt` reads it: every named
  * area, most specific first, so a wilderness inside a national forest names
- * both. Smaller areas are graded to show from a higher zoom, so `min_zoom`,
- * highest first, puts the inner one first. An unnamed piece (land known only
- * by its owner) is used only when nothing under the tap has a name.
+ * both. What kind of area it is decides first ([NESTED_TYPES]), and only then
+ * size: `min_zoom` is graded per connected piece, so a wilderness that spans
+ * several forests outgrades the piece of forest under the tap and was listed
+ * as if the forest lay inside it. Between areas of one kind, the smaller
+ * (higher `min_zoom`) is the inner one. An unnamed piece (land known only by
+ * its owner) is used only when nothing under the tap has a name.
  */
 internal fun publicLandAt(pieces: List<LandPiece>): List<LandPiece> {
-    val byInner = pieces.sortedByDescending { it.minZoom }
+    val byInner = pieces.sortedWith(compareBy<LandPiece> { nestRank(it.type) }.thenByDescending { it.minZoom })
     return byInner.filter { it.name != null }.distinctBy { it.name }.ifEmpty { byInner.take(1) }
 }
 

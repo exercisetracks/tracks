@@ -21,7 +21,7 @@ tiles under it and any number of them sit side by side on a phone.
 |---|---|---|
 | `basemap` | 8-15 | planet_basemap z8-12 + master_basemap_detail z13-15 |
 | `overlay` | 8-15 | master_overlay |
-| `contours` | 9-12 | master_contours |
+| `contours` | 8-12 | master_contours |
 | `dem` | 6-12 | planet_dem_z7 z6-7 (the cell's parents) + master_dem z8-12 |
 | `pois` | 8-13 | master_pois (poi_tiles): the map's places, ranked |
 | `publiclands` | 8-12 | master_publiclands: the public lands around the areas (map_store) |
@@ -74,6 +74,7 @@ from pathlib import Path
 
 from app.config import settings
 from app.services import map_store, region_registry, tile_archives
+from app.services.contour_generator.constants import CONTOUR_MIN_ZOOM
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +157,10 @@ def cell_version(layer: str, x: int, y: int, areas: list[dict]) -> str:
         parts.append(_file_identity(_planet("planet_basemap")))
     if layer == "dem":
         parts.append(_file_identity(_planet("planet_dem_z7")))
+    if layer == "contours":
+        # A pack cut while contours started at z9 lacks z8; the first zoom in
+        # the version sends phones the pack with it.
+        parts.append(f"from-z{CONTOUR_MIN_ZOOM}")
     if layer == "pois":
         parts.append(_poi_identity(x, y))
     if layer == "search":
@@ -344,7 +349,7 @@ def _cell_sources(layer: str) -> list[tuple[Path, int, int]]:
         "basemap": [(_planet("planet_basemap"), 8, 12),
                     (map_store.master_path(map_store.MASTER_BASEMAP), 13, 15)],
         "overlay": [(map_store.master_path(map_store.MASTER_OVERLAY), 8, 15)],
-        "contours": [(map_store.master_path(map_store.MASTER_CONTOURS), 9, 12)],
+        "contours": [(map_store.master_path(map_store.MASTER_CONTOURS), CONTOUR_MIN_ZOOM, 12)],
         "dem": [(_planet("planet_dem_z7"), 6, 7),
                 (map_store.master_path(map_store.MASTER_DEM), 8, 12)],
         "pois": [(_planet("master_pois"), 8, 13)],

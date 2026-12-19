@@ -116,14 +116,18 @@ def test_features_to_ndjson_trims_only_an_overlay_layer(tmp_path):
 
 def test_public_land_keeps_its_label_z(tmp_path):
     """A centre label's name shows from its `label_z`. Trimmed off, every name
-    would wait for the style's z11 fall-back."""
+    would wait for the style's z11 fall-back. Each is in the tiles from the
+    zoom its fade starts at (overlay_min_zoom), the big forest's added names
+    as well as its first."""
     groups = {("forest", "National Forest", "public", "A Forest"): [4, [box(10.0, 45.0, 10.6, 45.5)]]}
     out = tmp_path / "landuse.ndjson"
     tw.features_to_ndjson(landuse_builder.dissolve_groups(groups), out, layer="landuse")
     written = [json.loads(line) for line in out.read_text().splitlines()]
     assert written and not any("region" in f["properties"] for f in written)
-    [label] = [f for f in written if f["properties"].get("label") == 1]
-    assert label["properties"]["label_z"] == label["tippecanoe"]["minzoom"]
+    labels = [f for f in written if f["properties"].get("label") == 1]
+    assert len(labels) > 1
+    assert all(tw.overlay_min_zoom("landuse", f["properties"]["label_z"]) == f["tippecanoe"]["minzoom"]
+               for f in labels)
 
 
 @pytest.mark.skipif(shutil.which("tippecanoe") is None, reason="tippecanoe not installed")

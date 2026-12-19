@@ -21,6 +21,23 @@ describe('the public land at a click', () => {
     expect(land.name).toBe('Example Wilderness');
   });
 
+  it('puts a wilderness inside the forest even when the forest piece is smaller', () => {
+    // A wilderness spanning several forests is graded as one large piece,
+    // and the forest piece under the click as a small one: ordered by size,
+    // the card read "<forest> · in <wilderness>".
+    const bigWild = { ...wild, min_zoom: 4 };
+    const forestPiece = { ...forest, min_zoom: 9 };
+    const land = publicLandAt([forestPiece, bigWild]);
+    expect(land.areas.map((a) => a.name)).toEqual(['Example Wilderness', 'Example National Forest']);
+    expect(land.type).toBe('Wilderness Area');
+  });
+
+  it('puts a monument or recreation area inside the forest, and a wilderness inside those', () => {
+    const nra = { name: 'Example Recreation Area', land_type: 'National Recreation Area', ownership: 'USFS', min_zoom: 4 };
+    const land = publicLandAt([{ ...forest, min_zoom: 9 }, nra, { ...wild, min_zoom: 4 }]);
+    expect(land.areas.map((a) => a.name)).toEqual(['Example Wilderness', 'Example Recreation Area', 'Example National Forest']);
+  });
+
   it('still gives the type and owner of land with no name', () => {
     const land = publicLandAt([blm]);
     expect(land).toEqual({ name: null, type: 'BLM public land', ownership: 'BLM', areas: [] });

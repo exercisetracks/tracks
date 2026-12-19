@@ -12,7 +12,7 @@ import json
 import math
 
 import pytest
-from shapely.geometry import LineString, Point, box, mapping, shape
+from shapely.geometry import LineString, Point, Polygon, box, mapping, shape
 
 from app.config import settings
 from app.services import landuse_builder, landuse_labels, map_store, osm_source, poi_builder, tippecanoe_writer
@@ -50,11 +50,31 @@ def _dissolve(*parcels):
 
 
 def _polygons(feats):
-    return [(g, p, mz) for g, p, mz in feats if g.geom_type != "Point"]
+    return [(g, p, mz) for g, p, mz in feats if g.geom_type in ("Polygon", "MultiPolygon")]
+
+
+def _lines(feats):
+    return [(g, p, mz) for g, p, mz in feats if g.geom_type in ("LineString", "MultiLineString")]
 
 
 def _labels(feats):
     return [(g, p, mz) for g, p, mz in feats if p.get("label") == 1]
+
+
+def _first_labels(feats):
+    """Each area's ranked name: its first label point, ahead of the ones added
+    further in (written after it, and never at an earlier zoom)."""
+    first: dict = {}
+    for g, p, mz in _labels(feats):
+        if p["name"] not in first or p["label_z"] < first[p["name"]][1]["label_z"]:
+            first[p["name"]] = (g, p, mz)
+    return list(first.values())
+
+
+def _px_apart(a, b, z):
+    """How far apart two points are on screen at zoom `z` (512 px tiles)."""
+    wa, wb = landuse_builder._to_world(a), landuse_builder._to_world(b)
+    return wa.distance(wb) * 512 * 2 ** z
 
 
 def _edges(feats, host=False):
@@ -219,12 +239,12 @@ def test_tribal_and_military_land_keep_their_later_floor(tags):
     {"leisure": "nature_reserve", "name": "Example Preserve"},
     {"leisure": "nature_reserve", "name": "Example Preserve", "ownership": "private"},
 ])
-@pytest.mark.parametrize("km2,zoom", [(5000, 7), (40, 7), (5, 7), (2, 9), (0.1, 11)])
+@pytest.mark.parametrize("km2,zoom", [(5000, 7), (40, 8), (5, 9), (2, 10), (0.1, 11)])
 def test_nature_reserves_are_graded_from_z7(tags, km2, zoom):
     """The maintainer asked for nature reserves sooner: from z9 they came in
     long after the forests around them. A large one now shows from z7, and the
-    area grade still keeps a pocket park back, since "nature reserve" tags
-    anything down to one."""
+    area grade still keeps the smaller ones back, since "nature reserve" tags
+    anything down to a pocket park."""
     [(_, props, mz)] = _polygons(_dissolve((tags, _square(10.0, 40.0, km2))))
     assert props["min_zoom"] == mz == zoom
 
@@ -250,7 +270,7 @@ def test_each_part_of_an_area_is_graded_by_its_own_size():
     zoom and was drawn as a speck at overview; each part now has its own."""
     feats = _dissolve((FOREST, _square(10.0, 45.0, 3000)), (FOREST, box(10.8, 45.0, 10.81, 45.01)))
     polygons = sorted(_polygons(feats), key=lambda f: f[2])
-    assert [(p["min_zoom"], mz) for _, p, mz in polygons] == [(4, 4), (9, 9)]
+    assert [(p["min_zoom"], mz) for _, p, mz in polygons] == [(4, 4), (10, 10)]
     assert polygons[0][0].area > polygons[1][0].area
 
 
@@ -267,7 +287,7 @@ def test_the_centre_label_sits_in_the_largest_part_and_takes_its_zoom():
     """The name belongs to the part it is printed in: taking the area's best
     grade, it would float over empty ground before its part is drawn."""
     big, scrap = _square(10.0, 45.0, 500), box(10.8, 45.0, 10.81, 45.01)
-    [(point, props, mz)] = _labels(_dissolve((FOREST, big), (FOREST, scrap)))
+    [(point, props, mz)] = _first_labels(_dissolve((FOREST, big), (FOREST, scrap)))
     assert big.contains(point)
     assert props["min_zoom"] == 5
     # With nothing beside it, the name shows from its part's grade; the
@@ -283,9 +303,139 @@ def test_edge_points_are_only_in_the_tiles_that_draw_them():
     own, hosts = _edges(feats), _edges(feats, host=True)
     assert own and hosts
     # Each still carries its part's grade; only its tile minzoom moves.
-    assert {p["min_zoom"] for _, p, _ in own} == {4, 6}
+    assert {p["min_zoom"] for _, p, _ in own} == {4, 8}
     tile_zooms = {tippecanoe_writer.overlay_min_zoom("landuse", mz, 12) for _, _, mz in own + hosts}
     assert tile_zooms == {landuse_builder._EDGE_MIN_ZOOM} == {12}
+
+
+@pytest.mark.parametrize("km2,zoom", [(150, 6), (30, 8), (5, 9), (1, 10), (0.2, 11)])
+def test_small_parcels_wait_until_they_are_a_mark_worth_reading(km2, zoom):
+    """At z7 a 4 km² parcel was a 3 px fleck, and a region's small state and
+    BLM pieces came in as confetti over the forests around them."""
+    [(_, props, mz)] = _polygons(_dissolve((FOREST, _square(10.0, 40.0, km2))))
+    assert props["min_zoom"] == mz == zoom
+
+
+# ── Edges ────────────────────────────────────────────────────────────────────
+
+def test_two_forests_side_by_side_draw_no_line_between_them():
+    """Each area's own outline drew every seam: two forests that touch, an
+    area split by its mappers. Zoomed out, the seams were most of the ink on
+    the map; an edge is now drawn only where the kind of land changes."""
+    west = dict(FOREST, name="Example West Forest")
+    east = dict(FOREST, name="Example East Forest")
+    feats = _dissolve((west, box(10.0, 45.0, 10.5, 45.5)), (east, box(10.5, 45.0, 11.0, 45.5)))
+    [(line, props, _)] = _lines(feats)
+    assert props["cat"] == "forest" and props["edge"] == 1
+    # The outer ring of both together, 1 + 0.5 + 1 + 0.5 degrees: not the shared side.
+    assert line.length == pytest.approx(3.0, rel=1e-6)
+
+
+def test_a_wilderness_inside_a_forest_keeps_its_own_edge():
+    """A wilderness is another kind of land, and where it ends is worth a line."""
+    feats = _dissolve((FOREST, _square(10.0, 45.0, 3000)), (WILDERNESS, _square(10.0, 45.0, 500)))
+    assert sorted(p["cat"] for _, p, _ in _lines(feats)) == ["forest", "wilderness"]
+
+
+def test_an_inholding_is_edged_only_once_it_is_big_enough_to_read():
+    """A forest's private inholdings are holes in it; edged from the forest's
+    own grade, they made its outline into lace at overview."""
+    forest = _square(10.0, 45.0, 3000).difference(_square(10.0, 45.0, 1))
+    lines = sorted(_lines(_dissolve((FOREST, forest))), key=lambda f: f[2])
+    assert [mz for _, _, mz in lines] == [4, 10]
+    assert lines[1][0].length < lines[0][0].length
+
+
+# ── Where names are printed ──────────────────────────────────────────────────
+
+def _ring(km2_outer=2000, km2_hole=1200):
+    return _square(10.0, 45.0, km2_outer).difference(_square(10.0, 45.0, km2_hole))
+
+
+def test_a_ring_shaped_forest_is_named_on_its_ring_not_in_its_hole():
+    """A forest around a valley of private land has its middle in the valley;
+    every one of its names has to be printed on the forest itself."""
+    ring = _ring()
+    labels = _labels(_dissolve((FOREST, ring)))
+    assert labels and all(ring.contains(g) for g, _, _ in labels)
+
+
+def test_the_name_sits_where_the_area_is_widest():
+    """A forest of a broad block and a long thin arm: a point merely inside it
+    can land in the arm, where the name spills over both edges. The name goes
+    where it has the most room, deep in the block."""
+    block = _square(10.0, 45.0, 400)
+    arm = box(block.bounds[2], 44.99, block.bounds[2] + 0.8, 45.01)
+    forest = block.union(arm)
+    [(point, _, _)] = _first_labels(_dissolve((FOREST, forest)))
+    room = forest.exterior.distance(point)
+    assert block.contains(point) and room > 0.9 * block.exterior.distance(block.centroid)
+
+
+def test_a_big_areas_names_stay_a_screen_apart_at_every_zoom():
+    """Zoomed in on a big forest, a name shows wherever the first is off
+    screen, but never two of one area's names on one desktop screen: from
+    halfway through its fade-in, every name is LABEL_SPACING_PX from the rest."""
+    labels = _labels(_dissolve((FOREST, _square(10.0, 45.0, 5000))))
+    assert len(labels) > 4
+    for z in range(landuse_builder.LABEL_Z_MIN, landuse_builder.LABEL_Z_MAX + 1):
+        shown = [g for g, p, _ in labels if p["label_z"] <= z]
+        for i, a in enumerate(shown):
+            for b in shown[i + 1:]:
+                assert _px_apart(a, b, z - 0.5) >= landuse_builder.LABEL_SPACING_PX - 1e-6
+
+
+def test_an_added_name_is_printed_only_where_it_fits_inside():
+    """A name is added at a point only from the zoom where that point is
+    LABEL_CLEAR_PX inside the area, so the ring's names wait for the zoom where
+    the ring is wide enough on screen to hold them."""
+    ring = _ring()
+    first, *more = sorted(_labels(_dissolve((FOREST, ring))), key=lambda l: l[1]["label_z"])
+    assert more
+    for g, p, mz in more:
+        clear = landuse_builder._to_world(ring).exterior.distance(landuse_builder._to_world(g))
+        clear = min(clear, *(landuse_builder._to_world(Polygon(h)).exterior.distance(landuse_builder._to_world(g))
+                             for h in ring.interiors))
+        assert clear * 512 * 2 ** p["label_z"] >= landuse_builder.LABEL_CLEAR_PX
+        assert p["label_z"] == mz >= first[1]["label_z"]
+
+
+def test_every_install_prints_an_areas_names_in_the_same_places():
+    """The names are baked into the master each server builds from its own
+    areas: one install with a forest and another with that forest and more
+    land elsewhere must print the forest's names at the same points and zooms,
+    or the map would differ from one install to the next."""
+    forest = (FOREST, _square(10.0, 45.0, 3000))
+    elsewhere = (dict(FOREST, name="Other Forest"), _square(14.0, 47.0, 3000))
+
+    def names(feats):
+        return sorted((round(g.x, 9), round(g.y, 9), p["label_z"])
+                      for g, p, _ in _labels(feats) if p["name"] == "Example Forest")
+
+    assert names(_dissolve(forest)) == names(_dissolve(elsewhere, forest)) != []
+
+
+
+def test_a_forests_names_keep_clear_of_the_wilderness_inside_it():
+    """A forest's ground takes in the wilderness within it, and its added
+    names were printed hard against the wilderness's own, two names touching.
+    Every added name keeps LABEL_APART_PX from the other area's names showing
+    at its zoom."""
+    feats = _dissolve((FOREST, _square(10.0, 45.0, 5000)), (WILDERNESS, _square(10.1, 45.05, 800)))
+    labels = _labels(feats)
+    firsts = {id(g) for g, _, _ in _first_labels(feats)}
+    names = {p["name"] for _, p, _ in labels}
+    assert names == {"Example Forest", "Example Wilderness"}
+    for g, p, _ in labels:
+        if id(g) in firsts:
+            continue
+        for og, op, _ in labels:
+            if op["name"] != p["name"] and op["label_z"] <= p["label_z"]:
+                assert _px_apart(g, og, p["label_z"]) >= landuse_builder.LABEL_APART_PX - 1e-6
+
+def test_a_small_area_keeps_its_one_name():
+    """An area that fits on a screen at its name's own zoom needs no other."""
+    assert len(_labels(_dissolve((FOREST, _square(10.0, 45.0, 20))))) == 1
 
 
 # ── Names ────────────────────────────────────────────────────────────────────
@@ -296,10 +446,10 @@ def test_a_name_beside_a_town_waits_for_room_beside_the_town_name(map_data):
     sits on the forest's label point, so the name never finds room and lands
     on the last zoom."""
     forest = [(mapping(_square(10.0, 45.0, 100)), FOREST)]   # grade 6: the city (z5) is up
-    [(_, props, _)] = _labels(landuse_builder.build_landuse_features(forest))
+    [(_, props, _)] = _first_labels(landuse_builder.build_landuse_features(forest))
     assert props["min_zoom"] == props["label_z"] == 6
     write_planet(map_data / landuse_labels.PLANET_BASEMAP, [(10.0, 45.0, CITY)], zooms=range(4, 11))
-    [(_, props, mz)] = _labels(landuse_builder.build_landuse_features(forest))
+    [(_, props, mz)] = _first_labels(landuse_builder.build_landuse_features(forest))
     assert props["min_zoom"] == 6 and props["label_z"] == mz == landuse_builder.LABEL_Z_MAX
 
 
@@ -309,8 +459,8 @@ def test_names_are_ranked_against_every_other_area_of_the_build():
     each other; ranked together, the larger area's name shows first."""
     feats = _dissolve((dict(FOREST, name="Big Forest"), _square(10.0, 45.0, 120)),
                       (dict(FOREST, name="Small Forest"), _square(10.15, 45.0, 100)))
-    zooms = {p["name"]: p["label_z"] for _, p, _ in _labels(feats)}
-    assert {p["min_zoom"] for _, p, _ in _labels(feats)} == {6}
+    zooms = {p["name"]: p["label_z"] for _, p, _ in _first_labels(feats)}
+    assert {p["min_zoom"] for _, p, _ in _first_labels(feats)} == {6}
     assert zooms["Big Forest"] == 6 and zooms["Small Forest"] > 6
 
 

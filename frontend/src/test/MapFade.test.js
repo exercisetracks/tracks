@@ -357,7 +357,9 @@ describe('the style fades everything in', () => {
       ['publiclands_pack_labels', 'text-opacity', { label: 1, name: 'A', label_z: 8 }, 8, 1, 0.2],
       // The wash is light by design (publiclands.js), about 0.14 at z8.
       ['publiclands_pack_fill', 'fill-opacity', { cat: 'forest', min_zoom: 8 }, 8, 3, 0.1],
-      ['publiclands_pack_outline', 'line-opacity', { cat: 'forest', min_zoom: 8 }, 8, 3, 0.2],
+      // Edges are lines, and come in from z8.5 (publiclands.js): a z10 one is
+      // carried by the z9 tiles at nothing, and is on its way at z10.
+      ['publiclands_pack_outline', 'line-opacity', { cat: 'forest', edge: 1, min_zoom: 10 }, 10, 2, 0.2],
       ['labels_place_locality', 'text-opacity', { kind: 'locality', name: 'A', min_zoom: 8 }, 8, 1, 0.2],
     ];
     for (const [id, prop, properties, grade, type, whole] of cases) {

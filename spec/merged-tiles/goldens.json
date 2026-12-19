@@ -245,7 +245,7 @@
    ]
   },
   {
-   "name": "z8 planet, overlay and routes, both with water",
+   "name": "z8 planet, overlay and routes, both with water, and contours at their first zoom",
    "request": {
     "z": 8,
     "x": 128,
@@ -260,7 +260,7 @@
     "content-type": "application/vnd.mapbox-vector-tile",
     "vary": "Origin"
    },
-   "body_sha256": "3e28a67bb17da04921c1d38f8cbd58eeab9d75938ed45d667c1ecbd64da3b695",
+   "body_sha256": "d7a76055cf549f09e06a5ff20c235cb5e7d2f1015fa79dd516f5327abda38159",
    "layers": [
     {
      "name": "roads",
@@ -305,11 +305,22 @@
      ],
      "how": "passthrough",
      "archive": "master_routes"
+    },
+    {
+     "name": "ct_contours",
+     "version": 2,
+     "extent": 4096,
+     "layer_sha256": "2bd321d7c42b4ff32f86ada714adcd3512e09ef6716487a81f7e6830180776e9",
+     "features": [
+      {"id": null, "type": "LineString", "geometry": [[[0, 2000], [4096, 2100]]], "properties": {"ele": 1000, "idx": false}, "property_types": {"ele": "int_value", "idx": "bool_value"}}
+     ],
+     "how": "passthrough",
+     "archive": "master_contours"
     }
    ]
   },
   {
-   "name": "z9 contours only (their first zoom)",
+   "name": "z9 contours only",
    "request": {
     "z": 9,
     "x": 256,

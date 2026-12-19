@@ -39,6 +39,7 @@ from .builder import (
     build_contours_pmtiles,
 )
 from .constants import (
+    CONTOUR_MIN_ZOOM,
     CONTOUR_PAD_PX,
     INDEX_EVERY,
     INTERVAL_FT,
@@ -61,6 +62,7 @@ __all__ = [
     "MVT_EXTENT",
     "TILE_PX",
     "PX_TO_MVT",
+    "CONTOUR_MIN_ZOOM",
     "CONTOUR_PAD_PX",
     "INTERVAL_FT",
     "INDEX_EVERY",

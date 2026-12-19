@@ -440,7 +440,7 @@ Nothing checks free space before a build, though the estimate is known. Failed `
 |---|---|---|
 | `basemap` | z8–15 | z8–12 from `planet_basemap`, z13–15 from `master_basemap_detail` |
 | `overlay` | z8–15 | `master_overlay`, already seam-joined, so cells need no join |
-| `contours` | z9–12 | `master_contours` |
+| `contours` | z8–12 | `master_contours` |
 | `dem` | z8–12 | `master_dem` |
 | `poi` | — | `poi_search` rows for the cell, as SQLite with FTS: small, searchable offline, no growing JSON |
 | `routing` | — | Keep BRouter's 5° `rd5` files as their own layer, referenced by the cells that need them |

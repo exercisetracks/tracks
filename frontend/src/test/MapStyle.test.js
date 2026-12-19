@@ -213,7 +213,9 @@ describe('buildStyle', () => {
     const sources = buildSources();
     expect(sources.contours.type).toBe('vector');
     expect(sources.contours.tiles[0]).toMatch(/^\/api\/tiles\/master_contours\/\{z\}\/\{x\}\/\{y\}\.mvt/);
-    expect(sources.contours.minzoom).toBe(9);
+    // The archive's first zoom (backend CONTOUR_MIN_ZOOM): one later and its
+    // z8 tiles would never be asked for.
+    expect(sources.contours.minzoom).toBe(8);
     expect(sources.contours.maxzoom).toBe(12);
   });
 
@@ -223,6 +225,13 @@ describe('buildStyle', () => {
     expect(ids).toContain('contours_index');
     expect(ids).toContain('contours_intermediate');
     expect(ids).toContain('contours_labels');
+  });
+
+  it('contour lines start with their archive, at z8', () => {
+    const style = buildStyle();
+    for (const id of ['contours_index', 'contours_intermediate']) {
+      expect(style.layers.find(l => l.id === id).minzoom).toBe(buildSources().contours.minzoom);
+    }
   });
 });
 
@@ -469,7 +478,7 @@ describe('public lands from the pack', () => {
     it('closes in on a soft band in the category hue', () => {
       // 40% of the way from a forest's deep edge (#2A4C16) to its wash.
       const c = paintAt(band, 'line-color', 14, forest);
-      expect([c.r, c.g, c.b].map((v) => Math.round(v * 255))).toEqual([0x58, 0x7f, 0x40]);
+      expect([c.r, c.g, c.b].map((v) => Math.round(v * 255))).toEqual([0x51, 0x7d, 0x3e]);
     });
 
     // The wash lies over the hillshade (index.js). Strong enough to hide the

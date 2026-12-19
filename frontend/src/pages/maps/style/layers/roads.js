@@ -153,7 +153,10 @@ export function buildRoads() {
       minzoom: 3,
       paint: {
         "line-color": COLORS.roads.highwayCasing,
-        "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 3, 0, 5, 2.0, 10, 3.6, 13, 5, 16, 11],
+        "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 3, 0, 5, 1.3, 8, 2.2, 10, 3.6, 13, 5, 16, 11],
+        // Lighter far out, where the red-cased highways were the loudest
+        // thing over the land colours (2026-12-19); whole from z10.
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0.55, 8, 0.7, 10, 1],
       },
     },
     {

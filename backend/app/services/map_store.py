@@ -11,7 +11,7 @@ master archives that go-pmtiles serves, one file per layer:
 |---|---|---|
 | `master_basemap_detail` | z13-15 basemap | no |
 | `master_dem` | z8-12 terrain | no |
-| `master_contours` | z9-12 contour lines | no |
+| `master_contours` | z8-12 contour lines | no |
 | `master_overlay` | z6-15 trails, water, land, infra | yes: `regions/<id>/overlay*.pmtiles` |
 | `master_publiclands` | z4-12 public land | yes: `regions/<id>/parcels*.ndjson` |
 
@@ -275,7 +275,11 @@ PUBLICLANDS_MAX_ZOOM = 12
 #: area changed. Bump it when that code changes what the master holds.
 #: 2: features a zoom before their grade (FADE_LEAD); Park Service units are
 #: parks from z4.
-PUBLICLANDS_BUILD = 2
+#: 3: edges are lines where a category ends (landuse_builder._boundary_lines),
+#: and small parts are held back longer (_AREA_GRADES).
+#: 4: names at each part's pole of inaccessibility, and more across big areas
+#: (_more_label_points).
+PUBLICLANDS_BUILD = 4
 #: What the master was last built from (`_parcel_inputs`), beside it.
 _PUBLICLANDS_INPUTS = ".publiclands-inputs"
 #: Inputs a rebuild failed on, in this process: not tried again every pass.

@@ -29,7 +29,7 @@ from pmtiles.reader import MmapSource, Reader, all_tiles
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import write as pmtiles_write
 
-from .constants import CONTOUR_PAD_PX, INTERVAL_FT, TILE_PX, logger
+from .constants import CONTOUR_MIN_ZOOM, CONTOUR_PAD_PX, INTERVAL_FT, TILE_PX, logger
 from .contours import _generate_mvt_features
 from .dem import CachedReader, _decode_terrarium, _decode_tile, _padded_elevation
 from .mvt import encode_contours
@@ -124,7 +124,7 @@ def _worker_count(n_jobs: int) -> int:
 def build_contours_pmtiles(
     dem_path: str | Path,
     output_path: str | Path,
-    min_zoom: int = 9,
+    min_zoom: int = CONTOUR_MIN_ZOOM,
     max_zoom: int = 14,
     bbox: Sequence[float] | None = None,
     progress_cb=None,

@@ -39,7 +39,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 **Layer `landuse`:**
 - **Polygons:** `cat`, `land_type`, `ownership`, `name` (when named), `min_zoom`.
-- **Centre label points** (`label=1`): the polygon attributes plus `label_z`, the zoom from which the name shows, from 4 to 14.
+- **Edge lines:** `cat` and `min_zoom`, where one category of land ends (`landuse_builder._boundary_lines`). Seams between areas of one category are not drawn.
+- **Centre label points** (`label=1`): the polygon attributes plus `label_z`, the zoom from which the name shows, from 4 to 14. See "Where names are printed".
 - **Edge points** (`edge_label=1`): `bearing`, `side` and the polygon attributes, from z12.
 
 **A parcel file** is one GeoJSON Feature per line: `{"type": "Feature", "id": "<w|r><osm id>", "properties": <OSM tags>, "geometry": ...}`.
@@ -53,9 +54,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   |---|---|
   | z4 | 1,400 km² |
   | z5 | 350 km² |
-  | z6 | 40 km² |
-  | z7 | 4 km² |
-  | z9 | 0.8 km² |
+  | z6 | 100 km² |
+  | z8 | 20 km² |
+  | z9 | 4 km² |
+  | z10 | 0.8 km² |
   | z11 | anything smaller |
 
   The z4 and z5 grades are each about a 10 px square at their zoom.
@@ -73,9 +75,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - **The towns come from the basemap's `places` layer, not the extract.** Adding place nodes to the extract filter would make every install download its extracts again.
 - **The value** is the lowest zoom from which a label wins at every zoom above.
 - **A label point's tile minzoom** is `min(label_z, archive maxzoom)`.
-- **The style** fades a label in over the zoom after `label_z`. A point without `label_z` shows from z11.
+- **The style** fades a label in over the zoom before `label_z`, so it is whole at `label_z`. A point without `label_z` shows from z11.
 
 The runtime rankers this replaced cost the map heavily: the web's emptied its tile cache about ten times a scenario, and the phone's reloaded the overlay source at every camera idle. See [map-performance-audit.md](map-performance-audit.md), F1.
+
+## Where names are printed
+
+- **The first name** of an area sits in its largest part, at the part's pole of inaccessibility: the point farthest from every edge, found in Web Mercator so it is the most room on screen. A ring-shaped forest is named on its ring, and a forest with a thin arm is named in its broad part. It is ranked as above.
+- **More names** are added for a big area, so that zoomed in on it a name is still on screen once the first is not. They are baked into the master like the first and never move. Every install that has the area's parcels prints them at the same points: the candidates are a lattice aligned to the world, not to the area.
+- **How they are picked** (`landuse_builder._more_label_points`): zoom by zoom from the first name's `label_z` up to 14, the candidate farthest from every name already placed is taken while it is at least `LABEL_SPACING_PX` (1600 px) from all of them.
+  - The distance is measured halfway through the fade-in, half a zoom before `label_z`, so names drawn whole are about 2,260 px apart. A desktop never shows two names of one area at once. A phone may show none until it zooms further.
+  - Zooming in only adds names between those already showing.
+- **A name must fit inside.** A candidate counts only from the zoom at which it is `LABEL_CLEAR_PX` (60 px) inside its part, and never before its part's grade.
+- **Only the first name is ranked** against towns and other areas' names. The added ones come at zooms where towns are sparse, a screen apart.
+- **Edge labels are separate.** The names along boundaries from z12.5 are not counted against these.
 
 ## Classification fixes
 

@@ -246,13 +246,14 @@ export function buildSources(version = "") {
     },
     contours: {
       type: "vector",
-      // Archive contains z9–z12 tiles; z9 uses a sparse 1000 ft interval so the
-      // overview stays readable. minzoom must be 9 (not 10) or MapLibre never
-      // requests the z9 tiles and contours only begin at z10. maxzoom MUST match
+      // Archive contains z8–z12 tiles (backend contour_generator.CONTOUR_MIN_ZOOM);
+      // z8 uses a sparse 1000 ft interval and z9 500 ft so the overview stays
+      // readable. minzoom must be the archive's first zoom, or MapLibre never
+      // requests those tiles and contours begin a zoom late. maxzoom MUST match
       // the archive (12) so MapLibre overzooms z13-15 client-side — setting it to
       // 15 made it request non-existent z13-15 tiles (404 spam) and could drop
       // the overzoomed contour labels.
-      minzoom: 9,
+      minzoom: 8,
       maxzoom: 12,
       tiles: [`/api/tiles/master_contours/{z}/{x}/{y}.mvt${v}`],
       attribution: "",

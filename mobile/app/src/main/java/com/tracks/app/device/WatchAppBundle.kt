@@ -50,12 +50,23 @@ class WatchAppBundle(private val open: (String) -> InputStream) {
 
     private class Build(val name: String, val offset: Long, val length: Int, val sha256: String)
 
-    private class Index(val builds: Map<String, Build>, val products: Map<Int, String>)
+    private class Index(val builds: Map<String, Build>, val products: Map<Int, String>, val buildId: String?)
 
     private val index: Index? by lazy { readIndex() }
 
     /** How many watch models this app carries a build for. */
     val modelCount: Int get() = index?.builds?.size ?: 0
+
+    /**
+     * Which build of the watch app's source these are: the id `build.sh` gave
+     * them, which the app also reports to the phone (see [MusicAppUpdates]).
+     * Null for a bundle made before there were ids.
+     */
+    val buildId: String? get() = index?.buildId
+
+    /** The size of the build for [productNumber], without unpacking it. */
+    fun lengthFor(productNumber: Int): Int? =
+        index?.let { i -> i.products[productNumber]?.let { i.builds[it]?.length } }
 
     /** Whether there is a build for [productNumber], without unpacking anything. */
     fun supports(productNumber: Int): Boolean = index?.products?.containsKey(productNumber) == true
@@ -84,7 +95,8 @@ class WatchAppBundle(private val open: (String) -> InputStream) {
         val products = json.getJSONObject("products").let { o ->
             o.keys().asSequence().associate { it.toInt() to o.getString(it) }
         }
-        return Index(builds, products)
+        val buildId = if (json.isNull("build")) null else json.getString("build")
+        return Index(builds, products, buildId)
     }
 
     private fun extract(build: Build): ByteArray {

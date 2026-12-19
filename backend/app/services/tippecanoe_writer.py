@@ -180,7 +180,8 @@ OVERLAY_DROPPED: dict[str, dict[str, str]] = {
         "abbr": "the long-trail badges read the routes archive's own `abbr`",
     },
     "infra": {"bridge": "no infrastructure layer styles bridges"},
-    "landuse": {"boundary_host": "the label side is already baked into `side`"},
+    "landuse": {"boundary_host": "the label side is already baked into `side`",
+                "edge": "the outline layer picks the edge lines by geometry type"},
 }
 
 
