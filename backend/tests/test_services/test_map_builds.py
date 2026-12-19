@@ -571,6 +571,24 @@ class TestLostMasters:
         map_builds.recover_missing_masters()
         assert len(traced) == 1
 
+    def test_the_missing_contour_zooms_show_in_the_progress_pill(self, reg, phases, monkeypatch, tmp_path):
+        """The trace runs with no area downloading, so nothing showed while a
+        large server traced for minutes and the map looked finished."""
+        from app.services import contour_generator
+        from app.services import global_download_tracker as tracker_mod
+        monkeypatch.setattr(tracker_mod, "_STATE_FILE", tmp_path / "state.json")
+        self._traced_from(monkeypatch, 9)
+        seen = []
+
+        def build(dem, out, progress_cb=None, **k):
+            progress_cb(1, 4)
+            seen.append(tracker_mod.global_download_tracker.get_state("contours"))
+            Path(out).write_bytes(b"c")
+        monkeypatch.setattr(contour_generator, "build_contours_pmtiles", build)
+        map_builds.recover_missing_masters()
+        assert seen[0]["status"] == "downloading" and seen[0]["progress"] == 25.0
+        assert tracker_mod.global_download_tracker.get_state("contours")["status"] == "complete"
+
     def test_contours_from_z8_are_left_alone(self, reg, phases, monkeypatch):
         traced = self._traced_from(monkeypatch, 8)
         map_builds.recover_missing_masters()

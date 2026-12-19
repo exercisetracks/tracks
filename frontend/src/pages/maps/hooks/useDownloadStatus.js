@@ -18,7 +18,9 @@ import { api } from "../../../api/client";
 // the whole world's trails that takes an hour or more, and the map works
 // without it. Called "Setting up map data", it read as a map still not ready
 // long after it was.
-const OPTIONAL = { routes: "Adding long trails" };
+// Contours traced again at startup (missing, or an update that starts them a
+// zoom earlier) are the same: the map is drawn meanwhile.
+const OPTIONAL = { routes: "Adding long trails", contours: "Adding contours" };
 
 export function progressLabel(globalActive, regionMerging) {
   const required = globalActive.filter((d) => !OPTIONAL[d.id]);
