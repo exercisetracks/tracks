@@ -71,6 +71,11 @@ data class PlanUiState(
     val error: String? = null,
     /** A one-line confirmation ("Plan rebuilt — 84 workouts"). */
     val message: String? = null,
+    /**
+     * The last seven days' distance, for an active weekly-volume goal's
+     * progress bar (the web's: every sport, today and the six days before).
+     */
+    val weekKm: Double? = null,
 ) {
     /** The one active goal (the contract's read rule has already picked it). */
     val activeGoal: TrainingGoal? get() = goals.firstOrNull { it.isActive }
@@ -125,6 +130,12 @@ class PlanViewModel(private val container: AppContainer) : ViewModel() {
                 }.getOrNull()
             }.orEmpty()
             val linked = container.isLinked()
+            val weekKm = active?.takeIf { it.goalType == "volume_target" }?.let {
+                runCatching {
+                    LocalMetrics(container.library, container.sources)
+                        .summary(today.minusDays(6).toString())?.totalDistanceKm
+                }.getOrNull()
+            }
             val missingPlan = active?.takeIf { g ->
                 g.uid != null && g.uid !in autoBuilt && planning.isPlannable(g, today.civil()) &&
                     container.sources.replica.rows("plan").none { it.str("goal_uid") == g.uid && !it.isTombstone }
@@ -138,6 +149,7 @@ class PlanViewModel(private val container: AppContainer) : ViewModel() {
                     predicted = predicted,
                     gutTargets = gut,
                     linked = linked,
+                    weekKm = weekKm,
                 )
             }
             missingPlan?.let { autoBuilt += it.uid!!; rebuild() }
@@ -316,6 +328,9 @@ class PlanViewModel(private val container: AppContainer) : ViewModel() {
     /** Plan intensity (0.5–1.5): saved, then the plan rebuilt. Called when the slider is let go. */
     fun setIntensity(value: Double) = editPlanGoal(mapOf("plan_intensity" to value))
 
+    /** A fitness goal's ramp (CTL per week): saved, then the plan rebuilt. Called when the slider is let go. */
+    fun setRamp(value: Double) = editPlanGoal(mapOf("ctl_ramp_per_week" to value))
+
     private fun editPlanGoal(values: Map<String, Any?>) {
         val goal = _state.value.planGoal ?: return
         viewModelScope.launch {
@@ -373,6 +388,14 @@ class PlanViewModel(private val container: AppContainer) : ViewModel() {
     fun complete(goal: TrainingGoal) {
         viewModelScope.launch {
             planning.complete(goal.id, LocalDate.now().civil())
+            load()
+        }
+    }
+
+    /** Pause the active goal: no goal is active until one is activated again. */
+    fun deactivate(goal: TrainingGoal) {
+        viewModelScope.launch {
+            planning.deactivate(goal.id)
             load()
         }
     }
