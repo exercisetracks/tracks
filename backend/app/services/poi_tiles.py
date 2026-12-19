@@ -446,7 +446,19 @@ DEBOUNCE_S = 20.0
 
 
 def request_rebuild(delay_s: float = DEBOUNCE_S) -> None:
-    """Rebuild the archive in the background, soon."""
+    """Rebuild the archive in the background, soon.
+
+    Not from a child process (machine.run_in_child), where every area is
+    built: the thread would die with the child, usually before its debounce
+    was even up. Asked from there, this does nothing, and the parent asks
+    once the child is done (map_builds.run). Until that was so, the index
+    grew with every area and the archive stayed as it was: a server left the
+    places of every area added after its first one off the map, trailheads
+    and springs included, while search still found them.
+    """
+    from app.services import machine
+    if machine.IS_CHILD:
+        return
     global _running, _again
     with _lock:
         if _running:
@@ -473,6 +485,31 @@ def request_rebuild(delay_s: float = DEBOUNCE_S) -> None:
 
 
 def ensure_built() -> None:
-    """At startup: build the archive if there is none."""
+    """At startup: build the archive if there is none, or if the index has
+    places the archive was built without (see request_rebuild: a server
+    updated from a version that lost its rebuilds is put right here)."""
     if not path().exists():
         request_rebuild(delay_s=0)
+        return
+    db = SessionLocal()
+    try:
+        stale = _behind_index(db, path())
+    finally:
+        db.close()
+    if stale:
+        request_rebuild(delay_s=0)
+
+
+def _behind_index(db, archive: Path) -> bool:
+    """Whether a place went into the index after `archive` was written.
+
+    Natural Earth's towns are left out of the question: poi_indexer puts
+    them back at every start, so they are always newer than the archive and
+    never different from what it holds. Catches additions only: a place
+    removed leaves no time behind, and removals come with an area's
+    teardown, which asks for a rebuild itself.
+    """
+    newest = db.execute(text(
+        "SELECT max(created_at) FROM poi_search WHERE source IS DISTINCT FROM 'natural_earth'"
+    )).scalar()
+    return newest is not None and newest.timestamp() > archive.stat().st_mtime

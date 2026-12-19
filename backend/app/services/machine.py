@@ -101,6 +101,11 @@ def fits(nbytes: int, share: float = 0.75) -> bool:
 OOM_SCORE_ADJ = 800
 _PR_SET_PDEATHSIG = 1
 
+#: True inside a run_in_child process. Work handed to a background thread is
+#: lost there: the child exits when its function returns, and its threads with
+#: it. Code that would start one asks this first and leaves it to the parent.
+IS_CHILD = False
+
 
 def run_in_child(fn, *args, started=None) -> int:
     """Run module-level `fn(*args)` in a spawned child process and wait for
@@ -153,4 +158,6 @@ def _child_main(parent: int, fn, args) -> None:
     import logging as _logging
     _logging.basicConfig(level=_logging.INFO,
                          format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
+    global IS_CHILD
+    IS_CHILD = True
     fn(*args)

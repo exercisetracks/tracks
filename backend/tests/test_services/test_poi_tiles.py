@@ -2,7 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The map's places as tiles, ranked once on the server."""
 
-from app.services import poi_tiles
+import os
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import text
+
+from app.services import machine, poi_tiles
+
+# conftest stubs this for every test, so no test starts a real rebuild; the
+# real one, captured at import, before any fixture has run.
+_request_rebuild = poi_tiles.request_rebuild
 
 
 def _place(lng, lat, kind="peak", min_zoom=10, ele=None, name="x"):
@@ -50,3 +59,68 @@ def test_a_place_that_never_fits_is_left_out_of_the_tiles():
     assert poi_tiles._tile_min_zoom({"kind": "spring", "icon_zoom": poi_tiles.NEVER,
                                      "label_zoom": poi_tiles.NEVER}) == 10
     assert poi_tiles._tile_min_zoom({"kind": "peak", "icon_zoom": 16, "label_zoom": 15}) == poi_tiles.MAX_ZOOM
+
+
+class _Threads:
+    def __init__(self):
+        self.started = []
+
+    def __call__(self, target=None, **kw):
+        started = self.started
+
+        class T:
+            def start(self):
+                started.append(kw.get("name"))
+        return T()
+
+
+def test_a_child_process_leaves_the_rebuild_to_its_parent(monkeypatch):
+    """A rebuild asked inside an area's build process ran on a thread that
+    died with the process, before its debounce was up: the index grew with
+    every area and the map's places never did. Trailheads searchable but
+    drawn nowhere is what that looked like."""
+    threads = _Threads()
+    monkeypatch.setattr(poi_tiles.threading, "Thread", threads)
+    monkeypatch.setattr(poi_tiles, "_running", False)
+    monkeypatch.setattr(machine, "IS_CHILD", True)
+    _request_rebuild()
+    assert threads.started == []
+    monkeypatch.setattr(machine, "IS_CHILD", False)
+    _request_rebuild()
+    assert threads.started == ["poi-tiles"]
+
+
+def _indexed(db, source, at):
+    db.execute(text(
+        "INSERT INTO poi_search (name, kind, lat, lng, source, created_at) "
+        "VALUES ('Invented Trailhead', 'trailhead', 0.5, -140.5, :s, :at)"),
+        {"s": source, "at": at})
+
+
+def _archive(tmp_path, at):
+    f = tmp_path / "master_pois.pmtiles"
+    f.write_bytes(b"x")
+    os.utime(f, (at.timestamp(), at.timestamp()))
+    return f
+
+
+def test_an_archive_older_than_a_place_in_the_index_is_rebuilt(db, tmp_path):
+    """A server whose rebuilds were lost (above) is put right at its next
+    start, rather than only when another area happens to be added."""
+    now = datetime.now(timezone.utc)
+    archive = _archive(tmp_path, now - timedelta(days=3))
+    _indexed(db, "osm_poi", now - timedelta(days=4))
+    assert not poi_tiles._behind_index(db, archive)
+    _indexed(db, "osm_poi", now - timedelta(days=1))
+    assert poi_tiles._behind_index(db, archive)
+
+
+def test_towns_put_back_at_every_start_do_not_make_the_archive_stale(db, tmp_path):
+    """Natural Earth's towns are deleted and inserted again at each start;
+    counting them would rebuild the whole archive on every restart."""
+    now = datetime.now(timezone.utc)
+    archive = _archive(tmp_path, now - timedelta(days=3))
+    _indexed(db, "natural_earth", now)
+    assert not poi_tiles._behind_index(db, archive)
+    _indexed(db, None, now)
+    assert poi_tiles._behind_index(db, archive), "a place with no source still counts"

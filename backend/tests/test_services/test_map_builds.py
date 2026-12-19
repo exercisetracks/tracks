@@ -458,3 +458,18 @@ class TestCorners:
         assert key not in map_builds._index_failed
         assert (map_store.area_dir(1) / "ranges.version").exists()
 
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_an_area_built_in_a_child_has_its_places_drawn_by_the_parent(reg, monkeypatch, code):
+    """The child indexes the area's places but cannot rebuild the places
+    archive (a thread there dies with it), so the parent asks once it is
+    done; even after a failure, which may have come after the indexing."""
+    from app.services import poi_tiles
+    asked = []
+    monkeypatch.setattr(map_builds, "PARALLEL", True)
+    monkeypatch.setattr(map_builds, "_in_child", lambda fn, *a: code)
+    monkeypatch.setattr(poi_tiles, "request_rebuild", lambda *a, **kw: asked.append(1))
+    reg.add(1, "queued", (-141, 0, -140, 1))
+    map_builds.run(reg.rows[1])
+    assert asked == [1]

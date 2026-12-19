@@ -182,6 +182,12 @@ def run(job: dict) -> None:
         _run(job)
         return
     code = _in_child(_run, job)
+    # The child added this area's places to the index, or took them out, but
+    # could not rebuild the map's places from it (poi_tiles.request_rebuild).
+    # Asked whatever the outcome: a build that failed late may have indexed
+    # its places already, and a rebuild of an unchanged index moves no tiles.
+    from app.services import poi_tiles
+    poi_tiles.request_rebuild()
     if code == 0:
         return
     # The row is still in the state it was in, so the next pass of the queue
@@ -868,6 +874,11 @@ def backfill_area_indexes() -> None:
             logger.info("Area %s: indexing its %s", rid, name)
             ok = (_in_child(_backfill_one, name, rid, bbox) == 0) if PARALLEL \
                 else _index_area(name, rid, bbox)
+            if ok and name == "places":
+                # The basemap's places are drawn from the places archive too,
+                # which the child could not rebuild (see run).
+                from app.services import poi_tiles
+                poi_tiles.request_rebuild()
             if ok:
                 _index_failed.pop((name, rid), None)
             else:
