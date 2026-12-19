@@ -51,13 +51,21 @@ module TracksPairing {
     //! screens built for the old account know to rebuild themselves.
     var changed = false;
 
+    //! What the request tells the phone: which build this is (BuildId.mc), so
+    //! the phone can send a newer one. A query string on a GET; nothing at all
+    //! from a build with no id, which the phone takes to be an old one.
+    function params() as Lang.Dictionary or Null {
+        var build = TracksConfig.buildId();
+        return (build == null) ? null : { "build" => build };
+    }
+
     //! Ask the phone for this watch's configuration.
     //! The callback is a standard makeWebRequest responseCallback.
     function fetch(callback) {
         var url = TracksConfig.devConfigUrl();
         Communications.makeWebRequest(
             (url == null) ? CONFIG_URL : url,
-            null,
+            params(),
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
@@ -75,7 +83,7 @@ module TracksPairing {
         var url = TracksConfig.devConfigUrl();
         Communications.makeWebRequest(
             (url == null) ? CONFIG_URL : url,
-            null,
+            params(),
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON

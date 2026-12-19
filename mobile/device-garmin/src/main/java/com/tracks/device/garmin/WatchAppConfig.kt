@@ -209,6 +209,38 @@ object WatchAppConfig {
         onPlaylistsServed?.invoke()
     }
 
+    /**
+     * Told the build the watch app named in each request for the config: its
+     * id, or null when it named none (an app from before build ids). See
+     * `watchapp/source/BuildId.mc` and the phone's `MusicAppUpdates`, which
+     * is how the phone learns the watch's copy is older than the one it
+     * carries. Called on the BLE thread.
+     */
+    @Volatile
+    var onBuildReported: ((String?) -> Unit)? = null
+
+    /**
+     * Note what the request at [url] says about the app that made it.
+     *
+     * Any app on the watch can ask for this URL (see [ARMED_FOR_MS]), so the
+     * build is a claim, not a fact, and is treated as one: it is only ever
+     * compared with the bundle's own id, and the most a false one can do is
+     * make the phone think the app is current when it is not, or send it the
+     * build it already carries once. Anything but a short hex id is dropped.
+     */
+    fun noteRequest(url: String?) {
+        onBuildReported?.invoke(buildOf(url))
+    }
+
+    /** The `build` query parameter of [url], if it is a plausible id. */
+    fun buildOf(url: String?): String? {
+        if (url == null) return null
+        val build = runCatching { Uri.parse(url).getQueryParameter("build") }.getOrNull() ?: return null
+        return build.takeIf { BUILD_ID.matches(it) }
+    }
+
+    private val BUILD_ID = Regex("[0-9a-f]{1,64}")
+
     /** True when [url] is the one request this phone will answer locally. */
     fun matches(url: String?): Boolean {
         if (url == null) return false

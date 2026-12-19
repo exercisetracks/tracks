@@ -59,6 +59,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -102,6 +103,15 @@ class WatchManager(
     private val finder = PhoneFinder(context)
     /** Every watch model's Tracks Music build — see [installMusicApp]. */
     private val musicApps = WatchAppBundle { context.assets.open(it) }
+    /** Which build each watch's Tracks Music runs — see [updateMusicAppIfDue]. */
+    private val musicUpdates by lazy { MusicAppUpdates.Store(context) }
+    private val _musicAppRefused = MutableStateFlow(false)
+
+    /**
+     * The watch kept its old Tracks Music when sent a new one. The Music screen
+     * then offers to remove it and send it again, which deletes its songs.
+     */
+    val musicAppRefused: StateFlow<Boolean> = _musicAppRefused.asStateFlow()
     private var musicSubscription: MusicMonitor.Subscription? = null
     private var stopObservingReplies: (() -> Unit)? = null
     private var stopWatchingCalls: (() -> Unit)? = null
@@ -450,6 +460,15 @@ class WatchManager(
         } catch (e: Exception) {
             Log.w(TAG, "could not send the user profile", e)
         }
+        // Last: an update is minutes over Bluetooth, and everything above is
+        // what the sync was for.
+        try {
+            updateMusicAppIfDue()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "could not check the watch's music app", e)
+        }
         return PushResult(
             delivered = mapPushed?.delivered ?: 0,
             failed = mapPushed?.failed ?: 0,
@@ -613,12 +632,121 @@ class WatchManager(
         // "Manage music apps" stays there for the rare case it will not.
         return try {
             garmin.installWatchApp(MUSIC_APP_FILENAME, bytes, config)
+            // This build is now the one to wait for, so the next sync does not
+            // send it again before the app has opened to say it is running.
+            watchKey()?.let { musicUpdates.sent(it, musicApps.buildId) }
+            _musicAppRefused.value = false
             Outcome.Sent(1)
         } catch (e: Exception) {
             Log.w(TAG, "watch refused the music app", e)
             Outcome.Failed(e.message ?: "The watch refused the app")
         }
     }
+
+    /**
+     * Remove Tracks Music from the watch and send this phone's build in its
+     * place: for a watch that would not take the update beside its old copy.
+     * Deletes the songs on the watch, which is why it is only ever the
+     * person's choice (the Music screen says so before calling this).
+     */
+    suspend fun reinstallMusicApp(config: WatchAppConfig.Config): Outcome {
+        val garmin = garmin ?: return Outcome.Failed("This watch does not take Connect IQ apps")
+        if (!connect()) return Outcome.Failed("No watch is paired")
+        val ours = garmin.listInstalledApps().filter { it.isTracksMusic }
+        for (app in ours) {
+            if (!garmin.deleteInstalledApp(app)) {
+                return Outcome.Failed("The watch would not remove Tracks Music — close it on the watch and try again")
+            }
+        }
+        return installMusicApp(config)
+    }
+
+    /**
+     * Send this phone's Tracks Music to a watch whose copy is older, without
+     * removing that copy. See [MusicAppUpdates] for how the phone knows, and
+     * why a build goes to a watch only once.
+     *
+     * Only for a watch known to have the app: put there by this phone, or
+     * heard from. Installing it where it is not is the person's choice.
+     */
+    private suspend fun updateMusicAppIfDue() {
+        val garmin = garmin ?: return
+        val watch = watchKey() ?: return
+        val bundled = musicApps.buildId ?: return
+        val known = musicUpdates.known(watch)
+        // Already running this build: nothing to ask the watch.
+        if (known.report?.build == bundled) return
+        if (known.report == null && !WatchMusicPreference.isAppOnWatch(context)) return
+        val product = garmin.productNumber ?: return
+        // Removed on the watch since: putting it back is not this function's call.
+        val ours = garmin.listInstalledApps().firstOrNull { it.isTracksMusic } ?: return
+        when (MusicAppUpdates.plan(bundled, musicApps.lengthFor(product), known, ours.fileSize)) {
+            MusicAppUpdates.Plan.Current, MusicAppUpdates.Plan.Waiting -> Unit
+            MusicAppUpdates.Plan.Refused -> noteMusicAppRefused(watch, bundled)
+            MusicAppUpdates.Plan.Send -> sendMusicAppUpdate(garmin, watch, bundled, product)
+        }
+    }
+
+    private suspend fun sendMusicAppUpdate(garmin: GarminIntegration, watch: String, bundled: String, product: Int) {
+        val build = musicApps.forProduct(product) as? WatchAppBundle.Lookup.Found ?: return
+        val board = containerProvider().status
+        val source = com.tracks.app.ui.status.StatusSource.Watch
+        Log.i(TAG, "watch music app: sending build $bundled for ${build.device}")
+        board.post("Updating Tracks Music on the watch…", source)
+        try {
+            garmin.updateWatchApp(MUSIC_APP_FILENAME, build.bytes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not recorded as sent, so the next sync tries again.
+            Log.w(TAG, "watch music app: the update did not go", e)
+            board.post("Could not update Tracks Music on the watch — the phone tries again at the next sync", source, failed = true)
+            return
+        }
+        musicUpdates.sent(watch, bundled)
+        board.post("Sent the new Tracks Music to the watch — it takes over the next time the app opens", source)
+    }
+
+    /** Tell the person once per build; the Music screen keeps the offer after that. */
+    private fun noteMusicAppRefused(watch: String, bundled: String) {
+        _musicAppRefused.value = true
+        if (musicUpdates.wasToldRefused(watch, bundled)) return
+        musicUpdates.toldRefused(watch, bundled)
+        Log.w(TAG, "watch music app: the watch kept its old copy after build $bundled was sent")
+        containerProvider().status.post(
+            "Reinstall Tracks Music under Music › Watch apps — the watch kept its old copy. Reinstalling deletes its songs",
+            com.tracks.app.ui.status.StatusSource.Watch,
+            failed = true,
+        )
+    }
+
+    /**
+     * The watch app said which build it is (on the BLE thread). The first word
+     * after an update settles it: the new build, and it took; anything else,
+     * and the watch kept its old copy.
+     */
+    private fun onMusicAppReport(build: String?) {
+        val watch = watchKey() ?: return
+        musicUpdates.reported(watch, build)
+        val bundled = musicApps.buildId ?: return
+        val known = musicUpdates.known(watch)
+        when (MusicAppUpdates.plan(bundled, null, known, null)) {
+            MusicAppUpdates.Plan.Current -> {
+                _musicAppRefused.value = false
+                if (known.sent == bundled) {
+                    musicUpdates.confirmed(watch)
+                    Log.i(TAG, "watch music app: build $bundled is running")
+                    containerProvider().status.post("Tracks Music on the watch is up to date", com.tracks.app.ui.status.StatusSource.Watch)
+                }
+            }
+            MusicAppUpdates.Plan.Refused -> noteMusicAppRefused(watch, bundled)
+            // An old copy, not yet sent the new one: the next sync does.
+            MusicAppUpdates.Plan.Send, MusicAppUpdates.Plan.Waiting -> Unit
+        }
+    }
+
+    /** Which watch a per-watch record is kept under; the address until the serial is known. */
+    private fun watchKey(): String? = _paired.value?.let { it.serialNumber ?: it.address }
 
 
     /**
@@ -857,6 +985,13 @@ class WatchManager(
                 }
             }
             scope.launch { runCatching { refreshWatchLibrary() } }
+            // Off the BLE thread: it reads and writes preferences and may post.
+            WatchAppConfig.onBuildReported = { build ->
+                scope.launch {
+                    runCatching { onMusicAppReport(build) }
+                        .onFailure { Log.w(TAG, "could not note the watch music app's build", it) }
+                }
+            }
         }
     }
 

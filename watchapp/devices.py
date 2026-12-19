@@ -156,6 +156,10 @@ def write_bundle(builds: Path, assets: Path) -> int:
     (assets / "TracksMusic.xz").write_bytes(packed)
     index = {
         "format": 1,
+        # Which build of the source these are (build.sh): the same id the app
+        # reports to the phone, so equal means the watch's copy is this one.
+        # Optional in format 1, so the phone still reads a bundle without it.
+        "build": os.environ.get("TRACKS_BUILD_ID"),
         "builds": entries,
         "products": dict(sorted(products.items(), key=lambda kv: int(kv[0]))),
     }

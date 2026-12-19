@@ -97,6 +97,8 @@ data class MusicUiState(
     val songResults: List<RemoteSong> = emptyList(),
     val searching: Boolean = false,
     val watchAppInstalled: Boolean = false,
+    /** The watch kept an older Tracks Music when sent this phone's; see MusicAppUpdates. */
+    val watchAppOutdated: Boolean = false,
     /** Apps installed on the watch, for the manage-and-remove list; null until loaded. */
     val installedApps: List<GarminIntegration.InstalledApp>? = null,
     val appsBusy: Boolean = false,
@@ -254,6 +256,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch {
             watch.pulledFiles.collect { file -> updateWatch { it.copy(pulled = it.pulled + file) } }
+        }
+        viewModelScope.launch {
+            watch.musicAppRefused.collect { refused -> updateMusic { it.copy(watchAppOutdated = refused) } }
         }
     }
 
@@ -989,6 +994,36 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } catch (e: Exception) {
                 updateMusic { it.copy(busy = false, message = e.message ?: "Could not install") }
+            }
+        }
+    }
+
+    /**
+     * Remove Tracks Music from the watch and send this phone's build: for a
+     * watch that kept its old copy. Deletes its songs, which the Music screen
+     * says before calling this.
+     */
+    fun reinstallWatchMusicApp() {
+        viewModelScope.launch {
+            updateMusic { it.copy(busy = true, appsBusy = true, message = null) }
+            try {
+                val config = watchConfig()
+                    ?: throw IllegalStateException("Connect a music server first")
+                when (val outcome = container.watch.reinstallMusicApp(config)) {
+                    is WatchManager.Outcome.Failed -> updateMusic { it.copy(busy = false, appsBusy = false, message = outcome.reason) }
+                    else -> {
+                        WatchMusicPreference.setAppOnWatch(container.appContext, true)
+                        val apps = runCatching { container.watch.installedWatchApps() }.getOrNull()
+                        updateMusic {
+                            it.copy(
+                                busy = false, appsBusy = false, watchAppInstalled = true,
+                                installedApps = apps ?: it.installedApps, message = null,
+                            )
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                updateMusic { it.copy(busy = false, appsBusy = false, message = e.message ?: "Could not reinstall") }
             }
         }
     }

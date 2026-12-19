@@ -108,6 +108,9 @@ public class HttpHandler {
         final String url = request.getUrl();
 
         if (WatchAppConfig.INSTANCE.matches(url)) {
+            // The app names its build in the request; the phone compares it
+            // with the one it carries, to update an old copy.
+            WatchAppConfig.INSTANCE.noteRequest(url);
             return reply(request, configResponse());
         }
 

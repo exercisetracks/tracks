@@ -131,6 +131,31 @@ No Connect IQ Store, no Garmin account, no cable:
    a playlist selection made in the phone app, a changed password or a
    removed server reaches it without a reinstall.
 
+### Updated from the phone, songs kept
+
+The phone keeps the watch's copy at the build it carries, without deleting
+anything (`MusicAppUpdates`, `WatchManager.updateMusicAppIfDue`):
+
+- **Which build.** `build.sh` hashes the app's source into a build id,
+  compiles it into the app (`source/BuildId.mc`, replaced in the staged copy
+  only) and records it in the bundle's `index.json`. The app sends it with
+  every config request (`?build=`). The version the watch lists is the
+  Connect IQ Store's, which this app never has. Until the app has said
+  anything, the size the watch lists for its file is compared instead.
+- **Sent beside the old copy**, at the end of a sync, over the same BLE path
+  as an install but without arming the login answer. Deleting first made
+  every send land, and deleted every downloaded song with the app (tried and
+  taken out, 2026-09). A build copied over USB replaces the old copy in
+  place, account and songs kept; whether a BLE send does the same is not
+  yet confirmed on a watch.
+- **Once per build.** Then the phone waits for the app to open: the new id
+  means it took ("Tracks Music on the watch is up to date"); anything else
+  means the watch kept its old copy. The pill says so once, and Music ›
+  Watch apps offers **Reinstall**, which removes the app and sends it fresh,
+  deleting its songs, and says so before it does. A listed size is never
+  taken as a refusal: what the watch counts as an app's size has not been
+  checked against the file.
+
 ### Revisions: when the phone's answer counts
 
 Asking that often would be a problem if every answer were obeyed, because the

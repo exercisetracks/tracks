@@ -329,6 +329,25 @@ private fun MusicWindow(title: String, onDismiss: () -> Unit, content: @Composab
 private fun ManageApps(music: MusicUiState, vm: MainViewModel) {
     val apps = music.installedApps
     var pendingDelete by remember { mutableStateOf<GarminIntegration.InstalledApp?>(null) }
+    var confirmReinstall by remember { mutableStateOf(false) }
+
+    // Offered only once the watch has kept its old copy when sent the new one
+    // (MusicAppUpdates): until then an update never costs the songs.
+    if (confirmReinstall) {
+        AlertDialog(
+            onDismissRequest = { confirmReinstall = false },
+            title = { Text("Reinstall Tracks Music?") },
+            text = {
+                Text(
+                    "The watch kept its old copy when the phone sent the new one. Reinstalling removes " +
+                        "it and sends the new one, which deletes the music it downloaded; the watch " +
+                        "downloads it again on its next sync.",
+                )
+            },
+            confirmButton = { DangerButton("Reinstall", onClick = { confirmReinstall = false; vm.reinstallWatchMusicApp() }) },
+            dismissButton = { NeutralButton("Keep", onClick = { confirmReinstall = false }) },
+        )
+    }
 
     pendingDelete?.let { app ->
         AlertDialog(
@@ -363,10 +382,17 @@ private fun ManageApps(music: MusicUiState, vm: MainViewModel) {
                     fontWeight = if (ours) FontWeight.Bold else FontWeight.Normal,
                 )
                 Text(
-                    if (ours) "Tracks Music" else appTypeLabel(app.type),
+                    when {
+                        ours && music.watchAppOutdated -> "Tracks Music · an older version"
+                        ours -> "Tracks Music"
+                        else -> appTypeLabel(app.type)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (ours && music.watchAppOutdated) {
+                TonalButton("Reinstall", onClick = { confirmReinstall = true }, enabled = !music.appsBusy && !music.busy, small = true)
             }
             DangerButton("Remove", onClick = { pendingDelete = app }, enabled = !music.appsBusy)
         }

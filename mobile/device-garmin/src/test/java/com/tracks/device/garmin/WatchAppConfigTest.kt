@@ -41,6 +41,27 @@ class WatchAppConfigTest {
     fun tearDown() {
         WatchAppConfig.clear()
         WatchAppConfig.onPlaylistsServed = null
+        WatchAppConfig.onBuildReported = null
+    }
+
+    /** How the phone learns the watch's copy of the app is older than its own. */
+    @Test
+    fun `a request names the app's build`() {
+        val heard = mutableListOf<String?>()
+        WatchAppConfig.onBuildReported = { heard += it }
+        val url = "https://tracks.invalid/ciq/config?build=5e86844b7ad34df0"
+        assertTrue(WatchAppConfig.matches(url))
+        WatchAppConfig.noteRequest(url)
+        WatchAppConfig.noteRequest("https://tracks.invalid/ciq/config")
+        assertEquals(listOf("5e86844b7ad34df0", null), heard)
+    }
+
+    /** Any app on the watch can ask for this URL; only a plausible id is believed. */
+    @Test
+    fun `a build that is not a short hex id is ignored`() {
+        assertEquals(null, WatchAppConfig.buildOf("https://tracks.invalid/ciq/config?build=%27%3B--"))
+        assertEquals(null, WatchAppConfig.buildOf("https://tracks.invalid/ciq/config?build=" + "a".repeat(65)))
+        assertEquals(null, WatchAppConfig.buildOf("https://tracks.invalid/ciq/config?build="))
     }
 
     @Test

@@ -32,7 +32,7 @@ class WatchAppBundleTest {
         MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
     /** The two assets, as watchapp/devices.py bundle writes them. */
-    private fun assets(corruptSecond: Boolean = false): Map<String, ByteArray> {
+    private fun assets(corruptSecond: Boolean = false, build: String? = null): Map<String, ByteArray> {
         val stream = ByteArrayOutputStream()
         XZOutputStream(stream, LZMA2Options()).use { it.write(fenix6x); it.write(fenix7) }
         val index = JSONObject()
@@ -46,6 +46,7 @@ class WatchAppBundleTest {
             // 3291 and 3516 are both the 6X Pro — the latter its APAC variant.
             .put("products", JSONObject().put("3291", "fenix6xpro").put("3516", "fenix6xpro")
                 .put("3906", "fenix7"))
+        if (build != null) index.put("build", build)
         return mapOf(
             WatchAppBundle.INDEX to index.toString().toByteArray(),
             WatchAppBundle.STREAM to stream.toByteArray(),
@@ -54,6 +55,29 @@ class WatchAppBundleTest {
 
     private fun bundle(files: Map<String, ByteArray>) = WatchAppBundle { name ->
         files[name]?.inputStream() ?: throw FileNotFoundException(name)
+    }
+
+    /** The id is how the phone tells the watch's copy is older than its own. */
+    @Test
+    fun `the bundle says which build of the source it is`() {
+        assertEquals("5e86844b7ad34df0", bundle(assets(build = "5e86844b7ad34df0")).buildId)
+    }
+
+    /** A bundle from before ids is still read: it only cannot be compared. */
+    @Test
+    fun `a bundle without a build id still installs`() {
+        val b = bundle(assets())
+        assertEquals(null, b.buildId)
+        assertIs<WatchAppBundle.Lookup.Found>(b.forProduct(3291))
+    }
+
+    /** The size fallback compares this with the watch's, without unpacking. */
+    @Test
+    fun `a model's build size is read from the index`() {
+        val b = bundle(assets())
+        assertEquals(fenix6x.size, b.lengthFor(3516))
+        assertEquals(fenix7.size, b.lengthFor(3906))
+        assertEquals(null, b.lengthFor(1))
     }
 
     @Test
