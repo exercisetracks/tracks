@@ -3,6 +3,12 @@
 package com.tracks.app.ui.map
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -166,10 +172,38 @@ fun DirectionsSheet(
 
 @Composable
 private fun Stops(state: DirectionsViewModel.State, vm: DirectionsViewModel) {
+    val drag = rememberStopDrag(onDrop = vm::moveStop)
+    LaunchedEffect(state.stops) { drag.settled(state.stops) }
+    val rowShape = RoundedCornerShape(Tokens.Radius.lg)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        state.stops.forEachIndexed { i, stop ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StopLetter(i)
+        drag.shown(state.stops).forEachIndexed { place, i ->
+            // Keyed by where the stop was when a drag began, so a row keeps
+            // its identity, and its glide, while the drag reorders the list.
+            key(i) {
+            val stop = state.stops[i]
+            Row(
+                with(drag) { Modifier.stopRow(i, rowShape) }
+                    .background(MaterialTheme.colorScheme.surface, rowShape),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                // The ⠿ grip on the left, as the workout builder's rows have,
+                // with a full-size touch target: the one place a drag starts.
+                Box(
+                    with(drag) { Modifier.handle(i, state.stops) }
+                        .size(width = 28.dp, height = 40.dp)
+                        .semantics {
+                            contentDescription = "Reorder stop ${letter(place)}"
+                            customActions = listOfNotNull(
+                                if (place > 0) CustomAccessibilityAction("Move up") { vm.moveStop(i, i - 1); true } else null,
+                                if (place < state.stops.size - 1) CustomAccessibilityAction("Move down") { vm.moveStop(i, i + 1); true } else null,
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("⠿", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), style = MaterialTheme.typography.titleMedium)
+                }
+                StopLetter(place)
                 val waiting = state.locating == i
                 Text(
                     when {
@@ -179,6 +213,7 @@ private fun Stops(state: DirectionsViewModel.State, vm: DirectionsViewModel) {
                     },
                     Modifier
                         .weight(1f)
+                        .padding(start = 4.dp)
                         // A tap opens the stop's field: type a place or an
                         // address, take "Your location", or choose on the map.
                         .clickable(onClickLabel = "Change stop ${letter(i)}") { vm.edit(i) }
@@ -193,6 +228,7 @@ private fun Stops(state: DirectionsViewModel.State, vm: DirectionsViewModel) {
                         Icon(Icons.Filled.Close, contentDescription = "Remove stop ${letter(i)}", modifier = Modifier.size(16.dp))
                     }
                 }
+            }
             }
         }
         if (state.noFix) {

@@ -206,6 +206,25 @@ class DirectionsViewModel(internal val container: AppContainer) : ViewModel() {
         routing?.cancel()
     }
 
+    /**
+     * Stop [from] dragged to place [to] in the list. A field open for typing
+     * or a stop waiting for a fix goes where its stop went.
+     */
+    fun moveStop(from: Int, to: Int) {
+        val n = _state.value.stops.size
+        if (from == to || from !in 0 until n || to !in 0 until n) return
+        _state.update { s ->
+            s.copy(
+                stops = s.stops.toMutableList().apply { add(to, removeAt(from)) },
+                editing = s.editing?.let { e -> e.copy(index = movedPlace(e.index, from, to)) },
+                locating = s.locating?.let { movedPlace(it, from, to) },
+                focus = null,
+                cursor = null,
+            )
+        }
+        route()
+    }
+
     fun reverse() {
         _state.update { it.copy(stops = it.stops.reversed()) }
         route()
@@ -307,4 +326,12 @@ internal fun tapSlot(s: DirectionsViewModel.State): Int =
     s.editing?.index?.takeIf { it in s.stops.indices } ?: s.stops.indexOfFirst { it == null }
 
 /** A stop's letter: A, B, C… as the map marks them. */
+/** Where the stop at [place] is once the stop at [from] has moved to [to]. */
+internal fun movedPlace(place: Int, from: Int, to: Int): Int = when {
+    place == from -> to
+    from < place && place <= to -> place - 1
+    to <= place && place < from -> place + 1
+    else -> place
+}
+
 internal fun letter(index: Int): String = ('A' + index.coerceIn(0, 25)).toString()

@@ -6,6 +6,9 @@
 // the line to the track editor, which is how a planned route reaches the
 // watch. "Open on phone" sends the stops for the phone to offer and navigate.
 import { useMemo, useState } from "react";
+import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import Tabs from "../../../components/ui/Tabs";
 import Switch from "../../../components/ui/Switch";
 import ElevationProfileCard from "./ElevationProfileCard";
@@ -55,6 +58,27 @@ function stopLabel(i, n) {
   return `Stop ${stopLetter(i)}`;
 }
 
+// One stop's row, moved by the handle on its left as the workout builder's
+// rows are (BlockStructure): lifted while held, and the others slide aside.
+// The handle alone starts a drag, so the field still takes clicks and
+// selections. The letters stay in order: they name places in the list (A is
+// where the trip starts), not the places that fill them.
+function StopRow({ id, children }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id });
+  const t = transform && isDragging ? { ...transform, scaleX: 1.03, scaleY: 1.03 } : transform;
+  return (
+    <li ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(t), transition, zIndex: isDragging ? 50 : undefined, position: "relative" }}
+      className={`flex items-start gap-1.5 rounded-lg ${isDragging ? "shadow-xl bg-white dark:bg-slate-900" : ""}`}>
+      <button ref={setActivatorNodeRef} {...listeners} {...attributes} title="Drag to reorder"
+        aria-label="Drag to reorder"
+        className="mt-1 text-sm text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing select-none touch-none">⠿</button>
+      {children}
+    </li>
+  );
+}
+
 // The letter beside the field already says which stop it is.
 const PLACEHOLDER = "Search, or click the map";
 
@@ -63,6 +87,11 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
   const lastName = stops[stops.length - 1]?.name || "";
   const profile = useMemo(() => (doc ? profileOf(doc.geometry.coordinates) : null), [doc]);
   const [turnsOpen, setTurnsOpen] = useState(false);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 3 } }));
+  const ids = dir.stopIds;
+  const onDragEnd = ({ active, over }) => {
+    if (over && active.id !== over.id) dir.moveStop(ids.indexOf(active.id), ids.indexOf(over.id));
+  };
 
   const modeTabs = MODES.map((m) => {
     const r = results[m.key];
@@ -93,24 +122,28 @@ export default function DirectionsPanel({ dir, imperial, onClose, onSaveTrack })
       <div className="px-2.5 py-2 space-y-2.5 overflow-y-auto">
         {/* Stops, in order. */}
         <div className="flex gap-1.5">
-          <ol className="flex-1 min-w-0 space-y-1">
-            {stops.map((s, i) => (
-              <li key={i} className="flex items-start gap-1.5">
-                <span className="directions-stop directions-stop-inline mt-1">{stopLetter(i)}</span>
-                <StopField
-                  stop={s} placeholder={PLACEHOLDER} label={stopLabel(i, stops.length)}
-                  search={dir.searchStops} onPick={(stop) => dir.pickStop(i, stop)} onClear={() => dir.setStop(i, null)}
-                />
-                {(s || stops.length > 2) && (
-                  <button className="icon-btn icon-btn-sm mt-0.5" title="Remove" onClick={() => dir.removeStop(i)}>
-                    <svg fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                )}
-              </li>
-            ))}
-          </ol>
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+              <ol className="flex-1 min-w-0 space-y-1">
+                {stops.map((s, i) => (
+                  <StopRow key={ids[i]} id={ids[i]}>
+                    <span className="directions-stop directions-stop-inline mt-1">{stopLetter(i)}</span>
+                    <StopField
+                      stop={s} placeholder={PLACEHOLDER} label={stopLabel(i, stops.length)}
+                      search={dir.searchStops} onPick={(stop) => dir.pickStop(i, stop)} onClear={() => dir.setStop(i, null)}
+                    />
+                    {(s || stops.length > 2) && (
+                      <button className="icon-btn icon-btn-sm mt-0.5" title="Remove" onClick={() => dir.removeStop(i)}>
+                        <svg fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    )}
+                  </StopRow>
+                ))}
+              </ol>
+            </SortableContext>
+          </DndContext>
           <button className="icon-btn icon-btn-sm self-center" title="Reverse the stops" onClick={dir.reverse}>
             <svg fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 7.5 7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5" />
