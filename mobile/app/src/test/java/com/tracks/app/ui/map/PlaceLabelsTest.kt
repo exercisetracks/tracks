@@ -96,6 +96,13 @@ class PlaceLabelsTest {
         assertTrue(layerVisibility(setOf("labels")).getValue("labels_roads_minor"))
     }
 
+    /** A route number left floating on a map with its roads switched off. */
+    @Test
+    fun `highway shields follow Roads`() {
+        assertFalse(layerVisibility(setOf("roads")).getValue("road_shields"))
+        assertTrue(layerVisibility(setOf("labels")).getValue("road_shields"))
+    }
+
     private fun switchedOff(publicLands: Boolean, labels: Boolean): Set<String> = buildSet {
         if (!publicLands) add("publiclands")
         if (!labels) add("labels")
