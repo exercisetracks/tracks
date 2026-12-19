@@ -112,6 +112,17 @@ function pinImage(ratio) {
 // the search is cleared or replaced. A result picked from the list, or a pin
 // clicked on the map, opens that place (`onPick`, and usePointInfo for pins).
 //
+// The geocoder's text box. The control keeps its element as `container`;
+// this read `_container`, a name it no longer has, so from the library update
+// (1.9 to 1.10) the box was never found: typing stopped putting the place card
+// away, and Enter stopped marking every match. `_container` is still read in
+// case a version brings it back. SearchPins.test.js checks this against the
+// real control, which the other search tests mock.
+export function geocoderInput(geocoder) {
+  const root = geocoder?.container || geocoder?._container;
+  return root?.querySelector?.("input") ?? null;
+}
+
 // `onTyping` is told when the person starts typing, so the place-details
 // panel, which sits right under the box, gets out of the way of the results.
 export function usePoiSearch(map, ready, { onTyping, onPick } = {}) {
@@ -242,7 +253,8 @@ export function usePoiSearch(map, ready, { onTyping, onPick } = {}) {
 
     map.addControl(geocoder, "top-left");
 
-    const input = geocoder._container?.querySelector("input");
+    const input = geocoderInput(geocoder);
+    if (!input) console.warn("map search: the geocoder's text box was not found; typing will not close the place card");
     if (input) input.placeholder = "Search places, or “campgrounds”…";
     const onKey = (e) => {
       if (e.key === "Enter" && input.value.trim().length >= 2) markAll(input.value.trim());
