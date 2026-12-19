@@ -251,7 +251,9 @@ def build(job: dict) -> None:
         return
     region_registry.record_attempt(rid)  # before the work, so a crash counts too
     done = set(done)
-    downloaded = "extract" not in done   # a fresh build, not an overlay-only rebuild
+    # A fresh build, not an overlay-only rebuild or a terrain-only recovery:
+    # only then is what the work directory holds the area's download size.
+    downloaded = not done & {"extract", "basemap"}
 
     work = map_store.work_dir(rid)
     work.mkdir(parents=True, exist_ok=True)
@@ -295,7 +297,9 @@ def build(job: dict) -> None:
                 preflight_disk(bbox)
                 from app.services import region_downloader
                 region_downloader.extract_layers(
-                    bbox, work, progress=lambda p, d: status("downloading", p, d), cancel=cancel)
+                    bbox, work, progress=lambda p, d: status("downloading", p, d), cancel=cancel,
+                    # The detail is in already when only the terrain was lost.
+                    terrain_only="basemap" in done)
                 finish(phase)
 
             phase = "overlay"
@@ -912,7 +916,8 @@ def recover_missing_masters() -> None:
     They are rebuilt from their boxes — the old answer, marking them failed for
     someone to notice and re-download one by one, assumed per-area copies the
     masters could be reassembled from. Contours alone missing are retraced from
-    master_dem without re-downloading anything. The public lands are rebuilt
+    master_dem without re-downloading anything; the trails are merged again
+    from the areas' own parts; terrain missing is fetched again, alone. The public lands are rebuilt
     from the areas' parcel files when they were not built from the ones there
     now (map_store.ensure_publiclands): a rebuild that failed, or a removed
     master.
@@ -928,14 +933,57 @@ def recover_missing_masters() -> None:
             region_registry.update_status(r["id"], "queued", progress=0.0,
                                           detail="Map files were missing — downloading again…")
         return
+    global _remerge_failed
+    parts = tuple(map_store.overlay_parts())
+    if (parts and parts != _remerge_failed
+            and not map_store.master_path(map_store.MASTER_OVERLAY).exists()):
+        # Each area keeps its own part of the trails, so the master is merged
+        # again from those; nothing is downloaded. Not again from the same
+        # parts once that failed: this runs on every pass of the queue.
+        logger.warning("Trails archive missing — merging it again from the areas' parts")
+        _remerge_failed = None if _remerged() else parts
     dem = map_store.master_path(map_store.MASTER_DEM)
     contours = map_store.master_path(map_store.MASTER_CONTOURS)
+    if settings.dem_source_url and not dem.exists():
+        # Terrain is kept nowhere else, so each area fetches its own again;
+        # its map detail, trails and places are in place and are left be.
+        logger.warning("Terrain archive missing — queuing %d area(s) to fetch it again", len(installed))
+        for r in installed:
+            region_registry.reset_phases(r["id"])
+            for phase in ("overlay", "basemap", "publish",
+                          *(("contours",) if contours.exists() else ())):
+                region_registry.add_phase_done(r["id"], phase)
+            region_registry.update_status(r["id"], "queued", progress=0.0,
+                                          detail="Terrain files were missing — downloading again…")
+        return
     if dem.exists() and not contours.exists():
         logger.warning("Contours missing — tracing them again from the terrain")
         if PARALLEL:
             _in_child(_retrace_contours, str(dem), str(contours))
         else:
             _retrace_contours(str(dem), str(contours))
+
+
+#: The overlay parts a re-merge of master_overlay last failed on, if it did.
+_remerge_failed: tuple | None = None
+
+
+def _remerge_overlay() -> None:
+    map_store.rebuild_overlay()
+    map_store.write_reload_trigger()
+
+
+def _remerged() -> bool:
+    """Whether the re-merge went through. In a child, a failure is its exit
+    code; here, its exception."""
+    if PARALLEL:
+        return _in_child(_remerge_overlay) == 0
+    try:
+        _remerge_overlay()
+    except Exception:
+        logger.exception("Merging the trails again failed")
+        return False
+    return True
 
 
 def _retrace_contours(dem: str, contours: str) -> None:

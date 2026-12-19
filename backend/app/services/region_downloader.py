@@ -149,8 +149,13 @@ def _dem_region_maxzoom() -> int:
 _cached_dem_maxzoom: int | None = None
 
 
-def extract_layers(bbox: list[float], out_dir: Path, progress=None, cancel=None) -> None:
+def extract_layers(bbox: list[float], out_dir: Path, progress=None, cancel=None,
+                   terrain_only: bool = False) -> None:
     """Extract an area's basemap detail and terrain into `out_dir`, in parallel.
+
+    `terrain_only` fetches the terrain alone, for an area whose map detail is
+    already in place (map_builds.recover_missing_masters): the detail is
+    the larger download by far.
 
     Writes `source.pmtiles` and (with a DEM source configured) `dem.pmtiles`,
     each to a temp name and renamed on success, so a file that exists is a
@@ -163,11 +168,14 @@ def extract_layers(bbox: list[float], out_dir: Path, progress=None, cancel=None)
     west, south, east, north = bbox
     bbox_str = f"{west},{south},{east},{north}"
     progress = progress or (lambda pct, detail: None)
-    jobs = [("basemap", resolve_source_url(settings.pmtiles_source_url), "source.pmtiles",
-             _basemap_region_minzoom(), 15)]
+    jobs = [] if terrain_only else [
+        ("basemap", resolve_source_url(settings.pmtiles_source_url), "source.pmtiles",
+         _basemap_region_minzoom(), 15)]
     if settings.dem_source_url:
         jobs.append(("terrain", settings.dem_source_url, "dem.pmtiles",
                      _dem_region_minzoom(), _dem_region_maxzoom()))
+    if not jobs:
+        return
     pct = {name: 0.0 for name, *_ in jobs}
 
     def run(job):

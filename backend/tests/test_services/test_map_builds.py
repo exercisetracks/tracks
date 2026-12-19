@@ -72,10 +72,11 @@ def phases(monkeypatch, reg):
     """Every phase's work replaced by a recorder that writes its output file."""
     ran = []
 
-    def extract(bbox, out, progress=None, cancel=None):
-        ran.append("extract")
+    def extract(bbox, out, progress=None, cancel=None, terrain_only=False):
+        ran.append("extract terrain" if terrain_only else "extract")
         out.mkdir(parents=True, exist_ok=True)
-        (out / "source.pmtiles").write_bytes(b"s")
+        if not terrain_only:
+            (out / "source.pmtiles").write_bytes(b"s")
         (out / "dem.pmtiles").write_bytes(b"d")
 
     def overlay(owned, out, progress=None, cancel=None):
@@ -473,3 +474,65 @@ def test_an_area_built_in_a_child_has_its_places_drawn_by_the_parent(reg, monkey
     reg.add(1, "queued", (-141, 0, -140, 1))
     map_builds.run(reg.rows[1])
     assert asked == [1]
+
+
+class TestLostMasters:
+    """What a pass of the queue does about a master archive gone from disk
+    (a volume restored without it, a file removed by hand) while the areas
+    built into it are still installed."""
+
+    @pytest.fixture(autouse=True)
+    def installed(self, reg, phases, monkeypatch):
+        monkeypatch.setattr(map_store, "ensure_publiclands", lambda: None)
+        monkeypatch.setattr(map_builds, "_remerge_failed", None)
+        monkeypatch.setattr(settings, "dem_source_url", "https://dem.example/planet.pmtiles")
+        reg.add(1, "installed", (-141, 0, -140, 1))
+        map_store.area_dir(1).mkdir(parents=True, exist_ok=True)
+        (map_store.area_dir(1) / "overlay.pmtiles").write_bytes(b"o")
+        for name in (map_store.MASTER_BASEMAP, map_store.MASTER_OVERLAY,
+                     map_store.MASTER_DEM, map_store.MASTER_CONTOURS):
+            map_store.master_path(name).write_bytes(b"m")
+
+    def test_lost_trails_are_merged_again_from_the_areas_own_parts(self, reg, phases):
+        """Nothing noticed a missing trails archive: every area stayed
+        installed with no trails or public lands on the map."""
+        map_store.master_path(map_store.MASTER_OVERLAY).unlink()
+        map_builds.recover_missing_masters()
+        assert phases == ["rebuild_overlay"]
+        assert reg.rows[1]["status"] == "installed", "nothing downloaded again"
+
+    def test_a_merge_that_failed_is_not_tried_again_every_pass(self, reg, phases, monkeypatch):
+        """The queue passes every few seconds; a merge that cannot succeed
+        must not run on each of them."""
+        def fail(**k):
+            phases.append("rebuild_overlay")
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(map_store, "rebuild_overlay", fail)
+        map_store.master_path(map_store.MASTER_OVERLAY).unlink()
+        map_builds.recover_missing_masters()
+        map_builds.recover_missing_masters()
+        assert phases == ["rebuild_overlay"]
+
+    def test_lost_terrain_is_fetched_again_alone(self, reg, phases):
+        """Terrain is kept nowhere else, so it is downloaded again, but only
+        it: the map detail, the larger download by far, is still in place,
+        and so are the trails and the contours."""
+        map_store.master_path(map_store.MASTER_DEM).unlink()
+        map_builds.recover_missing_masters()
+        assert reg.rows[1]["status"] == "queued"
+        map_builds.run(reg.rows[1])
+        assert reg.rows[1]["status"] == "installed"
+        assert phases == ["extract terrain", ("publish", "master_dem")]
+
+    def test_lost_terrain_and_contours_are_both_made_again(self, reg, phases):
+        map_store.master_path(map_store.MASTER_DEM).unlink()
+        map_store.master_path(map_store.MASTER_CONTOURS).unlink()
+        map_builds.recover_missing_masters()
+        map_store.master_path(map_store.MASTER_DEM).write_bytes(b"m")  # the stand-in publish's
+        map_builds.run(reg.rows[1])
+        assert phases == ["extract terrain", ("publish", "master_dem"), "contours"]
+
+    def test_an_install_with_every_master_in_place_is_left_alone(self, reg, phases):
+        map_builds.recover_missing_masters()
+        assert phases == []
+        assert reg.rows[1]["status"] == "installed"
