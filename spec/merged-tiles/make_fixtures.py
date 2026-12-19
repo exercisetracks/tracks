@@ -283,6 +283,9 @@ ARCHIVES: dict[str, dict] = {
         # trusting the header, and must take a raw tile as it is.
         "tile_compression": "none",
         "tiles": {
+            # Added: contours from z8 (§11). z7 is out of band, never read.
+            (7, 64, 64): [("contours", 4096, [_f(_line((0, 0), (10, 10)), src="contours z7, out of band")])],
+            (8, 128, 128): [("contours", 4096, [_f(_line((0, 2000), (4096, 2100)), ele=1000, idx=False)])],
             (9, 256, 256): [("contours", 4096, [_f(_line((0, 1000), (4096, 1200)), ele=100, idx=True)])],
             (12, 2048, 2048): [
                 # Extent 1024, not 4096: an overzoom scales by 4096 / extent too.
@@ -410,14 +413,15 @@ def build_archives(out_dir: Path) -> None:
 # for byte. The rules added since are marked "Added:" where they are made.
 
 #: (archive, layer prefix, first zoom, last zoom it is read at natively), in
-#: join order (mt:60-67). Added: master_publiclands, and the overlay from z4
-#: rather than z6 (docs/merged-tiles-spec.md §10).
+#: join order (mt:60-67). Added: master_publiclands, the overlay from z4
+#: rather than z6 (docs/merged-tiles-spec.md §10), and the contours from z8
+#: rather than z9 (§11).
 SOURCES: list[tuple[str, str, int, int]] = [
     ("planet_basemap", "", 0, 12),
     ("master_basemap_detail", "", 13, 15),
     ("master_overlay", "ov_", 4, 15),
     ("master_routes", "rt_", 3, 12),
-    ("master_contours", "ct_", 9, 12),
+    ("master_contours", "ct_", 8, 12),
     ("master_pois", "po_", 4, 13),
     ("master_publiclands", "pl_", 4, 12),
 ]
@@ -621,8 +625,8 @@ CASES: list[tuple] = [
     ("z4 overlay and public lands, both their first zoom", 4, 8, 7, None),
     ("z6 overlay only", 6, 32, 32, None),
     ("z7 planet and routes", 7, 64, 64, None),
-    ("z8 planet, overlay and routes, both with water", 8, 128, 128, "1"),
-    ("z9 contours only (their first zoom)", 9, 256, 256, None),
+    ("z8 planet, overlay and routes, both with water, and contours at their first zoom", 8, 128, 128, "1"),
+    ("z9 contours only", 9, 256, 256, None),
     ("z12 every archive, detail z12 ignored", 12, 2048, 2048, None),
     ("z12 every archive, versioned", 12, 2048, 2048, "1700000000-0-1700000001-0-0-0-0"),
     ("z12 every archive, stale version still served and cached for good", 12, 2048, 2048, "0-0-0-0-0-0-0"),

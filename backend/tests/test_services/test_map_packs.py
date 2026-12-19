@@ -120,6 +120,18 @@ def test_a_change_elsewhere_leaves_this_cells_packs_alone(server):
     assert map_packs.cell_version("overlay", 44, 90, server["rows"] + [far]) == before
 
 
+
+def test_a_contour_pack_holds_the_contours_first_zoom_and_names_it(server, monkeypatch):
+    """Contours start at z8 now. A phone's pack cut while they started at z9
+    has no z8, and kept the same version, so the phone never fetched one
+    that does: the first zoom is part of the version, and of the cut."""
+    from app.services.contour_generator import constants
+    [(_, first, _)] = map_packs._cell_sources("contours")
+    assert first == constants.CONTOUR_MIN_ZOOM == 8
+    now = map_packs.cell_version("contours", 44, 90, server["rows"])
+    monkeypatch.setattr(map_packs, "CONTOUR_MIN_ZOOM", 9)
+    assert map_packs.cell_version("contours", 44, 90, server["rows"]) != now
+
 def test_the_cache_keeps_to_its_cap(server, monkeypatch):
     monkeypatch.setattr(map_packs, "cache_cap", lambda: 1)
     monkeypatch.setattr(map_packs, "_IN_USE_S", 0)

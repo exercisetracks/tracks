@@ -9,12 +9,13 @@ on a resume, and what a removal hands to the areas that remain.
 """
 
 import time
+from pathlib import Path
 
 import pytest
 from shapely.geometry import box, shape
 
 from app.config import settings
-from app.services import download_cancel, map_builds, map_store, region_registry
+from app.services import download_cancel, map_builds, map_store, region_registry, tile_archives
 
 
 class Rows:
@@ -536,6 +537,44 @@ class TestLostMasters:
         map_builds.recover_missing_masters()
         assert phases == []
         assert reg.rows[1]["status"] == "installed"
+
+    def _traced_from(self, monkeypatch, first_zoom):
+        """Contours whose archive starts at `first_zoom`; returns the zooms
+        each trace was asked for."""
+        from app.services import contour_generator
+        monkeypatch.setattr(map_builds, "_low_contours_tried", False)
+        monkeypatch.setattr(tile_archives, "header", lambda path: {"min_zoom": first_zoom})
+        traced = []
+
+        def build(dem, out, min_zoom=None, max_zoom=None, **k):
+            traced.append((min_zoom, max_zoom))
+            Path(out).write_bytes(b"c")
+        monkeypatch.setattr(contour_generator, "build_contours_pmtiles", build)
+        return traced
+
+    def test_contours_traced_from_z9_gain_the_z8_level_alone(self, reg, phases, monkeypatch):
+        """Contours start at z8 now; an install traced before had no z8
+        tiles, and its map stayed bare there until something retraced it all,
+        which takes hours on a large server. Only the missing zoom is traced,
+        and merged in."""
+        traced = self._traced_from(monkeypatch, 9)
+        map_builds.recover_missing_masters()
+        assert traced == [(8, 8)]
+        assert phases == [("publish", map_store.MASTER_CONTOURS)]
+        assert not map_store.master_path("contours-low").exists(), "the part is not left behind"
+
+    def test_the_missing_contour_zooms_are_tried_once_a_process(self, reg, phases, monkeypatch):
+        """The queue passes every few seconds; terrain with nothing at z8
+        would be read through on each of them."""
+        traced = self._traced_from(monkeypatch, 9)
+        map_builds.recover_missing_masters()
+        map_builds.recover_missing_masters()
+        assert len(traced) == 1
+
+    def test_contours_from_z8_are_left_alone(self, reg, phases, monkeypatch):
+        traced = self._traced_from(monkeypatch, 8)
+        map_builds.recover_missing_masters()
+        assert traced == [] and phases == []
 
 
 class TestIndexesFollowTheDatabase:

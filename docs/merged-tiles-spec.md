@@ -31,7 +31,7 @@ Every archive is `{map_data_dir}/{name}.pmtiles` (mt:84-85). `map_data_dir` is `
 | 2 | `master_basemap_detail` | none | z13–15 | never |
 | 3 | `master_overlay` | `ov_` | z4–15 (z6–15 in the Python; §10) | never |
 | 4 | `master_routes` | `rt_` | z3–12 | z13–15, from z12 |
-| 5 | `master_contours` | `ct_` | z9–12 | z13–15, from z12 |
+| 5 | `master_contours` | `ct_` | z8–12 (z9–12 in the Python; §11) | z13–15, from z12 |
 | 6 | `master_pois` | `po_` | z4–13 | z14–15, from z13 |
 | 7 | `master_publiclands` | `pl_` | z4–12 | z13–15, from z12 (§10) |
 
@@ -142,6 +142,10 @@ Added after the Python, which never had it ([public-lands-plan.md](public-lands-
   - It holds the union of the areas' public-land parcels, whole and dissolved, in a layer `landuse`. Those parcels reach past the areas' edges.
   - An install with no areas has none, and it is then missing like any other archive (§2): no layer, and `0` in the archives' version (§8).
 - **The overlay from z4.** The overlay's band is z4–15, where the Python's was z6–15. Public land was in the overlay at z4–5 before it moved to its own archive. An area's overlay part built before then (`OVERLAY_VERSION` < 4) still holds a `landuse` layer until its area is rebuilt, and it is joined like any other layer.
+
+## 11. Contours from z8
+
+Added after the Python. Contours are traced from z8 (`contour_generator.CONTOUR_MIN_ZOOM`), one zoom before they used to start, so the contours' band is z8–12 where the Python's was z9–12. The z8 tiles hold the sparse 1000 ft lines. An install traced before then has no z8 tiles until its startup check traces them (`map_builds._trace_missing_contour_zooms`). Until then a z8 request finds no contour tile, which is joined like any missing tile (§6).
 
 ---
 

@@ -5,6 +5,11 @@ import { COLORS } from "../palette";
 // USGS 7.5-minute quad contour styling.
 // Index contours appear at every 5th interval (500 ft for 100 ft base).
 // Labels show only on index contours, placed along the line, in feet.
+//
+// The lines start at z8, with the archive (backend CONTOUR_MIN_ZOOM): there
+// its sparse 1000 ft lines give the shape of the ranges at the zoom a trip is
+// planned at, as Gaia-style maps do. They are as strong at z8 as at z9: any
+// fainter and the hillshade swallowed them.
 
 export function buildContours() {
   return [
@@ -14,12 +19,13 @@ export function buildContours() {
       source: "contours",
       "source-layer": "contours",
       type: "line",
-      minzoom: 9,
+      minzoom: 8,
       filter: ["==", ["get", "index"], false],
       paint: {
         "line-color": COLORS.labels.contour,
         "line-width": [
           "interpolate", ["exponential", 1.5], ["zoom"],
+           8, 0.3,
            9, 0.3,
           11, 0.4,
           13, 0.6,
@@ -27,7 +33,7 @@ export function buildContours() {
         ],
         "line-opacity": [
           "interpolate", ["linear"], ["zoom"],
-          9, 0.32, 11, 0.5, 13, 0.58,
+          8, 0.32, 11, 0.5, 13, 0.58,
         ],
       },
     },
@@ -38,12 +44,13 @@ export function buildContours() {
       source: "contours",
       "source-layer": "contours",
       type: "line",
-      minzoom: 9,
+      minzoom: 8,
       filter: ["==", ["get", "index"], true],
       paint: {
         "line-color": COLORS.labels.contour,
         "line-width": [
           "interpolate", ["exponential", 1.5], ["zoom"],
+           8, 0.6,
            9, 0.7,
           11, 1.0,
           13, 1.4,
@@ -51,7 +58,7 @@ export function buildContours() {
         ],
         "line-opacity": [
           "interpolate", ["linear"], ["zoom"],
-          9, 0.5, 11, 0.67, 13, 0.78,
+          8, 0.5, 11, 0.67, 13, 0.78,
         ],
       },
     },

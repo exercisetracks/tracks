@@ -11,7 +11,7 @@ master archives that go-pmtiles serves, one file per layer:
 |---|---|---|
 | `master_basemap_detail` | z13-15 basemap | no |
 | `master_dem` | z8-12 terrain | no |
-| `master_contours` | z9-12 contour lines | no |
+| `master_contours` | z8-12 contour lines | no |
 | `master_overlay` | z6-15 trails, water, land, infra | yes: `regions/<id>/overlay*.pmtiles` |
 | `master_publiclands` | z4-12 public land | yes: `regions/<id>/parcels*.ndjson` |
 
