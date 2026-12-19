@@ -20,6 +20,7 @@
 // Behaviour is a verbatim lift-out from FitnessChart.jsx.
 // ───────────────────────────────────────────────────────────────────────────
 
+import { useId } from "react";
 import { usePlotArea, useXAxisScale, useYAxisScale } from "recharts";
 import { ZONES, BOUNDARIES, zoneFor, fmt, fmtTooltipDate } from "../fitnessChartData";
 
@@ -54,10 +55,17 @@ export function ZoneBackgrounds() {
 
 // Draws the TSB line as raw SVG <line> elements, splitting each day-to-day
 // segment at zone boundaries so each sub-segment is coloured by its own zone.
+//
+// Clipped to the plot area: the dashboard pins the X axis to its period
+// (allowDataOverflow) and its data can start a day before it, and Recharts
+// clips only the series it draws itself, so unclipped this line ran out
+// across the Y axis on the 30- and 7-day periods.
 export function ZoneColoredLine({ formData }) {
+  const clipId = `form-clip-${useId().replace(/:/g, "")}`;
+  const area = usePlotArea();
   const xScale = useXAxisScale();
   const yScale = useYAxisScale();
-  if (!formData?.length || !xScale || !yScale) return null;
+  if (!formData?.length || !area || !xScale || !yScale) return null;
 
   function px(d) {
     if (d.tsb == null) return null;
@@ -95,7 +103,12 @@ export function ZoneColoredLine({ formData }) {
   }
 
   return (
-    <g>
+    <g clipPath={`url(#${clipId})`}>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={area.x} y={area.y} width={area.width} height={area.height} />
+        </clipPath>
+      </defs>
       {segs.map((s, i) => (
         <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2}
           stroke={s.color} strokeWidth={2} strokeLinecap="round" />
