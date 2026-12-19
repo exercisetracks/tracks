@@ -65,17 +65,28 @@ const LAND_KINDS = {
 };
 const LAND_RANK = Object.keys(LAND_KINDS);
 
+// Designations drawn over the land that manages them, innermost first: a
+// wilderness lies in a national forest or park (or a recreation area), and a
+// monument or recreation area in a forest. Every other type is a managing
+// unit, ranked after these.
+const NESTED_TYPES = ["Wilderness Area", "National Monument", "National Recreation Area"];
+const nestRank = (t) => (NESTED_TYPES.includes(t) ? NESTED_TYPES.indexOf(t) : NESTED_TYPES.length);
+
 /**
  * The public land at a click, from the properties of every public-land fill
  * there. The point is to say *which* land this is, so every named area is
  * listed, most specific first: a wilderness inside a national forest names
- * both. Smaller areas are graded to show from a higher zoom, so `min_zoom`,
- * highest first, orders inner before outer. An unnamed piece (BLM land with
- * only an owner) is used only when nothing here has a name, since picking it
- * first is what left the forest's name out of the panel.
+ * both. What kind of area it is decides first (NESTED_TYPES), and only then
+ * size: `min_zoom` is graded per connected piece, so a wilderness that spans
+ * several forests outgrades the piece of forest under the click and was
+ * listed as if the forest lay inside it. Between areas of one kind, the
+ * smaller (higher `min_zoom`) is the inner one. An unnamed piece (BLM land
+ * with only an owner) is used only when nothing here has a name, since
+ * picking it first is what left the forest's name out of the panel.
  */
 export function publicLandAt(props) {
-  const byInner = [...props].sort((a, b) => (b.min_zoom || 0) - (a.min_zoom || 0));
+  const byInner = [...props].sort((a, b) => nestRank(a.land_type) - nestRank(b.land_type)
+    || (b.min_zoom || 0) - (a.min_zoom || 0));
   const seen = new Set();
   const areas = [];
   for (const p of byInner) {
