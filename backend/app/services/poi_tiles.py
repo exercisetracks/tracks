@@ -55,6 +55,7 @@ import json
 import logging
 import math
 import os
+import re
 import tempfile
 import threading
 import time
@@ -310,6 +311,112 @@ def _load(db) -> list[dict]:
     return out
 
 
+#: How close two places with the same name and kind must be to be one place.
+#: Each area's basemap carries its own copy of what the OSM places download
+#: also has, a few metres off; a lake's or a park's points sit further apart
+#: and are left alone.
+TWIN_M = 25.0
+
+
+def _metres(a: dict, b: dict) -> float:
+    """Equirectangular distance: exact enough at the few hundred metres asked."""
+    k = math.cos(math.radians((a["lat"] + b["lat"]) / 2))
+    dx = math.radians(b["lng"] - a["lng"]) * k
+    dy = math.radians(b["lat"] - a["lat"])
+    return 6371000.0 * math.hypot(dx, dy)
+
+
+class _Near:
+    """Points bucketed on a grid of `metres` cells, asked who is within
+    `metres` of a spot: the 3x3 cells around it, never the whole list."""
+
+    def __init__(self, metres: float):
+        self.m = metres
+        self.step = metres / 111320.0
+        self.cells: dict[tuple, list[dict]] = {}
+
+    def _cell(self, f, key=()):
+        return key + (int(f["lat"] // self.step), int(f["lng"] // self.step))
+
+    def add(self, f, key=()):
+        self.cells.setdefault(self._cell(f, key), []).append(f)
+
+    def any_within(self, f, key=()):
+        # Cells are `step` degrees of longitude too, narrower than `metres`
+        # away from the equator, so the 3x3 around a point always covers it.
+        *k, cy, cx = self._cell(f, key)
+        reach = max(1, math.ceil(1 / max(math.cos(math.radians(f["lat"])), 0.01)))
+        for dy in (-1, 0, 1):
+            for dx in range(-reach, reach + 1):
+                for g in self.cells.get((*k, cy + dy, cx + dx), ()):
+                    if _metres(f, g) <= self.m:
+                        return g
+        return None
+
+
+def _fullness(f: dict) -> tuple:
+    """Which of two twins to keep: the one that says more, then a fixed
+    order, so the same index always makes the same tiles."""
+    p = f["properties"]
+    return (-(p["ele_ft"] is not None) - (p["kind_detail"] != ""),
+            p["source"], f["lat"], f["lng"])
+
+
+def _one_of_each(features: list[dict]) -> list[dict]:
+    """Drop the second copy of a named place: same name, same kind, within
+    TWIN_M. Unnamed places are kept whatever their neighbours: two springs a
+    few metres apart are two springs. Search keeps both rows; only the map
+    draws one."""
+    kept = _Near(TWIN_M)
+    out = []
+    for f in sorted(features, key=_fullness):
+        p = f["properties"]
+        if not p["name"]:
+            out.append(f)
+            continue
+        key = (p["kind"], p["name"].casefold())
+        if kept.any_within(f, key) is None:
+            kept.add(f, key)
+            out.append(f)
+    return out
+
+
+#: A trailhead that OSM has only as the car park or the board at its start:
+#: the name says so, the tag does not.
+_TRAILHEAD_NAME = re.compile(r"\btrail\s?head\b", re.IGNORECASE)
+_TRAILHEAD_STAND_INS = ("parking", "information")
+#: How far a tagged trailhead claims its surroundings: a lot named for it
+#: within this is its lot, and drawn as parking, not as a second trailhead.
+TRAILHEAD_CLAIM_M = 300.0
+
+
+def _promote_trailheads(features: list[dict]) -> list[dict]:
+    """Draw a parking lot or information board named "... Trailhead" as a
+    trailhead, unless one is already within TRAILHEAD_CLAIM_M.
+
+    Many trailheads are mapped only that way, and on the map they were a P
+    among Ps, which reads as no trailhead at all. Each one promoted claims
+    its surroundings in turn, so a lot and its board make one icon, not two.
+    The kind is changed in the tiles only: search still finds them by name,
+    as parking.
+    """
+    claimed = _Near(TRAILHEAD_CLAIM_M)
+    for f in features:
+        if f["properties"]["kind"] == "trailhead":
+            claimed.add(f)
+    stand_ins = sorted(
+        (f for f in features
+         if f["properties"]["kind"] in _TRAILHEAD_STAND_INS
+         and _TRAILHEAD_NAME.search(f["properties"]["name"])),
+        # Lots before boards: the lot is where a driver is going.
+        key=lambda f: (_TRAILHEAD_STAND_INS.index(f["properties"]["kind"]), _fullness(f)))
+    for f in stand_ins:
+        if claimed.any_within(f) is None:
+            f["properties"]["kind"] = "trailhead"
+            claimed.add(f)
+    return features
+
+
 #: Terrain zoom heights for ranking are read at: ~150 m a pixel, ample to
 #: tell a summit from its neighbours, and 16x fewer tiles to decode than z12.
 RANK_DEM_ZOOM = 10
@@ -396,6 +503,7 @@ def build(output: Path | None = None) -> int:
         features = _load(db)
     finally:
         db.close()
+    features = _promote_trailheads(_one_of_each(features))
     started = time.monotonic()
     _peak_heights(features)
     rank(features)
