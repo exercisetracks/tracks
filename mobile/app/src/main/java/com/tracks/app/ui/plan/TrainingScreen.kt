@@ -670,7 +670,10 @@ private fun GoalsList(
         others.forEachIndexed { i, g ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
             Row(
-                Modifier.fillMaxWidth().clickable { onEdit(g) },
+                // A completed goal's plan is over: nothing of it is offered to
+                // edit (Activate reopens it, and then it can be).
+                Modifier.fillMaxWidth().then(
+                    if (g.completedAt == null) Modifier.clickable { onEdit(g) } else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {

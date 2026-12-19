@@ -5,7 +5,7 @@
  * already run sat among the paused ones as if it were still to come.
  */
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../api/client", () => ({ api: { getPredictedTime: vi.fn(() => Promise.resolve(null)) } }));
@@ -35,5 +35,25 @@ describe("completing a goal", () => {
     card({ ...goal, is_active: false, completed_at: "2026-11-08" });
     expect(screen.getByText(/Completed ·/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Complete" })).toBeNull();
+  });
+
+  // A finished plan still offered its days, intensity and an Edit button, as
+  // if it could be trained differently after the fact.
+  it("offers nothing of a done goal's plan to edit", () => {
+    const race = { id: 8, goal_type: "event", event_name: "A Race", event_sport: "running",
+      days_per_week: 4, plan_intensity: 1.0, is_active: false };
+    card(race);
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.getByText("Workout days per week")).toBeTruthy();
+    cleanup();
+    for (const g of [{ ...race, completed_at: "2026-11-08" },
+                     { id: 9, goal_type: "fitness", event_sport: "running", days_per_week: 4,
+                       is_active: false, completed_at: "2026-11-08" }]) {
+      card(g);
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(screen.queryByText("Workout days per week")).toBeNull();
+      expect(screen.queryByText("Intensity")).toBeNull();
+      cleanup();
+    }
   });
 });
