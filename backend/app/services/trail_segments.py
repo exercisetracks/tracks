@@ -8,8 +8,8 @@ halves, the CDT one per state, the Arizona Trail one for all 800 miles, the
 Great Divide Trail sections under internal codes. Taking those as the trail's
 sections gave a list nobody would recognise, in no order, with some sections a
 state long. The official segments are what hikers plan by, so each curated
-trail names them (trail_registry), as the points where each begins, and this
-module cuts the trail's mapped ways at those points:
+trail names them (its `stops` in long_trails/), as the points where each
+begins, and this module cuts the trail's mapped ways at those points:
 
 1. Every way of the trail becomes edges of one graph, vertex by vertex, so a
    side trail joining mid-way is a junction, not a separate line.

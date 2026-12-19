@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Cut one curated trail as the long-trail build would, and print its sections.
 
-The way to check a trail's stops (trail_registry) before a build that takes an
+The way to check a trail's stops (long_trails/) before a build that takes an
 hour: every section with its mapped and official length, which stops snapped
 far from the line, and the alternates the leftovers became. The build logs
 the same length warnings, but only after fetching every trail.

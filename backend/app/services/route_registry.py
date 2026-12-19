@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Per-route identity, and the constants of the long-trail build.
 
-The curated trails themselves are in trail_registry. A route that is one of
-them (by its name) is drawn as that trail; anything else gets a colour and
-badge letters made from its name, below.
+The curated trails themselves are in long_trails/, joined by
+trail_registry. A route that is one of them (by its name) is drawn as that
+trail; anything else gets a colour and badge letters made from its name,
+below.
 """
 
 from __future__ import annotations

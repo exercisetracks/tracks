@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Build the region-independent long-route overview (master_routes.pmtiles).
 
-Every trail in the registry (trail_registry) is fetched from OSM by its
-relation ids, several to a query, or by its name where its relations have
-gone, then merged to one trail and cut into its sections (route_hierarchy,
-trail_segments). Lets long trails show everywhere, not only inside downloaded
-regions. Each trail's per-section geometry is persisted for click-to-detail.
+Every trail in the registry (long_trails/, joined by trail_registry) is
+fetched from OSM by its relation ids, several to a query, or by its name
+where its relations have gone, then merged to one trail and cut into its
+sections (route_hierarchy, trail_segments). Lets long trails show
+everywhere, not only inside downloaded regions. Each trail's per-section
+geometry is persisted for click-to-detail.
 
 The registry is the whole list. A sweep of the US for any long national or
 regional route used to add about ninety more, under whatever names OSM gave

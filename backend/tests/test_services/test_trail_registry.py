@@ -3,12 +3,15 @@
 """The registry of famous trails: one list the tiles, the route index, the
 logos and both clients key on."""
 
+import json
 import re
+from pathlib import Path
 
 import pytest
 
+from app.services import long_trails
 from app.services.route_registry import route_identity, trail_for
-from app.services.trail_registry import TRAILS
+from app.services.trail_registry import OSM_IDS_PATH, TRAILS
 from app.services.trail_segments import section_id
 
 
@@ -16,9 +19,10 @@ def test_every_trail_id_is_a_unique_slug():
     """The id names the logo file, the route index file and the trail in
     the tiles; the logo route refuses anything but a slug."""
     ids = [t.id for t in TRAILS]
-    assert len(ids) == len(set(ids))
+    assert len(ids) == len(set(ids)), f"used twice: {sorted({i for i in ids if ids.count(i) > 1})}"
     for i in ids:
-        assert re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", i), i
+        assert re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", i), (
+            f"{i!r}: an id is lowercase letters, digits and hyphens, at most 41 long")
 
 
 def test_every_section_id_is_unique_within_its_trail():
@@ -70,7 +74,10 @@ def test_every_trail_is_found_by_its_own_name_in_its_own_box():
     drawn with the other's emblem."""
     for t in TRAILS:
         w, s, e, n = t.bbox
-        assert trail_for(t.name, at=((w + e) / 2, (s + n) / 2)) is t, t.id
+        found = trail_for(t.name, at=((w + e) / 2, (s + n) / 2))
+        assert found is t, (
+            f"{t.id}: its name {t.name!r} is taken by " + (f"{found.id!r}, earlier in the list: narrow that "
+            "trail's regex or bbox, or this one's name" if found else "no trail: its regex must match its own name"))
 
 
 def test_a_trail_of_the_same_name_elsewhere_is_not_the_famous_one():
@@ -92,3 +99,78 @@ def test_every_bundled_logo_belongs_to_a_trail():
     ids = {t.id for t in TRAILS}
     orphans = sorted(p.stem for p in _BUNDLED.glob("*.png") if p.stem not in ids)
     assert orphans == []
+
+
+# ── What a new entry gets wrong ──────────────────────────────────────────────
+# Each message says what to change, for someone adding their first trail
+# (backend/app/services/long_trails/README.md).
+
+def test_every_trail_box_is_west_south_east_north():
+    """A box written latitude first, or with its corners swapped, holds
+    none of the trail: the build finds nothing and the trail silently
+    never appears."""
+    for t in TRAILS:
+        w, s, e, n = t.bbox
+        assert -180 <= w < e <= 180 and -90 <= s < n <= 90, (
+            f"{t.id}: bbox {t.bbox} must be (west, south, east, north), longitude first, "
+            "west less than east and south less than north")
+
+
+def test_every_colour_is_a_hex_colour():
+    """The colour is baked into every tile and the sprite; anything but
+    #rrggbb draws the line in MapLibre's fallback black."""
+    for t in TRAILS:
+        assert t.color == "" or re.fullmatch(r"#[0-9a-fA-F]{6}", t.color), (
+            f'{t.id}: color {t.color!r} must be "#rrggbb", or "" to have one made from the name')
+
+
+def test_every_badge_fits_its_shield():
+    """The badge's letters shrink at four and are cut off past five."""
+    for t in TRAILS:
+        assert t.abbr == "" or re.fullmatch(r"[A-Z0-9&-]{2,5}", t.abbr), (
+            f'{t.id}: abbr {t.abbr!r} must be 2 to 5 capitals or digits, or "" to have it made from the name')
+
+
+def test_every_pattern_compiles():
+    """Every pattern is compiled when the server starts, so one bad entry
+    would stop the whole server, not just its own trail."""
+    for t in TRAILS:
+        for field in ("regex", "main", "exclude", "alt_strip"):
+            pattern = getattr(t, field)
+            if pattern:
+                try:
+                    re.compile(pattern)
+                except re.error as e:
+                    pytest.fail(f"{t.id}: {field} {pattern!r} is not a valid regular expression ({e})")
+
+
+def test_every_looked_up_trail_is_still_in_the_registry():
+    """A removed trail's relation ids would be fetched by no one, and its
+    entry would mislead whoever next reads trail_osm.json; removing a trail
+    removes its ids too."""
+    ids = {t.id for t in TRAILS}
+    orphans = sorted(k for k in json.loads(OSM_IDS_PATH.read_text()) if k not in ids)
+    assert orphans == [], f"remove {orphans} from trail_osm.json, or rerun app.scripts.trail_ids"
+
+
+def test_every_region_file_is_read():
+    """A region file left out of long_trails.REGIONS would be a list of
+    trails that never reach the map, with nothing to say so."""
+    read = {m.__name__.rsplit(".", 1)[1] for m in long_trails.REGIONS}
+    files = {p.stem for p in Path(long_trails.__file__).parent.glob("*.py")} - {"__init__", "model"}
+    assert files == read, f"add {sorted(files - read)} to REGIONS in long_trails/__init__.py"
+
+
+def test_every_trail_lies_in_its_regions_bounds():
+    """A box written latitude first is still a box, somewhere in the
+    ocean: the order check passes it, the build finds nothing there, and the
+    trail never appears. The region it was filed under says where it
+    should be."""
+    for region in long_trails.REGIONS:
+        rw, rs, re_, rn = region.BOUNDS
+        for t in region.TRAILS:
+            w, s, e, n = t.bbox
+            assert rw <= w and rs <= s and e <= re_ and n <= rn, (
+                f"{t.id}: bbox {t.bbox} is outside {region.__name__.rsplit('.', 1)[1]}'s "
+                f"{region.BOUNDS}: is it (west, south, east, north), longitude first, "
+                "with western longitudes and southern latitudes negative?")
