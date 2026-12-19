@@ -469,7 +469,7 @@ describe('public lands from the pack', () => {
     it('closes in on a soft band in the category hue', () => {
       // 40% of the way from a forest's deep edge (#2A4C16) to its wash.
       const c = paintAt(band, 'line-color', 14, forest);
-      expect([c.r, c.g, c.b].map((v) => Math.round(v * 255))).toEqual([0x58, 0x7f, 0x40]);
+      expect([c.r, c.g, c.b].map((v) => Math.round(v * 255))).toEqual([0x51, 0x7d, 0x3e]);
     });
 
     // The wash lies over the hillshade (index.js). Strong enough to hide the

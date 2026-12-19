@@ -275,7 +275,9 @@ PUBLICLANDS_MAX_ZOOM = 12
 #: area changed. Bump it when that code changes what the master holds.
 #: 2: features a zoom before their grade (FADE_LEAD); Park Service units are
 #: parks from z4.
-PUBLICLANDS_BUILD = 2
+#: 3: edges are lines where a category ends (landuse_builder._boundary_lines),
+#: and small parts are held back longer (_AREA_GRADES).
+PUBLICLANDS_BUILD = 3
 #: What the master was last built from (`_parcel_inputs`), beside it.
 _PUBLICLANDS_INPUTS = ".publiclands-inputs"
 #: Inputs a rebuild failed on, in this process: not tried again every pass.

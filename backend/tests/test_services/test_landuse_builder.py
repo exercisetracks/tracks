@@ -50,7 +50,11 @@ def _dissolve(*parcels):
 
 
 def _polygons(feats):
-    return [(g, p, mz) for g, p, mz in feats if g.geom_type != "Point"]
+    return [(g, p, mz) for g, p, mz in feats if g.geom_type in ("Polygon", "MultiPolygon")]
+
+
+def _lines(feats):
+    return [(g, p, mz) for g, p, mz in feats if g.geom_type in ("LineString", "MultiLineString")]
 
 
 def _labels(feats):
@@ -219,12 +223,12 @@ def test_tribal_and_military_land_keep_their_later_floor(tags):
     {"leisure": "nature_reserve", "name": "Example Preserve"},
     {"leisure": "nature_reserve", "name": "Example Preserve", "ownership": "private"},
 ])
-@pytest.mark.parametrize("km2,zoom", [(5000, 7), (40, 7), (5, 7), (2, 9), (0.1, 11)])
+@pytest.mark.parametrize("km2,zoom", [(5000, 7), (40, 8), (5, 9), (2, 10), (0.1, 11)])
 def test_nature_reserves_are_graded_from_z7(tags, km2, zoom):
     """The maintainer asked for nature reserves sooner: from z9 they came in
     long after the forests around them. A large one now shows from z7, and the
-    area grade still keeps a pocket park back, since "nature reserve" tags
-    anything down to one."""
+    area grade still keeps the smaller ones back, since "nature reserve" tags
+    anything down to a pocket park."""
     [(_, props, mz)] = _polygons(_dissolve((tags, _square(10.0, 40.0, km2))))
     assert props["min_zoom"] == mz == zoom
 
@@ -250,7 +254,7 @@ def test_each_part_of_an_area_is_graded_by_its_own_size():
     zoom and was drawn as a speck at overview; each part now has its own."""
     feats = _dissolve((FOREST, _square(10.0, 45.0, 3000)), (FOREST, box(10.8, 45.0, 10.81, 45.01)))
     polygons = sorted(_polygons(feats), key=lambda f: f[2])
-    assert [(p["min_zoom"], mz) for _, p, mz in polygons] == [(4, 4), (9, 9)]
+    assert [(p["min_zoom"], mz) for _, p, mz in polygons] == [(4, 4), (10, 10)]
     assert polygons[0][0].area > polygons[1][0].area
 
 
@@ -283,9 +287,47 @@ def test_edge_points_are_only_in_the_tiles_that_draw_them():
     own, hosts = _edges(feats), _edges(feats, host=True)
     assert own and hosts
     # Each still carries its part's grade; only its tile minzoom moves.
-    assert {p["min_zoom"] for _, p, _ in own} == {4, 6}
+    assert {p["min_zoom"] for _, p, _ in own} == {4, 8}
     tile_zooms = {tippecanoe_writer.overlay_min_zoom("landuse", mz, 12) for _, _, mz in own + hosts}
     assert tile_zooms == {landuse_builder._EDGE_MIN_ZOOM} == {12}
+
+
+@pytest.mark.parametrize("km2,zoom", [(150, 6), (30, 8), (5, 9), (1, 10), (0.2, 11)])
+def test_small_parcels_wait_until_they_are_a_mark_worth_reading(km2, zoom):
+    """At z7 a 4 km² parcel was a 3 px fleck, and a region's small state and
+    BLM pieces came in as confetti over the forests around them."""
+    [(_, props, mz)] = _polygons(_dissolve((FOREST, _square(10.0, 40.0, km2))))
+    assert props["min_zoom"] == mz == zoom
+
+
+# ── Edges ────────────────────────────────────────────────────────────────────
+
+def test_two_forests_side_by_side_draw_no_line_between_them():
+    """Each area's own outline drew every seam: two forests that touch, an
+    area split by its mappers. Zoomed out, the seams were most of the ink on
+    the map; an edge is now drawn only where the kind of land changes."""
+    west = dict(FOREST, name="Example West Forest")
+    east = dict(FOREST, name="Example East Forest")
+    feats = _dissolve((west, box(10.0, 45.0, 10.5, 45.5)), (east, box(10.5, 45.0, 11.0, 45.5)))
+    [(line, props, _)] = _lines(feats)
+    assert props["cat"] == "forest" and props["edge"] == 1
+    # The outer ring of both together, 1 + 0.5 + 1 + 0.5 degrees: not the shared side.
+    assert line.length == pytest.approx(3.0, rel=1e-6)
+
+
+def test_a_wilderness_inside_a_forest_keeps_its_own_edge():
+    """A wilderness is another kind of land, and where it ends is worth a line."""
+    feats = _dissolve((FOREST, _square(10.0, 45.0, 3000)), (WILDERNESS, _square(10.0, 45.0, 500)))
+    assert sorted(p["cat"] for _, p, _ in _lines(feats)) == ["forest", "wilderness"]
+
+
+def test_an_inholding_is_edged_only_once_it_is_big_enough_to_read():
+    """A forest's private inholdings are holes in it; edged from the forest's
+    own grade, they made its outline into lace at overview."""
+    forest = _square(10.0, 45.0, 3000).difference(_square(10.0, 45.0, 1))
+    lines = sorted(_lines(_dissolve((FOREST, forest))), key=lambda f: f[2])
+    assert [mz for _, _, mz in lines] == [4, 10]
+    assert lines[1][0].length < lines[0][0].length
 
 
 # ── Names ────────────────────────────────────────────────────────────────────

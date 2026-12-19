@@ -47,12 +47,14 @@ export function buildHillshade() {
       type: "hillshade",
       source: "dem_overview",
       paint: {
-        // Full strength while it is the only relief there is, then out of the
-        // way. Mirrored by `hillshade` below — the two must sum to RELIEF at
-        // every zoom or the handover shows as a dark or a pale band.
+        // Softer far out, where whole ranges are a few pixels and full
+        // relief was a dark texture over the land colours (2026-12-19), full
+        // strength at the handover, then out of the way. Mirrored by
+        // `hillshade` below — the two must sum to RELIEF across the handover
+        // or it shows as a dark or a pale band.
         "hillshade-exaggeration": [
           "interpolate", ["linear"], ["zoom"],
-          HANDOVER_START, RELIEF, HANDOVER_END, 0,
+          4, RELIEF * 0.55, 7, RELIEF * 0.8, HANDOVER_START, RELIEF, HANDOVER_END, 0,
         ],
         "hillshade-illumination-direction": 315,
         "hillshade-illumination-anchor": "map",

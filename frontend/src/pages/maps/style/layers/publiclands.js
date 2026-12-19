@@ -35,6 +35,9 @@ import { APPEARS } from "../fade";
 const PACK = { source: "publiclands", "source-layer": "landuse" };
 const IS_POLYGON = ["==", ["geometry-type"], "Polygon"];
 const IS_POINT = ["==", ["geometry-type"], "Point"];
+// The edges are their own lines (landuse_builder._boundary_lines), drawn only
+// where one kind of land ends, not each polygon's outline with all its seams.
+const IS_LINE = ["==", ["geometry-type"], "LineString"];
 // The center label is the one Point per named area tagged `label`. The layer also
 // carries `edge_label` sample points, which the boundary labels draw, the
 // enclosing area's mirrored name among them (see buildPublicLandBoundaryLabels).
@@ -63,20 +66,24 @@ function packLayer(name, layer) {
   return { id: `publiclands_pack_${name}`, ...PACK, ...layer };
 }
 
-// Fill wash by management category (`cat`) — distinct hues, kept translucent so
-// terrain/contours/trails read through and overlapping categories (a wilderness
-// inside a forest) deepen rather than muddy. Exported for the legend's swatches.
+// Fill wash by management category (`cat`), kept translucent so terrain,
+// contours and trails read through. A reference map's palette (2026-12-19):
+// forests a light leaf green, and a wilderness, which nearly always lies in a
+// forest or park, a greyer, deeper green in the same family, so laid over the
+// forest it reads as a darker patch of the same land rather than a second
+// colour mixed in. Parks grey-green, BLM pale gold, state land blue, tribal
+// land rose. Exported for the legend's swatches.
 const DEFAULT_FILL = "#9CC6A2";
 export const FILL_BY_CAT = {
-  park:       "#7FC2A0",   // National/State Park — fresh green
-  forest:     "#9CCB7E",   // National Forest — leaf, yellow-green
-  wilderness: "#3FA097",   // Wilderness — cooler teal-green (kept distinct from forest)
+  park:       "#6F9A86",   // National/State Park — grey-green
+  forest:     "#8CC77A",   // National Forest — light leaf green
+  wilderness: "#4E7A5E",   // Wilderness — greyer, deeper green over its forest
   federal:    "#8FC6A6",   // generic federal protected land — soft green
-  blm:        "#E9C45F",   // BLM — signature public-land gold
-  state:      "#BFD45F",   // state land — bright olive
-  reserve:    "#5FBFB2",   // nature reserve — teal
+  blm:        "#EBCB6B",   // BLM — pale public-land gold
+  state:      "#7FA8D6",   // state land — blue, apart from the federal greens
+  reserve:    "#6FBFA6",   // nature reserve — green-teal
   military:   "#D98E84",   // military — dusty red
-  tribal:     "#BFA07D",   // tribal / reservation — muted sienna (half the saturation it had: too loud beside the rest)
+  tribal:     "#D9A3A0",   // tribal / reservation — rose
 };
 
 // Deep, saturated shade of each category — the tonal ANCHOR the softer boundary
@@ -85,15 +92,15 @@ export const FILL_BY_CAT = {
 // without being the hard, inky survey line they used to be.
 const DEFAULT_EDGE = "#1C5235";
 const EDGE_BY_CAT = {
-  park:       "#114B30",   // National Park / Monument — deep green
+  park:       "#21443A",   // National Park / Monument — deep grey-green
   forest:     "#2A4C16",   // National Forest — deep forest green
-  wilderness: "#0B3F44",   // Wilderness — deep teal (distinct from forest's warm green)
+  wilderness: "#1E3A2A",   // Wilderness — deep grey-green
   federal:    "#1C5235",   // generic federal protected land — deep green
   blm:        "#6E4E0B",   // BLM — dark amber (keeps the gold identity)
-  state:      "#41500D",   // state land / state park — dark olive (was too light)
+  state:      "#1F4170",   // state land / state park — deep blue
   reserve:    "#0F5249",   // nature reserve / open space — deep teal
   military:   "#5E241C",   // military — dark oxblood
-  tribal:     "#5E380F",   // tribal / reservation — dark sienna
+  tribal:     "#6B2F2B",   // tribal / reservation — deep rose
 };
 
 function mixHex(a, b, t) {
@@ -133,7 +140,7 @@ const FILL = matchByCat(FILL_BY_CAT, DEFAULT_FILL);
 //     contrast over terrain. Both the center label and the along-line boundary
 //     tags share this one ink so the whole system reads as one GAIA-like green.
 const BAND = mixByCat(0.4);
-const LABEL_INK = mixByCat(0.3);
+const LABEL_INK = mixByCat(0.05);
 
 // Fill + boundary — placed low in the stack (above basemap landcover and the
 // hillshade, below roads/trails) so it tints the terrain without burying the
@@ -160,26 +167,27 @@ const LABEL_INK = mixByCat(0.3);
 // `node scripts/build-map-style.mjs <out>` in the frontend container and copy
 // the three files it writes into backend/app/static.
 //
-// Tuned by eye by the maintainer (2026-12-01), after the wash moved above the
-// hillshade: light at every zoom so the relief reads through it, and the land
-// told by its edge, which widens and softens into a band close in.
+// Retuned 2026-12-19 after a region of overlapping forests, wildernesses and
+// parcels read as a tangle of dark lines: far out the land is told by its
+// colour alone, as on a reference map, and edges come in from z8.5, thin and
+// soft, widening into the band close in.
 export const PUBLIC_LAND_LOOK = {
   // Fill opacity of the category wash. 0 at z4: it fades in from there. At
-  // most ~0.3, or it flattens the relief under it (MapStyle.test.js).
-  wash:        { 4: 0, 4.6: 0.25, 7: 0.17, 9: 0.11, 11: 0.08, 13: 0.02, 14: 0.01, 15: 0.001 },
+  // most ~0.3, or it flattens the relief under it (MapStyle.test.js). Stronger
+  // far out, where it carries the land with no edge to help.
+  wash:        { 4: 0, 4.6: 0.3, 7: 0.28, 9: 0.2, 11: 0.1, 13: 0.03, 14: 0.01, 15: 0.001 },
   // How far the edge colour is lifted from the category's deep shade toward
   // its wash: 0 is the deep shade itself, 0.4 the soft close-in band.
-  edgeLift:    { 4: 0, 7: 0, 9: 0.12, 14: 0.4 },
+  edgeLift:    { 4: 0.2, 9: 0.25, 14: 0.4 },
   // Edge width in px.
-  edgeWidth:   { 4: 1.5, 6: 2, 8: 2.4, 11: 3.5, 14: 5 },
-  // Edge opacity. Above 1 at z4 on purpose: the fade-in multiplies this
-  // (fade.js) and MapLibre clamps the product, so 1.5 has an edge whole two
-  // thirds of the way through its fade, outlining the shape as it appears.
-  edgeOpacity: { 4: 1.5, 4.6: 1, 8: 0.95, 12: 0.85 },
+  edgeWidth:   { 4: 0.8, 9: 1, 11: 1.8, 14: 5 },
+  // Edge opacity: none far out, where every edge was clutter; in from z8.5.
+  edgeOpacity: { 4: 0, 8.5: 0, 10: 0.7, 12: 0.85 },
   // Edge blur in px: crisp far out, the GAIA softness close in.
   edgeBlur:    { 4: 0.5, 8: 0.55, 10: 0.6, 14: 0.8 },
-  // The area name's text size, at the centre of the area.
-  labelSize:   { 4: 14.5, 7: 15, 11: 16, 14: 17.5 },
+  // The area name's text size, at the centre of the area: small, as a
+  // reference map's are. Text alone: the maintainer chose no icon beside it.
+  labelSize:   { 4: 11, 7: 11.5, 11: 13, 14: 15 },
   // The name repeated along the edge, from z12.5.
   edgeLabelSize: { 8: 12, 16: 14.5 },
 };
@@ -208,8 +216,8 @@ export function buildPublicLands() {
     }),
     packLayer("outline", {
       type: "line",
-      minzoom: 4,
-      filter: IS_POLYGON,
+      minzoom: 8,
+      filter: IS_LINE,
       layout: { "line-join": "round", "line-cap": "round" },
       paint: {
         "line-color": EDGE_INK,
@@ -255,7 +263,7 @@ export function buildPublicLandLabels() {
     paint: {
       "text-color": LABEL_INK,
       "text-halo-color": COLORS.background,
-      "text-halo-width": 2.0,
+      "text-halo-width": 1.6,
       "text-halo-blur": 0.4,
       "text-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0, 4.6, 0.95],
     },

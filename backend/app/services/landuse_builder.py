@@ -31,7 +31,7 @@ import time
 
 import numpy as np
 import shapely
-from shapely.geometry import MultiPolygon, Point, Polygon, shape
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
@@ -353,8 +353,13 @@ def _label_side(flipped: bool, host: bool) -> int:
 # state blocks; grade 5 took 286 more, the smallest a ~19 km square, which is
 # still a 10 px mark at z5. Their z4-7 tiles were at most 28 KB compressed, so
 # size is no reason to show less; lowering grade 4 to 1,000 km² would add 53
-# parts of about 8 px each, marks too small to read as areas at z4. The grades
-# from 6 on are as they were.
+# parts of about 8 px each, marks too small to read as areas at z4.
+#
+# From 6 on, the same rule of a mark worth reading (2026-12-19): at z7 a 4 km²
+# parcel is a 3 px fleck, and a region's state sections, small BLM pieces and
+# reserves came in as confetti over the forests, the clutter a reference map
+# holds back. So ≥ 100 km² from z6, ≥ 20 km² (about 8 px at z8) from z8, then
+# 4 km² from z9 and 0.8 km² from z10.
 _KM2_PER_SQ_DEG_AT_40N = 111.32 * 111.32 * math.cos(math.radians(40.0))  # ≈ 9,493
 GRADE_Z4_KM2_AT_40N = 1400.0
 GRADE_Z5_KM2_AT_40N = 350.0
@@ -362,9 +367,10 @@ GRADE_Z5_KM2_AT_40N = 350.0
 _AREA_GRADES = (
     (GRADE_Z4_KM2_AT_40N / _KM2_PER_SQ_DEG_AT_40N, 4),  # ≈ 0.147 deg²
     (GRADE_Z5_KM2_AT_40N / _KM2_PER_SQ_DEG_AT_40N, 5),  # ≈ 0.037 deg²
-    (4e-3, 6),      # ≳ 40 km² at 40° N
-    (4e-4, 7),      # ≳ 4 km²
-    (8e-5, 9),      # ≳ 0.8 km²
+    (1e-2, 6),      # ≳ 100 km² at 40° N
+    (2e-3, 8),      # ≳ 20 km²
+    (4e-4, 9),      # ≳ 4 km²
+    (8e-5, 10),     # ≳ 0.8 km²
 )
 _SMALLEST_GRADE = 11
 
@@ -555,7 +561,7 @@ def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
         base = {"cat": cat, "land_type": land_type, "ownership": ownership}
         if name:
             base["name"] = name
-        entries.append({"base": base, "cat": cat, "name": name, "polys": polys,
+        entries.append({"base": base, "cat": cat, "name": name, "polys": polys, "floor": floor,
                         "grades": [_area_min_zoom(p.area, floor) for p in polys],
                         "area": sum(p.area for p in polys),
                         # A union's parts are disjoint, so joining them adds no
@@ -692,7 +698,50 @@ def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
                               side=_label_side(flipped, host=True))
                     feats.append((Point(x, y), hp, _edge_zoom(grade)))
 
+    feats.extend(_boundary_lines(entries))
     return feats
+
+
+def _boundary_lines(entries: list[dict]) -> list[tuple]:
+    """The lines the map draws as public-land edges: where one kind of land
+    ends, and nowhere else.
+
+    The polygons' own outlines were drawn once, and every seam showed: two
+    national forests side by side, an area split by its mappers, every
+    private inholding cut out of a forest. Zoomed out, those seams were most
+    of the ink on the map and none of it said anything. So each category's
+    areas are unioned and only the union's rings are drawn: a line means the
+    land changes there (forest to private, forest to park), and a wilderness
+    inside a forest keeps its own line, being another category.
+
+    An outer ring takes its part's grade; a hole (an inholding) the grade of
+    its own area, so a forest's edge stops being lace at the zooms where the
+    holes are a few pixels across. Lines of one category and grade are one
+    feature. A category whose union fails keeps its areas' own rings."""
+    by_cat: dict[str, list[Polygon]] = {}
+    floors: dict[str, int] = {}
+    for e in entries:
+        by_cat.setdefault(e["cat"], []).extend(e["polys"])
+        floors[e["cat"]] = min(floors.get(e["cat"], e["floor"]), e["floor"])
+    out: list[tuple] = []
+    for cat, polys in by_cat.items():
+        floor = floors[cat]
+        try:
+            parts = _polygon_parts(unary_union(polys))
+        except Exception:
+            logger.warning("Landuse edge union failed for %s (%d parts) — drawing each area's own", cat, len(polys))
+            parts = polys
+        by_grade: dict[int, list[LineString]] = {}
+        for part in parts:
+            grade = _area_min_zoom(part.area, floor)
+            by_grade.setdefault(grade, []).append(LineString(part.exterior.coords))
+            for hole in part.interiors:
+                hg = max(grade, _area_min_zoom(Polygon(hole).area, floor))
+                by_grade.setdefault(hg, []).append(LineString(hole.coords))
+        for grade, lines in sorted(by_grade.items()):
+            geom = lines[0] if len(lines) == 1 else MultiLineString(lines)
+            out.append((geom, {"cat": cat, "edge": 1, "min_zoom": grade}, grade))
+    return out
 
 
 def build_landuse_features(source) -> list[tuple]:
