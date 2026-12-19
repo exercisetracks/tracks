@@ -536,3 +536,45 @@ class TestLostMasters:
         map_builds.recover_missing_masters()
         assert phases == []
         assert reg.rows[1]["status"] == "installed"
+
+
+class TestIndexesFollowTheDatabase:
+    @pytest.fixture(autouse=True)
+    def area(self, reg, monkeypatch):
+        monkeypatch.setattr(map_builds, "_database_checked", False)
+        reg.add(1, "installed", (-141, 0, -140, 1))
+        map_store.area_dir(1).mkdir(parents=True, exist_ok=True)
+        for name in map_builds.AREA_INDEXES:
+            map_builds._index_marker(name, 1).write_text(str(map_builds.AREA_INDEXES[name][0]))
+
+    def _start(self, monkeypatch, identity):
+        monkeypatch.setattr(map_builds, "_database_checked", False)
+        monkeypatch.setattr(map_builds, "_database_identity", lambda conn: identity)
+        map_builds._markers_follow_database(None)
+
+    def test_a_database_made_again_has_every_area_indexed_again(self, monkeypatch):
+        """The markers sit on disk with the maps, the rows in Postgres: a
+        database lost and made again under the same map files kept every
+        marker, and search found nothing in any area."""
+        self._start(monkeypatch, "c/1")
+        self._start(monkeypatch, "c/2")
+        assert not any(map_builds._index_current(n, 1) for n in map_builds.AREA_INDEXES)
+
+    def test_the_same_database_keeps_its_markers(self, monkeypatch):
+        self._start(monkeypatch, "c/1")
+        self._start(monkeypatch, "c/1")
+        assert all(map_builds._index_current(n, 1) for n in map_builds.AREA_INDEXES)
+
+    def test_an_install_from_before_the_stamp_is_not_indexed_again(self, monkeypatch):
+        """Its first start after the update adopts the database it finds,
+        rather than re-indexing every area on every server at once."""
+        self._start(monkeypatch, "c/1")
+        assert all(map_builds._index_current(n, 1) for n in map_builds.AREA_INDEXES)
+        assert (map_store.data_dir() / map_builds.INDEX_DATABASE).read_text() == "c/1"
+
+
+def test_the_database_identity_is_read_from_postgres(db):
+    """The real query, so a Postgres that refused it would show up here."""
+    ident = map_builds._database_identity(db.connection())
+    cluster, oid = ident.split("/")
+    assert oid.isdigit() and cluster != ""

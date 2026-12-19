@@ -159,6 +159,7 @@ def drain() -> bool:
                 if job is None:
                     break
                 run(job)
+            _markers_follow_database(conn)
             backfill_area_indexes()
             refresh_search_words()
         finally:
@@ -857,6 +858,65 @@ def _index_area(name: str, rid: int, bbox, cancel=None) -> bool:
 def _backfill_one(name: str, rid: int, bbox: list[float]) -> None:
     if not _index_area(name, rid, bbox):
         raise SystemExit(1)
+
+
+#: Which database the area index markers describe (_markers_follow_database).
+INDEX_DATABASE = "area-indexes.database"
+_database_checked = False
+
+
+def _database_identity(conn) -> str:
+    """The Postgres cluster and the database in it. Both change when the
+    database is made again: a fresh volume, or tracks-restore, which drops
+    the database and creates it anew."""
+    oid = conn.execute(text(
+        "SELECT oid FROM pg_database WHERE datname = current_database()")).scalar()
+    try:
+        # Superusers only, which the server's own role is on both stacks
+        # (initdb -U tracks, the postgres image's POSTGRES_USER); the OID
+        # alone still tells a recreated database apart.
+        cluster = conn.execute(text("SELECT system_identifier FROM pg_control_system()")).scalar()
+    except Exception:
+        cluster = "?"
+    return f"{cluster}/{oid}"
+
+
+def _markers_follow_database(conn) -> None:
+    """Forget the area index markers when the database is not the one they
+    were written against.
+
+    The markers live on disk with the maps; the rows they stand for live in
+    Postgres. A database made again under the same map files (a lost volume
+    on a new machine, a restore from an older backup) left every marker
+    saying "indexed" over tables with none of those rows, and search found
+    nothing in the areas while the map showed them. Once a process: the
+    database does not change under a running server.
+
+    An install from before this file adopts the database it finds rather
+    than indexing every area again on its first start after the update.
+    """
+    global _database_checked
+    if _database_checked or not map_store.data_dir().is_dir():
+        return
+    _database_checked = True
+    now = _database_identity(conn)
+    stamp = map_store.data_dir() / INDEX_DATABASE
+    try:
+        was = stamp.read_text().strip()
+    except OSError:
+        was = None
+    if was == now:
+        return
+    if was is not None:
+        root = map_store.data_dir() / "regions"
+        gone = 0
+        for name in AREA_INDEXES:
+            for marker in root.glob(f"*/{name}.version"):
+                marker.unlink(missing_ok=True)
+                gone += 1
+        logger.warning("The database is not the one the areas were indexed in: "
+                       "indexing them again (%d markers cleared)", gone)
+    stamp.write_text(now)
 
 
 def backfill_area_indexes() -> None:
