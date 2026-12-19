@@ -330,6 +330,28 @@ def fresh_sync_clock():
 
 
 @pytest.fixture(autouse=True)
+def own_map_dir(monkeypatch, tmp_path_factory):
+    """Every test gets a map folder of its own, never the server's.
+
+    The suite runs inside the development backend container, whose /map-data
+    is the developer's real maps. A test that ran the build loop without
+    pointing it elsewhere stamped that folder with the test database's
+    identity and cleared every area's search-index markers, so each restart
+    of the development server re-indexed every area for minutes, in a web
+    worker, and the map's tiles queued behind it. The same reason the
+    database must end in `_test` (above). A test that wants files puts them
+    under settings.map_data_dir, as before.
+    """
+    from app.config import settings
+    from app.services import global_download_tracker
+    root = tmp_path_factory.mktemp("map-data")
+    monkeypatch.setattr(settings, "map_data_dir", str(root))
+    # Its path is fixed at import, from the real folder.
+    monkeypatch.setattr(global_download_tracker, "_STATE_FILE", root / ".download_state.json")
+    return root
+
+
+@pytest.fixture(autouse=True)
 def fake_map_dns(monkeypatch):
     """Map downloads ask DNS whether a filter is blocking their hosts
     (app.services.map_hosts). Every name answers with a real-looking address
