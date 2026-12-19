@@ -268,7 +268,7 @@ function PointInfoPanel({ point, trails, pois, activities = [], land, info, load
                 <div className="mt-2 min-h-[96px]">
                   {hours.loading && !hours.list.length
                     ? <p className="text-[11px] text-slate-400">Loading hours…</p>
-                    : <HourChart hours={hours.list} temp={temp} />}
+                    : <HourChart hours={hours.list} temp={temp} imperial={imperial} />}
                 </div>
               )}
             </>
