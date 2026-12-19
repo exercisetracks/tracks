@@ -36,7 +36,14 @@ import kotlin.math.roundToInt
  * "?"; the form carries no paragraphs.
  */
 @Composable
-fun RampSlider(value: Double, onValueChange: (Double) -> Unit, modifier: Modifier = Modifier) {
+fun RampSlider(
+    value: Double,
+    onValueChange: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Let go: the goal card writes here, as each write rebuilds the plan. */
+    onValueChangeFinished: (() -> Unit)? = null,
+    enabled: Boolean = true,
+) {
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s1_5)) {
             Text(
@@ -57,6 +64,8 @@ fun RampSlider(value: Double, onValueChange: (Double) -> Unit, modifier: Modifie
             Slider(
                 value = value.toFloat(),
                 onValueChange = { onValueChange(snapRamp(it)) },
+                onValueChangeFinished = onValueChangeFinished,
+                enabled = enabled,
                 valueRange = GoalOptions.RAMP_MIN.toFloat()..GoalOptions.RAMP_MAX.toFloat(),
                 colors = SliderDefaults.colors(
                     thumbColor = rampColor(value),

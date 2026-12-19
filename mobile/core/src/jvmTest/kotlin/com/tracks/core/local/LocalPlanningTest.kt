@@ -258,6 +258,18 @@ class LocalPlanningTest {
         assertEquals(null, again.completedAt)
     }
 
+    /** Paused is out of the active slot and not done: the web's pause button. */
+    @Test
+    fun pausing_a_goal_leaves_the_active_slot_without_marking_it_done() = runBlocking {
+        val (sources, planning) = setup()
+        val a = sources.goal()
+        planning.activate(a, sources.goals())
+        planning.deactivate(a)
+        val paused = sources.goals().single()
+        assertEquals(false, paused.isActive)
+        assertEquals(null, paused.completedAt)
+    }
+
     @Test
     fun moving_a_workout_writes_only_its_date_and_the_moved_mark() = runBlocking {
         val (sources, planning) = setup()

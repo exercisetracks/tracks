@@ -84,7 +84,9 @@
 # answers 204, as every route is open then.
 #
 # It costs a round trip to the backend per tile, which the map makes dozens of
-# at a time; the check is kept to one token decode and two indexed lookups.
+# at a time, so the backend answers a token it accepted moments ago from
+# memory, without the database (backend/app/tile_check.py says why that is
+# safe, and how a sign-out reaches it).
 (signed-in) {
 	forward_auth {$TRACKS_BACKEND:backend:8000} {
 		uri /auth/check

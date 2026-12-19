@@ -59,12 +59,14 @@ import shutil
 import signal
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import text
 
 from app.config import settings
 from app.services import download_cancel, map_store, region_registry, tile_archives
+from app.services.global_download_tracker import global_download_tracker
 
 logger = logging.getLogger(__name__)
 
@@ -1059,8 +1061,33 @@ def _remerged() -> bool:
 
 def _retrace_contours(dem: str, contours: str) -> None:
     from app.services.contour_generator import build_contours_pmtiles
-    build_contours_pmtiles(Path(dem), Path(contours))
+    with _contour_progress("Tracing contours again") as progress:
+        build_contours_pmtiles(Path(dem), Path(contours), progress_cb=progress)
     map_store.write_reload_trigger()
+
+
+@contextmanager
+def _contour_progress(doing: str):
+    """Show a startup trace in the map's progress pill.
+
+    It runs with no area being downloaded, so the areas' progress has
+    nothing to say, and nothing showed while a large server traced for
+    minutes. The global tracker is the one every worker reads, from a file,
+    which a child process (`_in_child`) can write too.
+    """
+    tracker = global_download_tracker
+    tracker.start("contours")
+
+    def progress(done: int, total: int) -> None:
+        pct = 100.0 * done / max(1, total)
+        tracker.set_progress("contours", pct, f"{doing}… {pct:.0f}%")
+
+    try:
+        yield progress
+    except BaseException as e:
+        tracker.fail("contours", str(e) or type(e).__name__)
+        raise
+    tracker.complete("contours")
 
 
 def _contour_min_zoom() -> int:
@@ -1090,7 +1117,9 @@ def _trace_missing_contour_zooms(dem: str, contours: str) -> None:
     part = Path(contours).with_name("contours-low.pmtiles")
     part.unlink(missing_ok=True)
     try:
-        build_contours_pmtiles(Path(dem), part, min_zoom=_contour_min_zoom(), max_zoom=first - 1)
+        with _contour_progress("Adding low-zoom contours") as progress:
+            build_contours_pmtiles(Path(dem), part, min_zoom=_contour_min_zoom(), max_zoom=first - 1,
+                                   progress_cb=progress)
         if part.exists():
             map_store.publish(map_store.MASTER_CONTOURS, part)
             map_store.write_reload_trigger()

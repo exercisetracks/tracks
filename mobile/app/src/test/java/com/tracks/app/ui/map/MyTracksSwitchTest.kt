@@ -7,9 +7,9 @@ import org.junit.Test
 import org.maplibre.android.style.layers.Property
 
 /**
- * The My Tracks switch hides what it names: the saved tracks and places this
- * screen draws itself (drawLibrary in MapScreen), not only the style's own
- * library layers, which the phone never feeds.
+ * The Tracks and Waypoints switches hide what they name: the saved tracks
+ * and places this screen draws itself (drawLibrary in MapScreen), not only
+ * the style's own library layers, which the phone never feeds.
  */
 class MyTracksSwitchTest {
 
@@ -18,22 +18,36 @@ class MyTracksSwitchTest {
      * it off left every saved track and place on the map.
      */
     @Test
-    fun `turning My Tracks off hides every layer the library is drawn with`() {
-        val off = layerVisibility(setOf("custom_tracks"))
+    fun `turning Tracks and Waypoints off hides every layer the library is drawn with`() {
+        val off = layerVisibility(setOf("custom_tracks", "saved_places"))
         LIBRARY_LAYERS.forEach { assertEquals(it, false, off[it]) }
         val on = layerVisibility(emptySet())
         LIBRARY_LAYERS.forEach { assertEquals(it, true, on[it]) }
     }
 
     /**
-     * The library's layers are added whenever its data first lands, which
-     * can be after the pass that applied the switches has run; a layer
-     * created visible then stays drawn with My Tracks off.
+     * Tracks and places shared one switch, so the waypoints could not be
+     * seen without every saved track drawn over them, or the other way round.
      */
     @Test
-    fun `a library layer added after the switches were applied is created hidden while My Tracks is off`() {
+    fun `Tracks and Waypoints each hide only their own`() {
+        val noTracks = layerVisibility(setOf("custom_tracks"))
+        LIBRARY_TRACK_LAYERS.forEach { assertEquals(it, false, noTracks[it]) }
+        LIBRARY_PLACE_LAYERS.forEach { assertEquals(it, true, noTracks[it]) }
+        val noPlaces = layerVisibility(setOf("saved_places"))
+        LIBRARY_TRACK_LAYERS.forEach { assertEquals(it, true, noPlaces[it]) }
+        LIBRARY_PLACE_LAYERS.forEach { assertEquals(it, false, noPlaces[it]) }
+    }
+
+    /**
+     * The library's layers are added whenever its data first lands, which
+     * can be after the pass that applied the switches has run; a layer
+     * created visible then stays drawn with its switch off.
+     */
+    @Test
+    fun `a library layer added after the switches were applied is created hidden while its switch is off`() {
         LIBRARY_LAYERS.forEach {
-            assertEquals(it, Property.NONE, visibilityOf(it, setOf("custom_tracks")))
+            assertEquals(it, Property.NONE, visibilityOf(it, setOf("custom_tracks", "saved_places")))
             assertEquals(it, Property.VISIBLE, visibilityOf(it, setOf("hillshade")))
         }
     }

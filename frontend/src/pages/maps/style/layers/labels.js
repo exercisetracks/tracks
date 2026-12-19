@@ -335,26 +335,23 @@ export function buildLabels() {
         "text-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.25, 1],
       },
     },
-    // Route numbers on their shields (sprite: road_shields.py): the basemap's
-    // roads carry each route's number and network, and a freeway was a blank
-    // line without them until its name showed at z12. The network picks the
-    // shield (an Interstate, a US route, a state route, anything else on a
-    // plain plate) and the number's length its width. Upright whatever the
-    // road's bearing, as road signs are. The more important route wins a
-    // crowded spot: Interstates, then US routes, then the rest.
+    // Route numbers on their shields (sprite: road_shields.py), inside the
+    // areas only, as the place icons are. Each shield is a point the server
+    // placed once (backend shield_points.py), carried in the public-lands
+    // archive with the zoom it shows from: placed by MapLibre along the
+    // basemap's road lines, they slid along the road at every zoom. The
+    // network picks the shield (an Interstate, a US route, a state route,
+    // anything else on a plain plate) and the number's length its width. The
+    // more important route wins a crowded spot: Interstates, then US routes,
+    // then the rest. The filter keeps a shield out until the zoom before its
+    // own, where it fades in, so one not yet due takes no one's room.
     {
       id: "road_shields",
-      source: "basemap",
-      "source-layer": "roads",
+      source: "publiclands",
+      "source-layer": "shields",
       type: "symbol",
-      minzoom: 6,
-      filter: ["all",
-        ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]],
-        ["has", "shield_text"],
-        ["<=", ["length", ["to-string", ["get", "shield_text"]]], 5]],
+      filter: [">=", ["zoom"], ["-", ["get", "min_zoom"], 1]],
       layout: {
-        "symbol-placement": "line",
-        "symbol-spacing": ["interpolate", ["linear"], ["zoom"], 6, 180, 12, 320],
         "symbol-sort-key": ["match", SHIELD_KIND, "interstate", 0, "us", 1, "state", 2, 3],
         "icon-image": ["concat", "shield-", SHIELD_KIND, "-",
           ["case", ["<=", SHIELD_LEN, 2], "2", ["==", SHIELD_LEN, 3], "3", "4"]],
@@ -369,8 +366,8 @@ export function buildLabels() {
       },
       paint: {
         "text-color": ["match", SHIELD_KIND, "interstate", "#ffffff", "#191919"],
-        "icon-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0, 6.5, 1],
-        "text-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0, 6.5, 1],
+        "icon-opacity": 1,
+        "text-opacity": 1,
       },
     },
     // Street names: residential, unclassified and living streets from z14,

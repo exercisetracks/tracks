@@ -1,10 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // useLayerToggles — manages which map layer groups are visible. LAYER_GROUPS
-// below declares each toggle (hillshade, trails, POIs, …) and the concrete
-// MapLibre layer ids it controls; the hook tracks the on/off state and applies
+// below declares each group (hillshade, trails, icons, …) and the concrete
+// MapLibre layer ids it owns; the hook tracks the on/off state and applies
 // it via setLayoutProperty (wrapped in try/catch so toggling a not-yet-added
 // layer, e.g. hillshade before DEM download, is a safe no-op).
+//
+// Only a group with a `section` is offered as a switch, under "Map elements"
+// (`map`) or "Your data" (`data`). The rest are what the map is (water,
+// roads, trails, terrain, contours, public lands…): always drawn, and a
+// choice saved for one before it lost its switch is ignored, so no map is
+// left with its water or contours off and no way to turn them back on. They
+// stay groups so the layer lists say what each part of the map is made of.
+// The phone offers the same switches (LayerGroups.kt).
 import { useState, useCallback, useRef } from "react";
 
 export const LAYER_GROUPS = [
@@ -69,24 +77,36 @@ export const LAYER_GROUPS = [
     label: "Long Trails",
     // Off by default. Enables the long-distance-route EMPHASIS (CDT/PCT/AT/CT…):
     // the per-trail coloured line + highlight corridor, the route names, and the
-    // section markers. The emblem BADGES are intentionally NOT here — they stay
-    // visible (collision-culled, so sparse) even with the layer off, marking
-    // where the long trails run without the coloured-line treatment.
+    // section markers. The emblem BADGES are not here but under Icons — they
+    // stay visible with this off, marking where the long trails run without
+    // the coloured-line treatment.
     layers: ["osm_trails_route_highlight", "osm_trails_route_line",
              "osm_trails_route_labels",
              "osm_trails_section_markers", "osm_trails_route_hover",
              "osm_trails_route_hit"],
     default: false,
+    section: "map",
   },
   {
     id: "custom_tracks",
-    label: "My Tracks & Places",
-    // The user's saved tracks and places. On by default so a freshly-saved one
-    // appears immediately; data is fed by useMapItems.
+    label: "Tracks",
+    // The user's saved tracks. On by default so a freshly-saved one appears
+    // immediately; data is fed by useMapItems. The id is the one the group
+    // had while it held the places too, so a saved choice carries over.
     layers: ["custom_tracks_hit", "custom_tracks_hover", "custom_tracks_casing",
-             "custom_tracks_line", "custom_tracks_line_external", "custom_tracks_arrows",
-             "saved_places_selected", "saved_places_selected_pin", "saved_places_icon", "saved_places_label"],
+             "custom_tracks_line", "custom_tracks_line_external", "custom_tracks_arrows"],
     default: true,
+    section: "data",
+  },
+  {
+    id: "saved_places",
+    label: "Waypoints",
+    // The user's saved places, a switch of their own since tracks and places
+    // were one. Someone who had hidden both keeps them hidden (`carriesFrom`).
+    layers: ["saved_places_selected", "saved_places_selected_pin", "saved_places_icon", "saved_places_label"],
+    default: true,
+    section: "data",
+    carriesFrom: "custom_tracks",
   },
   {
     id: "activity_tracks",
@@ -96,6 +116,7 @@ export const LAYER_GROUPS = [
     // with this group; these are its hit line and highlight.
     layers: ["activity_tracks_hit", "activity_tracks_hover"],
     default: true,
+    section: "data",
   },
   {
     id: "landcover",
@@ -119,16 +140,12 @@ export const LAYER_GROUPS = [
     // ONLY here (removed from the always-on POI layer), so this is the single,
     // readable source for them.
     default: true,
-    // Present only where a public-land pack is installed, which draws its
-    // whole region; downloaded areas no longer carry their own.
-    section: "highres",
   },
   {
     id: "buildings",
     label: "Buildings",
     layers: ["buildings"],
     default: true,
-    section: "highres", // basemap z14+ — only present in downloaded areas
   },
   {
     id: "boundaries",
@@ -151,21 +168,28 @@ export const LAYER_GROUPS = [
              // (layerVisibility).
              "publiclands_pack_labels", "publiclands_pack_boundary_labels"],
     default: true,
+    section: "map",
   },
   {
+    // Every icon on the map, with its name: places, water sources and
+    // trailheads, road shields and long-trail logos. The id is the one the
+    // switch had while it held the places alone, so a saved choice carries
+    // over. Trailheads have a layer of their own only so collision never
+    // culls them (labels.js). The road shields are also under Roads, which is
+    // always drawn, so this switch alone decides them (layerVisibility).
+    // Park names keep to Place Labels: their icon is the name's marker.
     id: "poi_db_icons",
-    label: "POI Icons",
-    // Trailheads have a layer of their own only so collision never culls
-    // them (labels.js); they are POI icons like the water sources beside them.
-    layers: ["poi_db_icons", "poi_water_icons", "poi_trailhead_icons"],
+    label: "Icons",
+    layers: ["poi_db_icons", "poi_water_icons", "poi_trailhead_icons",
+             "road_shields", "osm_trails_route_icons"],
     default: true,
+    section: "map",
   },
   {
     id: "contours",
     label: "Contours",
     layers: ["contours_index", "contours_intermediate", "contours_labels"],
     default: true,
-    section: "highres", // master_contours — regional DEM only
   },
   {
     id: "vegetation",
@@ -178,7 +202,6 @@ export const LAYER_GROUPS = [
       "veg_tidalflat", "veg_reef",
     ],
     default: true,
-    section: "highres", // areas_osm — only present in downloaded areas
   },
   {
     id: "infrastructure",
@@ -190,7 +213,7 @@ export const LAYER_GROUPS = [
       "infra_rail_minor", "infra_rail_casing", "infra_rail_line", "infra_rail_ties",
     ],
     default: true,
-    section: "highres", // infra_osm — only present in downloaded areas
+    section: "map",
   },
   {
     id: "wildfires",
@@ -203,7 +226,7 @@ export const LAYER_GROUPS = [
              "wildfire_points_glow", "wildfire_points_core", "wildfire_labels",
              "smoke_fill", "smoke_outline"],
     default: false,
-    section: "live",
+    section: "map",
   },
   {
     id: "grid",
@@ -213,11 +236,12 @@ export const LAYER_GROUPS = [
     // no-op while the panel still shows the toggle.
     layers: [],
     default: false,
+    section: "map",
   },
 ];
 
-// The long-trail emblem badges are NOT part of any toggle (always visible),
-// but their minimum zoom follows the Long Trails toggle: with the coloured
+// The long-trail emblem badges are under Icons, not Long Trails, but their
+// minimum zoom follows the Long Trails toggle: with the coloured
 // route line ON badges may fade in from z5 (they sit on a visible line); with
 // it OFF they wait for the real trail network at z9, so a shield never floats
 // over terrain with no rendered trail under it.
@@ -252,12 +276,17 @@ function saveChoice(groupId, visible) {
   } catch { /* not kept; the map still works */ }
 }
 
-/** Each group's starting state: the saved choice if there is one, else its default. */
+/**
+ * Each group's starting state: for a switch, the saved choice if there is
+ * one (or the one it was split from), else its default; for a group with no
+ * switch, its default, whatever was saved before it lost its switch.
+ */
 export function initialToggles() {
   const saved = savedChoices();
   const state = {};
   LAYER_GROUPS.forEach((g) => {
-    state[g.id] = typeof saved[g.id] === "boolean" ? saved[g.id] : g.default;
+    const choice = g.section ? saved[g.id] ?? saved[g.carriesFrom] : undefined;
+    state[g.id] = typeof choice === "boolean" ? choice : g.default;
   });
   return state;
 }

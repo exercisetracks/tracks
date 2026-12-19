@@ -208,7 +208,7 @@ export default function MapView() {
     if (sel != null) { setSelectedActivity(null); setRouteDetail(null); pointInfo.close(); }
   }, [pointInfo]);
   useCourseSelection(
-    map, ready, !editor.open && !region.drawing && !mergeMode && toggles.custom_tracks,
+    map, ready, !editor.open && !region.drawing && !mergeMode && (toggles.custom_tracks || toggles.saved_places),
     selected, selectItem,
   );
   // Opening the editor puts away what it would sit on top of.

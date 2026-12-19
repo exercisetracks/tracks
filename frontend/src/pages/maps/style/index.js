@@ -154,7 +154,7 @@ export function buildStyle(version = "", { includeDem = false, merged = false } 
     // Past-activity tracks (heatmap) under the user's custom tracks.
     ...buildActivityTracks(),
     // User custom tracks (courses) above labels so the coloured line + selection
-    // glow always read on top (starts hidden; My Tracks toggle).
+    // glow always read on top (starts hidden; Tracks switch).
     ...buildCustomTracks(),
     // Saved places over the tracks, so a place on a route stays tappable.
     ...buildSavedPlaces(),

@@ -23,6 +23,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 2. **The server draws the union once.** `map_store.rebuild_publiclands` builds `master_publiclands.pmtiles` from every area's parcel files.
    - Two areas that reach the same parcel each keep a copy, and the copies are told apart by OSM id. The newest file's copy is drawn, since it comes from the freshest extract.
    - The union is classified, dissolved, graded and its names ranked in one pass (`landuse_builder.build_landuse_features`). Ranked area by area, two neighbours would each place the name of the forest they share.
+   - The same archive carries the route shields inside the areas, in a `shields` layer (`shield_points`). Each is a point placed once, with the zoom it shows from, so it holds its place as the map zooms. They ride here because this archive already spans the areas from z4 and reaches the web and the phone's packs.
    - The output is layer `landuse`, z4–12, written through the tippecanoe writer to a temporary file and renamed into place. With no parcels, there is no master.
 3. **When it is rebuilt.** It is rebuilt wherever the overlay master is, so after every area install, rebuild and removal (`map_store.rebuild_overlay`).
    - On every pass of the build queue, `map_store.ensure_publiclands` compares the parcel files with what the master was built from (`.publiclands-inputs`). It rebuilds when they differ, which covers a failed rebuild, a master removed by hand and an install from before parcel files.

@@ -10,8 +10,10 @@ import redis
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, field_validator
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
+from app import auth as auth_module, tile_check
 from app.auth import (
     _BEARER, _TOKEN_EXPIRE_DAYS, create_token, decode_token, hash_password, require_auth,
     verify_password,
@@ -241,9 +243,8 @@ def status(db: Session = Depends(get_db)):
     return StatusResponse(configured=bool(us and us.password_hash))
 
 
-@router.get("/check", status_code=204, response_class=Response,
-            dependencies=[Depends(require_auth)])
-def check() -> Response:
+@router.get("/check", status_code=204, response_class=Response)
+async def check(request: Request) -> Response:
     """204 for a request that is signed in, 401 for one that is not.
 
     Caddy asks this before it serves a map tile (caddy/Caddyfile, the
@@ -255,9 +256,39 @@ def check() -> Response:
     open mode).
 
     Kept to the one check: no body, no query. Every tile on screen costs one
-    of these, and the map asks for dozens at a time.
+    of these, and the map asks for dozens at a time, so a token the full check
+    accepted is answered from memory for a short while (app/tile_check.py,
+    which says why that is safe), in the event loop rather than the thread pool.
     """
-    return Response(status_code=204)
+    scheme, _, token = (request.headers.get("authorization") or "").partition(" ")
+    token = token.strip() if scheme.lower() == "bearer" else ""
+    if token and auth_module.is_setup_complete() and tile_check.accepted(token):
+        return Response(status_code=204)
+    status = await run_in_threadpool(_full_check, request.app, token)
+    return Response(status_code=status)
+
+
+def _full_check(app, token: str) -> int:
+    """require_auth exactly, with the database get_db gives (a test's own
+    session included), remembering a token it accepts."""
+    since = tile_check.generation()
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token) if token else None
+    db_dependency = app.dependency_overrides.get(get_db, get_db)
+    sessions = db_dependency()
+    db = next(sessions)
+    try:
+        require_auth(credentials, db)
+    except HTTPException as e:
+        return e.status_code
+    finally:
+        sessions.close()
+    if token and auth_module.is_setup_complete():
+        try:
+            expires = decode_token(token).get("exp")
+        except jwt.InvalidTokenError:
+            return 204
+        tile_check.remember(token, expires if isinstance(expires, (int, float)) else None, since)
+    return 204
 
 
 def _create_authenticated_token(db: Session, user: User, password: str) -> tuple[str, str]:

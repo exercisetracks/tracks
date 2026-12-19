@@ -82,6 +82,12 @@ _setup_complete = False
 _SETUP_COMPLETE_KEY = "tracks:setup_complete"
 
 
+def is_setup_complete() -> bool:
+    """Whether this process has seen setup finished (the per-process flag
+    above, which require_auth sets). False only means "not known yet"."""
+    return _setup_complete
+
+
 def _reset_setup_cache() -> None:
     global _setup_complete
     _setup_complete = False

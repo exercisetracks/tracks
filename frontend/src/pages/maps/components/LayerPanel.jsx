@@ -1,10 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
-export default function LayerPanel({ groups, toggles, onToggle, is3D, wildfireEnabled }) {
-  const base = groups.filter((g) => !g.section);
-  const live = groups.filter((g) => g.section === "live");
-  const highres = groups.filter((g) => g.section === "highres");
 
+// The map's layer switches, in two lists: what the map draws ("Map elements")
+// and what is yours ("Your data"). Groups with no section are the map itself
+// (water, roads, terrain, public lands…), always drawn and not offered
+// (useLayerToggles). They once filled three lists here, one of them for
+// layers present only in downloaded areas, and nobody turns their water off.
+const SECTIONS = [
+  { id: "map", title: "Map elements" },
+  { id: "data", title: "Your data" },
+];
+
+export default function LayerPanel({ groups, toggles, onToggle, is3D, wildfireEnabled }) {
   const renderToggle = (g) => {
     const active = toggles[g.id];
     // The grid is a flat screen-space overlay — it can't drape on tilted terrain,
@@ -13,7 +20,7 @@ export default function LayerPanel({ groups, toggles, onToggle, is3D, wildfireEn
     // Live overlays (wildfires/smoke) stay disabled until the account-level
     // third-party-data opt-in is on, with a pointer to Settings.
     const gridDisabled = g.id === "grid" && is3D;
-    const liveDisabled = g.section === "live" && !wildfireEnabled;
+    const liveDisabled = g.id === "wildfires" && !wildfireEnabled;
     const disabled = gridDisabled || liveDisabled;
     return (
       <button
@@ -45,31 +52,22 @@ export default function LayerPanel({ groups, toggles, onToggle, is3D, wildfireEn
 
   return (
     <div className="p-2.5 space-y-0.5">
-      {base.map(renderToggle)}
-
-      {live.length > 0 && (
-        <>
-          <div
-            className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 mt-3 mb-1.5"
-            title="Live overlays query third-party services (NIFC / NOAA) — opt in under Settings"
-          >
-            Live Data
+      {SECTIONS.map(({ id, title }, i) => {
+        const inSection = groups.filter((g) => g.section === id);
+        if (!inSection.length) return null;
+        return (
+          <div key={id} className="space-y-0.5">
+            <div
+              className={`text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-1.5 ${
+                i > 0 ? "mt-3" : ""
+              }`}
+            >
+              {title}
+            </div>
+            {inSection.map(renderToggle)}
           </div>
-          {live.map(renderToggle)}
-        </>
-      )}
-
-      {highres.length > 0 && (
-        <>
-          <div
-            className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 mt-3 mb-1.5"
-            title="These layers only have data inside downloaded high-resolution areas"
-          >
-            High-Resolution Areas
-          </div>
-          {highres.map(renderToggle)}
-        </>
-      )}
+        );
+      })}
     </div>
   );
 }

@@ -32,36 +32,51 @@ data class LayerGroup(
     val onByDefault: Boolean,
     val layers: List<String>,
     /**
-     * Whether this is worth a switch.
+     * Where the sheet offers this as a switch, or null for no switch.
      *
-     * Most of them are not, and the sheet used to offer all eighteen. Nobody
-     * opens a map to turn the water off — roads, rivers, contours, labels and
-     * landcover are what a map *is*, and a switch for each buried the handful
-     * that people genuinely flip under a wall of ones they never would. The
-     * base layers are still groups, still named here, and still drawn; they
-     * simply do not get asked about.
+     * Most groups get none, and the sheet used to offer all eighteen. Nobody
+     * opens a map to turn the water off — roads, rivers, contours, public
+     * lands and landcover are what a map *is*, and a switch for each buried
+     * the handful that people genuinely flip under a wall of ones they never
+     * would. The base layers are still groups, still named here, and still
+     * drawn; they simply do not get asked about, and a choice saved for one
+     * before it lost its switch is ignored ([LayerChoices]).
      *
-     * What survives as a toggle has something in common: it is an overlay
-     * answering a question the map does not always need to answer. Is there a
-     * fire near me. Whose land is this. Where do my own tracks run.
+     * What survives as a switch is an overlay answering a question the map
+     * does not always need to answer (is there a fire near me, what is the
+     * long trail here), or something of the person's own. The web offers the
+     * same switches under the same two headings (`useLayerToggles.js`).
      */
-    val toggleable: Boolean = false,
-)
+    val section: LayerSection? = null,
+    /**
+     * The group whose saved choice this one starts from, if it was split out
+     * of it: Waypoints from the switch that held tracks and places together.
+     */
+    val carriesFrom: String? = null,
+) {
+    val toggleable: Boolean get() = section != null
+}
+
+/** The sheet's two lists of switches. */
+enum class LayerSection(val title: String) {
+    MAP("Map elements"),
+    DATA("Your data"),
+}
 
 /** The ones the sheet offers, in the order it offers them. */
 val TOGGLEABLE_GROUPS: List<LayerGroup> get() = LAYER_GROUPS.filter { it.toggleable }
 
 // The layers drawLibrary (MapScreen) adds for the saved library. Here rather
-// than beside it so the My Tracks group can name them, and declared before
+// than beside it so the Tracks and Waypoints groups can name them, and declared before
 // LAYER_GROUPS, which reads them as it is built.
 internal const val LIBRARY_TRACKS_LAYER = "tracks_saved_tracks_line"
 internal const val LIBRARY_TRACKS_CASING = "tracks_saved_tracks_casing"
 internal const val LIBRARY_PLACES_LAYER = "tracks_saved_places_dot"
 internal const val LIBRARY_PLACES_LABEL = "tracks_saved_places_label"
 internal const val LIBRARY_PLACES_PIN = "tracks_saved_places_pin"
-internal val LIBRARY_LAYERS = listOf(
-    LIBRARY_TRACKS_CASING, LIBRARY_TRACKS_LAYER, LIBRARY_PLACES_LAYER, LIBRARY_PLACES_PIN, LIBRARY_PLACES_LABEL,
-)
+internal val LIBRARY_TRACK_LAYERS = listOf(LIBRARY_TRACKS_CASING, LIBRARY_TRACKS_LAYER)
+internal val LIBRARY_PLACE_LAYERS = listOf(LIBRARY_PLACES_LAYER, LIBRARY_PLACES_PIN, LIBRARY_PLACES_LABEL)
+internal val LIBRARY_LAYERS = LIBRARY_TRACK_LAYERS + LIBRARY_PLACE_LAYERS
 
 val LAYER_GROUPS: List<LayerGroup> = listOf(
     LayerGroup(
@@ -117,25 +132,36 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         id = "long_trails",
         label = "Long Trails",
         onByDefault = false,
-        toggleable = true,
+        section = LayerSection.MAP,
         layers = listOf(
             "osm_trails_route_highlight", "osm_trails_route_line", "osm_trails_route_labels",
             "osm_trails_section_markers", "osm_trails_route_hover", "osm_trails_route_hit",
         ),
     ),
     LayerGroup(
+        // The id is the one the switch had while it held the places too, so a
+        // saved choice carries over.
         id = "custom_tracks",
-        label = "My Tracks",
+        label = "Tracks",
         onByDefault = true,
-        toggleable = true,
+        section = LayerSection.DATA,
         // What this screen draws the library with (drawLibrary in MapScreen):
         // the switch named only the style's layers below, which the phone
         // never feeds, so turning it off hid nothing.
-        layers = LIBRARY_LAYERS + listOf(
+        layers = LIBRARY_TRACK_LAYERS + listOf(
             "custom_tracks_hit", "custom_tracks_hover", "custom_tracks_casing",
             "custom_tracks_line", "custom_tracks_line_external", "custom_tracks_arrows",
+        ),
+    ),
+    LayerGroup(
+        id = "saved_places",
+        label = "Waypoints",
+        onByDefault = true,
+        section = LayerSection.DATA,
+        carriesFrom = "custom_tracks",
+        layers = LIBRARY_PLACE_LAYERS + listOf(
             // The style's place layers, where the web puts them. This screen
-            // feeds neither these nor the track layers above.
+            // feeds neither these nor the track layers of Tracks.
             "saved_places_selected", "saved_places_selected_pin", "saved_places_icon",
             "saved_places_label",
         ),
@@ -144,7 +170,7 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         id = "activity_tracks",
         label = "Activity Tracks",
         onByDefault = true,
-        toggleable = true,
+        section = LayerSection.DATA,
         layers = listOf(
             // The routes themselves are the heatmap glow, shown and hidden
             // with this group in MapScreen; these are its hit line and the
@@ -164,10 +190,9 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         id = "publiclands",
         label = "Public Lands",
         onByDefault = true,
-        toggleable = true,
         layers = listOf(
-            // All of it, wash to names, so the switch leaves nothing behind.
-            // One archive draws public land now (master_publiclands, built by
+            // Drawn always: the wash, edges and names read at every zoom now.
+            // One archive draws public land (master_publiclands, built by
             // the area downloads); the overlay's own copy is gone.
             "publiclands_pack_fill", "publiclands_pack_outline",
             "publiclands_pack_labels", "publiclands_pack_boundary_labels",
@@ -202,7 +227,7 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         id = "labels",
         label = "Place Labels",
         onByDefault = true,
-        toggleable = true,
+        section = LayerSection.MAP,
         layers = listOf(
             "labels_water_ocean", "labels_water_lakes", "labels_water_seas",
             "labels_water_gnis", "labels_place_country", "labels_place_region",
@@ -213,20 +238,26 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         ),
     ),
     LayerGroup(
+        // Every icon on the map, with its name: places, water sources and
+        // trailheads, road shields and long-trail logos, as on the web. The
+        // id is the one it had while it held the places alone. The road
+        // shields are also under Roads, which is always drawn, so this
+        // switch alone decides them. Park names keep to Place Labels.
         id = "poi_db_icons",
-        label = "POI Icons",
+        label = "Icons",
         onByDefault = true,
+        section = LayerSection.MAP,
         layers = listOf(
             // Trailheads have a layer of their own only so collision never
-            // culls them; they are POI icons like the water sources beside them.
+            // culls them; they are icons like the water sources beside them.
             "poi_db_icons", "poi_water_icons", "poi_trailhead_icons",
+            "road_shields", "osm_trails_route_icons",
         ),
     ),
     LayerGroup(
         id = "contours",
         label = "Contours",
         onByDefault = true,
-        toggleable = true,
         layers = listOf(
             "contours_index", "contours_intermediate", "contours_labels",
         ),
@@ -259,7 +290,7 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         id = "wildfires",
         label = "Wildfires & Smoke",
         onByDefault = false,
-        toggleable = true,
+        section = LayerSection.MAP,
         layers = listOf(
             "wildfire_perimeter_fill", "wildfire_perimeter_line", "wildfire_points_glow",
             "wildfire_points_core", "wildfire_labels", "smoke_fill",

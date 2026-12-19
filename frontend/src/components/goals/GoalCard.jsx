@@ -276,8 +276,11 @@ function PredictedTimeBadge({ goal }) {
 export default function GoalCard({ goal, ctl, weeklyKm, imperial, settings, onActivate, onComplete, onDelete, onReload }) {
   const sport = goal.event_sport ?? goal.volume_sport ?? null;
   const [editing, setEditing] = useState(false);
+  // A completed goal's plan is over: its days, intensity and ramp are a
+  // record of how it was trained, and are shown as that, not offered to edit.
+  const done = !!goal.completed_at;
 
-  if (editing) {
+  if (editing && !done) {
     return (
       <div className="card border-accent-400 dark:border-accent-600">
         <NewGoalForm goal={goal} imperial={imperial} settings={settings}
@@ -326,13 +329,13 @@ export default function GoalCard({ goal, ctl, weeklyKm, imperial, settings, onAc
               {goal.completed_at && <Pill tone="green">Completed · {fmtDate(goal.completed_at)}</Pill>}
             </div>
             {subtitle && <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
-            {goal.goal_type === "event" && (
+            {!done && goal.goal_type === "event" && (
               <div className="mt-1.5 space-y-2">
                 <DaysPerWeekEditor goal={goal} onSaved={onReload} />
                 <IntensityEditor goal={goal} onSaved={onReload} />
               </div>
             )}
-            {goal.goal_type === "fitness" && (
+            {!done && goal.goal_type === "fitness" && (
               <div className="mt-1.5 space-y-2">
                 <DaysPerWeekEditor goal={goal} onSaved={onReload} />
                 <RampEditor goal={goal} onSaved={onReload} />
@@ -363,7 +366,7 @@ export default function GoalCard({ goal, ctl, weeklyKm, imperial, settings, onAc
             <button onClick={() => onComplete(goal)} className="btn btn-tonal btn-sm"
               title="Mark this goal done and take it out of the active slot">Complete</button>
           )}
-          <button onClick={() => setEditing(true)} className="btn btn-tonal btn-sm">Edit</button>
+          {!done && <button onClick={() => setEditing(true)} className="btn btn-tonal btn-sm">Edit</button>}
           <button onClick={() => onActivate(goal)}
             title={goal.is_active ? "Deactivate this goal" : "Set as active goal"}
             className={`p-1 rounded-lg text-xs transition-colors ${

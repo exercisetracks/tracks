@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -69,11 +70,13 @@ import com.tracks.app.ui.components.NeutralButton
 import com.tracks.app.ui.components.OptionGrid
 import com.tracks.app.ui.components.PrimaryButton
 import com.tracks.app.ui.components.TonalButton
+import com.tracks.app.ui.components.DangerButton
 import com.tracks.app.ui.components.dayLabel
 import com.tracks.app.ui.components.shortDay
 import com.tracks.app.ui.goals.GoalDraft
 import com.tracks.app.ui.goals.GoalEditorSheet
 import com.tracks.app.ui.goals.GoalOptions
+import com.tracks.app.ui.goals.RampSlider
 import com.tracks.app.ui.goals.rampColor
 import com.tracks.app.ui.goals.IntensitySlider
 import com.tracks.app.ui.goals.intensityColor
@@ -86,6 +89,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 
 /**
  * The Training page — goals, the active goal's plan, and its calendar.
@@ -136,9 +140,11 @@ fun TrainingScreen(
             onGoalSheet = vm::loadEventLoad,
             onDaysPerWeek = vm::setDaysPerWeek,
             onIntensity = vm::setIntensity,
+            onRamp = vm::setRamp,
             onCopyLink = vm::fetchIcsUrl,
             onActivate = vm::activate,
             onComplete = vm::complete,
+            onDeactivate = vm::deactivate,
             onSaveGoal = vm::saveGoal,
             onDeleteGoal = vm::deleteGoal,
             onDismissMessage = vm::dismissMessage,
@@ -167,10 +173,14 @@ data class TrainingActions(
     val onGoalSheet: () -> Unit = {},
     val onDaysPerWeek: (Int) -> Unit = {},
     val onIntensity: (Double) -> Unit = {},
+    /** A fitness goal's ramp, CTL per week. */
+    val onRamp: (Double) -> Unit = {},
     val onCopyLink: () -> Unit = {},
     val onActivate: (TrainingGoal) -> Unit = {},
     /** Mark the goal done, which also takes it out of the active slot. */
     val onComplete: (TrainingGoal) -> Unit = {},
+    /** Pause the goal: out of the active slot, not done. */
+    val onDeactivate: (TrainingGoal) -> Unit = {},
     val onSaveGoal: (GoalDraft) -> Unit = {},
     val onDeleteGoal: (TrainingGoal) -> Unit = {},
     val onDismissMessage: () -> Unit = {},
@@ -266,16 +276,19 @@ fun TrainingContent(
                     actions = actions,
                     onEdit = { editingGoal = GoalDraft.of(active) },
                     onComplete = { actions.onComplete(active) },
+                    onPause = { actions.onDeactivate(active) },
                     today = today,
                 )
                 active.goalType == "fitness" -> FitnessGoalCard(
                     goal = active,
+                    generating = state.generating,
                     actions = actions,
                     onEdit = { editingGoal = GoalDraft.of(active) },
                     onComplete = { actions.onComplete(active) },
+                    onPause = { actions.onDeactivate(active) },
                 )
-                else -> TargetGoalCard(active, onEdit = { editingGoal = GoalDraft.of(active) },
-                    onComplete = { actions.onComplete(active) })
+                else -> TargetGoalCard(active, weekKm = state.weekKm, onEdit = { editingGoal = GoalDraft.of(active) },
+                    onComplete = { actions.onComplete(active) }, onPause = { actions.onDeactivate(active) })
             }
         }
 
@@ -343,6 +356,8 @@ fun TrainingContent(
                 onNew = { editingGoal = actions.newGoalDraft() },
                 onEdit = { editingGoal = GoalDraft.of(it) },
                 onActivate = actions.onActivate,
+                onComplete = actions.onComplete,
+                onDelete = actions.onDeleteGoal,
             )
         }
 
@@ -459,6 +474,7 @@ private fun EventGoalCard(
     actions: TrainingActions,
     onEdit: () -> Unit,
     onComplete: () -> Unit = {},
+    onPause: () -> Unit = {},
     today: LocalDate,
 ) = PlanCard {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -476,8 +492,8 @@ private fun EventGoalCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        GoalCardButtons(onComplete, onEdit)
     }
+    GoalCardButtons(onComplete, onPause, onEdit)
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
         goal.eventDate?.let { date ->
@@ -488,14 +504,7 @@ private fun EventGoalCard(
         predicted?.let { Pill("Predicted $it", Color(0xFF2563EB)) }
     }
 
-    Label("Workout days per week")
-    val days = goal.daysPerWeek ?: 5
-    OptionGrid(
-        (2..7).map { it to "$it" },
-        isSelected = { it == days },
-        onPick = { if (it != days) actions.onDaysPerWeek(it) },
-        enabled = !generating,
-    )
+    DaysPerWeek(goal, actions, generating)
 
     // The slider moves freely and only writes on release: every write
     // rebuilds the plan, and a drag would otherwise rebuild it forty times.
@@ -580,13 +589,19 @@ private fun PhaseTimeline(info: PlanPhases.Info) {
 }
 
 /**
- * The active fitness goal: its sport and ramp in one line, and the plan's
- * buttons. Ramp and days are changed in the goal sheet, where the slider and
- * its "?" live — one place to set them rather than two.
+ * The active fitness goal: its sport, then its workout days and ramp set in
+ * place, as on the web's card (the goal sheet has them too). The ramp writes
+ * when the slider is let go: every write rebuilds the plan.
  */
 @Composable
-private fun FitnessGoalCard(goal: TrainingGoal, actions: TrainingActions, onEdit: () -> Unit, onComplete: () -> Unit = {}) = PlanCard {
-    val ramp = goal.ctlRampPerWeek ?: 0.0
+private fun FitnessGoalCard(
+    goal: TrainingGoal,
+    generating: Boolean,
+    actions: TrainingActions,
+    onEdit: () -> Unit,
+    onComplete: () -> Unit = {},
+    onPause: () -> Unit = {},
+) = PlanCard {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s2), verticalAlignment = Alignment.CenterVertically) {
@@ -594,23 +609,44 @@ private fun FitnessGoalCard(goal: TrainingGoal, actions: TrainingActions, onEdit
                 Pill("Active", MaterialTheme.colorScheme.primary)
             }
             Text(
-                listOfNotNull(GoalOptions.SPORTS[goal.eventSport] ?: goal.eventSport, goal.daysPerWeek?.let { "$it days / week" })
-                    .joinToString(" · "),
+                GoalOptions.SPORTS[goal.eventSport] ?: goal.eventSport ?: "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        GoalCardButtons(onComplete, onEdit)
     }
-    Text(
-        "${GoalOptions.rampLabel(ramp)} · ${GoalOptions.rampWord(ramp)}",
-        style = MaterialTheme.typography.labelLarge,
-        color = rampColor(ramp),
+    GoalCardButtons(onComplete, onPause, onEdit)
+    DaysPerWeek(goal, actions, generating)
+    var ramp by remember(goal.ctlRampPerWeek) { mutableStateOf(goal.ctlRampPerWeek ?: 0.0) }
+    RampSlider(
+        value = ramp,
+        onValueChange = { ramp = it },
+        onValueChangeFinished = { if (ramp != (goal.ctlRampPerWeek ?: 0.0)) actions.onRamp(ramp) },
+        enabled = !generating,
+    )
+}
+
+/** The plan's workout days, picked in place; each pick rebuilds the plan. */
+@Composable
+private fun DaysPerWeek(goal: TrainingGoal, actions: TrainingActions, generating: Boolean) {
+    Label("Workout days per week")
+    val days = goal.daysPerWeek ?: 5
+    OptionGrid(
+        (2..7).map { it to "$it" },
+        isSelected = { it == days },
+        onPick = { if (it != days) actions.onDaysPerWeek(it) },
+        enabled = !generating,
     )
 }
 
 @Composable
-private fun TargetGoalCard(goal: TrainingGoal, onEdit: () -> Unit, onComplete: () -> Unit = {}) = PlanCard {
+private fun TargetGoalCard(
+    goal: TrainingGoal,
+    weekKm: Double?,
+    onEdit: () -> Unit,
+    onComplete: () -> Unit = {},
+    onPause: () -> Unit = {},
+) = PlanCard {
     val (title, line) = when (goal.goalType) {
         "volume_target" -> "Weekly Volume" to
             "${goal.targetWeeklyKm?.let { distance(it * 1000) } ?: "—"} a week · ${GoalOptions.SPORTS[goal.volumeSport] ?: goal.volumeSport}"
@@ -624,7 +660,26 @@ private fun TargetGoalCard(goal: TrainingGoal, onEdit: () -> Unit, onComplete: (
             }
             Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        GoalCardButtons(onComplete, onEdit)
+    }
+    GoalCardButtons(onComplete, onPause, onEdit)
+    // This week against the target, as the web's card has it.
+    val target = goal.targetWeeklyKm
+    if (goal.goalType == "volume_target" && target != null && target > 0) {
+        val done = weekKm ?: 0.0
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                "This week · ${distance(done * 1000)} / ${distance(target * 1000)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text("${(done / target * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LinearProgressIndicator(
+            progress = { (done / target).toFloat().coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
     Text(
         "Coaching steers your daily recommendations toward this target. Training plans are built for Race / Event and Fitness goals.",
@@ -634,14 +689,16 @@ private fun TargetGoalCard(goal: TrainingGoal, onEdit: () -> Unit, onComplete: (
 }
 
 /**
- * The active goal's own actions: Complete takes it out of the active slot as
- * done (it waits in the goals list, where Activate reopens it); Edit opens
- * its sheet.
+ * The active goal's own actions, the web card's set: Complete takes it out of
+ * the active slot as done, Pause as not done (either waits in the goals list,
+ * where Activate reopens it); Edit opens its sheet. A row of their own under
+ * the title, which three buttons beside it would squeeze to nothing.
  */
 @Composable
-private fun GoalCardButtons(onComplete: () -> Unit, onEdit: () -> Unit) {
+private fun GoalCardButtons(onComplete: () -> Unit, onPause: () -> Unit, onEdit: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s1_5)) {
         TonalButton("Complete", onClick = onComplete, small = true)
+        TonalButton("Pause", onClick = onPause, small = true)
         TonalButton("Edit", onClick = onEdit, small = true)
     }
 }
@@ -652,6 +709,8 @@ private fun GoalsList(
     onNew: () -> Unit,
     onEdit: (TrainingGoal) -> Unit,
     onActivate: (TrainingGoal) -> Unit,
+    onComplete: (TrainingGoal) -> Unit = {},
+    onDelete: (TrainingGoal) -> Unit = {},
 ) {
     // With no goals at all the card above already offers "New goal".
     if (goals.isEmpty()) return
@@ -670,7 +729,10 @@ private fun GoalsList(
         others.forEachIndexed { i, g ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
             Row(
-                Modifier.fillMaxWidth().clickable { onEdit(g) },
+                // A completed goal's plan is over: nothing of it is offered to
+                // edit (Activate reopens it, and then it can be).
+                Modifier.fillMaxWidth().then(
+                    if (g.completedAt == null) Modifier.clickable { onEdit(g) } else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -686,7 +748,19 @@ private fun GoalsList(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TonalButton("Activate", onClick = { onActivate(g) }, small = true)
+                // The web card's actions: a goal still to work toward can be
+                // marked done from here; a done one, which no longer opens its
+                // sheet, is deleted from here (tapped twice, as in the sheet).
+                Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s1_5)) {
+                    if (g.completedAt == null) {
+                        TonalButton("Complete", onClick = { onComplete(g) }, small = true)
+                    } else {
+                        var confirm by remember(g.id) { mutableStateOf(false) }
+                        DangerButton(if (confirm) "Tap again" else "Delete", small = true,
+                            onClick = { if (confirm) onDelete(g) else confirm = true })
+                    }
+                    TonalButton("Activate", onClick = { onActivate(g) }, small = true)
+                }
             }
         }
     }

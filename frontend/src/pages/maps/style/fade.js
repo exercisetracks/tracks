@@ -45,6 +45,16 @@
 // enough that a layer is at full strength a moment after it arrives.
 export const FADE_ZOOMS = 0.6;
 
+// A quick fade: the trails' own (QUICK_SOURCES). A feature's fade has to run
+// between two whole zooms (the header), but how it runs between them is the
+// curve's interpolation, which MapLibre applies in the shader too. An
+// exponential base below 1 front-loads it: at 1/64 a trail is 65% in a quarter
+// of a zoom after its own zoom, 89% at half a zoom, and whole at the next. Over
+// a whole zoom, linearly, trails took so long to arrive that they read as slow
+// tiles (the maintainer, 2026-12-19).
+export const QUICK_FADE_BASE = 1 / 64;
+const QUICK_SOURCES = new Set(["overlay/trails"]);
+
 // Per-feature gates fall at integer zooms from the sources' minimum to the last
 // zoom tiles are built for (15); a feature gated at 15 is full at 16.
 const GATE_MAX = 15;
@@ -98,7 +108,7 @@ const OWN_ZOOM = ["ceil", ["coalesce", ["get", "min_zoom"], 0]];
 const ARRIVAL = ["-", OWN_ZOOM, 1];
 
 // tippecanoe_writer.FADE_LEAD: the overlay layers written a zoom early.
-const OVERLAY_LEAD = new Set(["landuse"]);
+const OVERLAY_LEAD = new Set(["landuse", "shields"]);
 const ours = (layer) => (OVERLAY_LEAD.has(layer) ? ARRIVAL : OWN_ZOOM);
 
 const SOURCE_GATES = {
@@ -112,6 +122,8 @@ const SOURCE_GATES = {
   "overlay/areas": ours("areas"),
   // The public-land pack is written through the overlay's `landuse` layer.
   "publiclands/landuse": ours("landuse"),
+  // The route shields (backend shield_points.py) ride in the same archive.
+  "publiclands/shields": ours("shields"),
 };
 
 const round = (v) => Math.round(v * 10000) / 10000;
@@ -193,13 +205,14 @@ export function valueAt(curve, z) {
  * [opacity] faded in: 0 at zoom [from], rising to its own value over
  * FADE_ZOOMS (over the whole zoom when the result reads the feature, see the
  * header), and 0 for each feature until the zoom its [gate] names, an integer
- * data expression, full a zoom later.
+ * data expression, full a zoom later. [quick] front-loads a fade that reads
+ * the feature into the first half of its zoom (QUICK_FADE_BASE).
  *
  * Stops below `from` are dropped: nothing draws there. A step becomes an
  * interpolate that holds each value to a hair below the next step, so it still
  * steps. Returns the opacity unchanged when there is nothing to fade.
  */
-export function fadeIn(opacity, { from = null, gate = null } = {}) {
+export function fadeIn(opacity, { from = null, gate = null, quick = false } = {}) {
   if (from == null && gate == null) return opacity;
   const curve = readCurve(opacity);
   if (!curve) throw new Error(`fadeIn: cannot read ${JSON.stringify(opacity)}`);
@@ -234,7 +247,8 @@ export function fadeIn(opacity, { from = null, gate = null } = {}) {
   }
   // One stop is a constant; interpolate needs two.
   if (out.length === 2) out.push(out[0] + 1, out[1]);
-  const interp = curve.step ? ["linear"] : curve.interp;
+  const interp = composite && quick ? ["exponential", QUICK_FADE_BASE]
+    : curve.step ? ["linear"] : curve.interp;
   const curveOut = ["interpolate", interp, ["zoom"], ...out];
   return gate != null ? ["let", GATE_VAR, gate, curveOut] : curveOut;
 }
@@ -320,7 +334,9 @@ export function withFades(layers, sources = {}) {
     const sourceMin = sources[layer.source]?.minzoom ?? 0;
     const declaredMin = layer.minzoom ?? 0;
     const filtered = filterAppears(layer.filter);
-    const sourceGate = SOURCE_GATES[`${layer.source}/${layer["source-layer"]}`];
+    const sourceKey = `${layer.source}/${layer["source-layer"]}`;
+    const sourceGate = SOURCE_GATES[sourceKey];
+    const quick = QUICK_SOURCES.has(sourceKey);
     // A layer whose own minzoom is where it starts (no filter or label holds
     // it later) is whole there and fades in over the stretch before it, as
     // far down as its tiles go: the zoom buttons land on whole zooms, and a
@@ -355,7 +371,7 @@ export function withFades(layers, sources = {}) {
       // A declared start is the layer's own business (its range is moved at
       // runtime); otherwise the layer has to be drawn from where it fades in.
       if (declared.from == null && from != null && minzoom > from) minzoom = from;
-      const faded = fadeIn(cur, { from, gate });
+      const faded = fadeIn(cur, { from, gate, quick });
       if (faded !== cur) {
         paint[prop] = faded;
         changed = true;

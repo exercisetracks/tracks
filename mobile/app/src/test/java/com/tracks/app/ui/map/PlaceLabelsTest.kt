@@ -45,34 +45,37 @@ class PlaceLabelsTest {
         val loose = layers
             .filter { it.getValue("type").jsonPrimitive.content == "symbol" }
             .map { it.getValue("id").jsonPrimitive.content }
-            // The long-trail badges are under no switch on purpose, on both
-            // clients: they mark where the long trails run with the coloured
-            // lines off, and collision keeps them sparse.
-            .filterNot { it in switched || it == "osm_trails_route_icons" }
+            .filterNot { it in switched }
         assertEquals(emptyList<String>(), loose)
     }
 
     /**
-     * The public-land names are under Public Lands and under Place Labels.
-     * Applied group by group, the group listed last won, so with Place Labels
-     * on the names of switched-off public land came back, floating over
-     * ground with no wash under them.
+     * Public Lands has no switch now, so its names answer to Place Labels
+     * alone: turning the names off leaves the wash and its edges, as on the
+     * web. A name that ignored the switch would float over everything.
      */
     @Test
-    fun `a public-land name shows only while both Public Lands and Place Labels are on`() {
-        for ((publicLands, labels, want) in listOf(
-            Triple(true, true, true), Triple(false, true, false),
-            Triple(true, false, false), Triple(false, false, false),
-        )) {
-            val shown = layerVisibility(switchedOff(publicLands = publicLands, labels = labels))
-            assertTrue(publicLandNames.isNotEmpty())
-            publicLandNames.forEach { id ->
-                assertEquals("$id, Public Lands $publicLands, Place Labels $labels", want, shown.getValue(id))
-            }
+    fun `a public-land name follows Place Labels and the wash stays`() {
+        assertTrue(publicLandNames.isNotEmpty())
+        val off = layerVisibility(LayerChoices.hidden(setOf("labels=0", "publiclands=0")))
+        val on = layerVisibility(LayerChoices.hidden(setOf("publiclands=0")))
+        publicLandNames.forEach { id ->
+            assertFalse(id, off.getValue(id))
+            assertTrue(id, on.getValue(id))
         }
-        // The wash and the band follow Public Lands alone.
-        assertTrue(layerVisibility(switchedOff(publicLands = true, labels = false)).getValue("publiclands_pack_fill"))
-        assertFalse(layerVisibility(switchedOff(publicLands = false, labels = true)).getValue("publiclands_pack_fill"))
+        assertTrue(off.getValue("publiclands_pack_fill"))
+    }
+
+    /**
+     * The icons were three layers of places; road shields and long-trail
+     * logos stayed on with them switched off, as on the web before it.
+     */
+    @Test
+    fun `Icons hides every icon, road shields and long-trail logos included`() {
+        val off = layerVisibility(setOf("poi_db_icons"))
+        listOf("poi_db_icons", "poi_water_icons", "poi_trailhead_icons", "road_shields", "osm_trails_route_icons")
+            .forEach { assertFalse(it, off.getValue(it)) }
+        assertTrue(layerVisibility(emptySet()).getValue("osm_trails_route_icons"))
     }
 
     /**
@@ -101,11 +104,6 @@ class PlaceLabelsTest {
     fun `highway shields follow Roads`() {
         assertFalse(layerVisibility(setOf("roads")).getValue("road_shields"))
         assertTrue(layerVisibility(setOf("labels")).getValue("road_shields"))
-    }
-
-    private fun switchedOff(publicLands: Boolean, labels: Boolean): Set<String> = buildSet {
-        if (!publicLands) add("publiclands")
-        if (!labels) add("labels")
     }
 
     private companion object {

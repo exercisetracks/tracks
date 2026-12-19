@@ -74,9 +74,9 @@ fun MapMenuSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLegend by remember { mutableStateOf(false) }
 
-    // Only the overlays, and only the ones this style actually carries — the
-    // served style is trimmed to the archives that exist, so contours and the
-    // detailed trail layers genuinely are not there until a region is saved.
+    // Only the switches, and only the ones this style actually carries — the
+    // served style is trimmed to the archives that exist, so the detailed
+    // trail layers genuinely are not there until a region is saved.
     val available = TOGGLEABLE_GROUPS.filter { group ->
         style == null || group.layers.any { style.getLayer(it) != null }
     }
@@ -105,25 +105,24 @@ fun MapMenuSheet(
             // reader wondering whether the two lead to different places.
             MenuRow("Offline maps", "Manage", onOfflineMaps)
 
-            HorizontalDivider()
-            SectionLabel("Overlays")
             // Chips rather than a switch per row. Six overlays as switches was
             // a scrolling list where every entry looked like a setting; as
             // chips the whole set is one glance and the lit ones are the answer
-            // to "what am I looking at".
-            OptionGrid(
-                available.map { it to it.label },
-                isSelected = { it.id !in hidden },
-                onPick = { group -> onToggleLayer(group, group.id in hidden) },
-                modifier = Modifier.padding(vertical = 2.dp),
-                multi = true,
-            )
-            Text(
-                "Roads, water and terrain are always drawn.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 2.dp),
-            )
+            // to "what am I looking at". Two lists, as on the web: what the
+            // map draws, and what is the person's own.
+            LayerSection.entries.forEach { section ->
+                val groups = available.filter { it.section == section }
+                if (groups.isEmpty()) return@forEach
+                HorizontalDivider()
+                SectionLabel(section.title)
+                OptionGrid(
+                    groups.map { it to it.label },
+                    isSelected = { it.id !in hidden },
+                    onPick = { group -> onToggleLayer(group, group.id in hidden) },
+                    modifier = Modifier.padding(vertical = 2.dp),
+                    multi = true,
+                )
+            }
 
             HorizontalDivider()
             MenuRow("Legend", if (showLegend) "Hide" else "Show") { showLegend = !showLegend }

@@ -11,6 +11,7 @@ backend's own map routes check it themselves.
 """
 import pytest
 
+from app.auth import decode_token
 from app.config import settings
 
 PASSWORD = "testpass123"
@@ -51,6 +52,72 @@ class TestTheCheckCaddyAsks:
         """Open mode is open everywhere until an admin has a password
         (require_auth); the tiles must not be the one thing that refuses."""
         assert client.get("/auth/check").status_code == 204
+
+
+class TestTheCheckRemembers:
+    """A token the full check accepted is answered from memory for its next
+    tiles (app/tile_check.py): the full check put a thread-pool hop and three
+    database round trips in front of every tile, and the map felt slow. These
+    are what the memory must never get wrong."""
+
+    @pytest.fixture(autouse=True)
+    def fresh(self, monkeypatch):
+        from app import tile_check
+        tile_check._forget_all()
+        monkeypatch.setattr(tile_check, "_epoch", None)
+        monkeypatch.setattr(tile_check, "_epoch_read_at", float("-inf"))
+        return tile_check
+
+    def test_a_token_checked_once_is_answered_without_the_database(self, client, token, monkeypatch):
+        from app.api import auth as auth_api
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 204
+
+        def no_database(*a, **k):
+            raise AssertionError("the full check ran again")
+        monkeypatch.setattr(auth_api, "require_auth", no_database)
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 204
+
+    def test_a_remembered_token_is_refused_once_signed_out(self, client, token):
+        """Signing out must stop the tiles as it stops the API, remembered or not."""
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 204
+        client.post("/auth/logout", headers=_bearer(token))
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 401
+
+    def test_a_remembered_token_is_refused_after_a_password_change(self, client, token):
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 204
+        resp = client.post("/users/me/password", headers=_bearer(token),
+                           json={"current_password": PASSWORD, "new_password": "another-pass-456"})
+        assert resp.status_code == 200, resp.text
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 401
+
+    def test_a_sign_out_on_another_worker_is_seen_within_a_second(self, client, token, db, fresh, fake_redis):
+        """Another worker's sign-out reaches this one only through Redis: a
+        revocation this process never saw, and the counter moved."""
+        from sqlalchemy import text
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 204
+        sid = decode_token(token)["sid"]
+        db.execute(text("INSERT INTO revoked_sessions (sid, expires_at) VALUES (:s, now() + interval '1 day')"),
+                   {"s": sid})
+        fake_redis.incr(fresh._EPOCH_KEY)
+        fresh._epoch_read_at = float("-inf")   # the second has passed
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 401
+
+    def test_nothing_is_remembered_while_redis_is_unreachable(self, client, token, monkeypatch, fresh):
+        """Unable to hear of revocations, a worker must not trust its memory."""
+        import redis
+        from app.api import auth as auth_api
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 204
+
+        class Down:
+            def get(self, *a):
+                raise redis.ConnectionError("down")
+        monkeypatch.setattr(fresh, "get_redis", lambda: Down())
+        fresh._epoch_read_at = float("-inf")
+        ran = []
+        real = auth_api.require_auth
+        monkeypatch.setattr(auth_api, "require_auth", lambda *a: ran.append(1) or real(*a))
+        assert client.get("/auth/check", headers=_bearer(token)).status_code == 204
+        assert ran, "the full check ran"
 
 
 class TestWhatTheBackendServes:

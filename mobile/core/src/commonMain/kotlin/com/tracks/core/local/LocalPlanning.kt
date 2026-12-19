@@ -334,6 +334,14 @@ class LocalPlanning(
     }
 
     /**
+     * Pause a goal: out of the active slot, not done (the web's pause
+     * button). Activating it again picks it up where it was.
+     */
+    suspend fun deactivate(goalId: Int) {
+        sources.setValues("goal", goalId, mapOf("is_active" to false))
+    }
+
+    /**
      * Move a workout to another day. Only the date and the "moved" mark are
      * stamped now — so a rename made elsewhere while this phone was offline
      * survives the move, and a move made elsewhere later wins over this one.
