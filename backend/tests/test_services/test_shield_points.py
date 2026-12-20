@@ -137,6 +137,7 @@ def data(tmp_path):
         {"kind": "highway", "kind_detail": "motorway_link", "network": "US:I", "shield_text": "5"},
         {"kind": "major_road", "network": "US:WA", "shield_text": "123456"},
         {"kind": "minor_road", "network": "US:WA", "shield_text": "9"},
+        {"kind": "major_road", "network": "US:I:Business:Loop", "shield_text": "5"},
     ]
     tiles = {zxy_to_tileid(Z, x + i, y): _roads_tile([road, *others]) for i in range(4)}
     _archive(tmp_path / "planet_basemap.pmtiles", tiles)
@@ -149,7 +150,7 @@ def data(tmp_path):
 def test_shields_are_placed_on_the_basemaps_roads_inside_the_areas_only(data):
     """The road runs on past the area; the shields stop at its edge, as the
     place icons do. A slip road, a number too long for the sprite's widest
-    shield and a minor road get none."""
+    shield, a minor road and the freeway's business loop get none."""
     root, (w, s, e, n) = data
     feats = sp.shield_features(root)
     assert feats
@@ -185,3 +186,13 @@ def test_the_public_lands_archive_carries_the_shields_with_no_public_land(data, 
                 seen.add((z, feat["properties"]["shield_text"]))
                 assert set(feat["properties"]) == {"network", "shield_text", "min_zoom"}
     assert seen and min(z for z, _ in seen) >= 5
+
+
+def test_a_us_shield_stands_for_a_routes_own_network_only():
+    """A business loop carries its Interstate's number under `US:I:Business:Loop`,
+    and the city street it runs along read as the Interstate itself."""
+    for network in ("US:I", "US:US", "US:WA", "CA:BC", "CA:AB:primary", ""):
+        assert sp._signed(network), network
+    for network in ("US:I:Business:Loop", "US:I:Business:Spur", "US:US:Business",
+                    "US:US:Historic", "US:US:Future", "US:WA:Spur", "US:ID:Clark", "US:BIA"):
+        assert not sp._signed(network), network

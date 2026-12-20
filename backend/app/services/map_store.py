@@ -280,7 +280,8 @@ PUBLICLANDS_MAX_ZOOM = 12
 #: 4: names at each part's pole of inaccessibility, and more across big areas
 #: (_more_label_points).
 #: 5: route shields, in a `shields` layer (shield_points).
-PUBLICLANDS_BUILD = 5
+#: 6: no shields for business loops, spurs and other modified US networks.
+PUBLICLANDS_BUILD = 6
 #: What the master was last built from (`_parcel_inputs`), beside it.
 _PUBLICLANDS_INPUTS = ".publiclands-inputs"
 #: Inputs a rebuild failed on, in this process: not tried again every pass.
