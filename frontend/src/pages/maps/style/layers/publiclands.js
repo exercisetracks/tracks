@@ -185,6 +185,11 @@ export const PUBLIC_LAND_LOOK = {
   edgeOpacity: { 4: 0, 8.5: 0, 10: 0.7, 12: 0.85 },
   // Edge blur in px: crisp far out, the GAIA softness close in.
   edgeBlur:    { 4: 0.5, 8: 0.55, 10: 0.6, 14: 0.8 },
+  // A seam (two areas of one kind meeting, backend landuse_builder._seam_lines)
+  // is the edge drawn thinner and fainter: it tells the areas apart without
+  // reading as a change of land.
+  seamWidth:   0.4,
+  seamOpacity: 0.5,
   // The area name's text size, at the centre of the area: small, as a
   // reference map's are. Text alone: the maintainer chose no icon beside it.
   labelSize:   { 4: 11, 7: 11.5, 11: 13, 14: 15 },
@@ -202,8 +207,11 @@ function byZoom(table, value = (v) => v) {
 
 const WASH = byZoom(PUBLIC_LAND_LOOK.wash);
 const EDGE_INK = byZoom(PUBLIC_LAND_LOOK.edgeLift, mixByCat);
-const EDGE_WIDTH = byZoom(PUBLIC_LAND_LOOK.edgeWidth);
-const EDGE_OPACITY = byZoom(PUBLIC_LAND_LOOK.edgeOpacity);
+const IS_SEAM = ["==", ["get", "seam"], 1];
+const EDGE_WIDTH = byZoom(PUBLIC_LAND_LOOK.edgeWidth,
+  (v) => ["case", IS_SEAM, v * PUBLIC_LAND_LOOK.seamWidth, v]);
+const EDGE_OPACITY = byZoom(PUBLIC_LAND_LOOK.edgeOpacity,
+  (v) => ["case", IS_SEAM, v * PUBLIC_LAND_LOOK.seamOpacity, v]);
 const EDGE_BLUR = byZoom(PUBLIC_LAND_LOOK.edgeBlur);
 
 export function buildPublicLands() {
@@ -229,16 +237,16 @@ export function buildPublicLands() {
   ];
 }
 
-// Area-name labels — one POINT per named area (geometry filter), placed with the
-// other labels (after them so place/POI names win collisions). GAIA look: the
+// Area-name labels — one POINT per named area (geometry filter), stacked between
+// the lesser labels and the leading ones (see Symbol placement in ../index.js). GAIA look: the
 // name is a title-case, MEDIUM-GREEN (category-hued) label — same green as the
 // along-line boundary tags below so the whole public-land system reads as one
 // piece. This is the low/mid-zoom name (boundary tags only kick in at z12); it
 // carries the area before you're close enough for the along-the-edge repeats.
 //
-// With collision disabled style-wide (withStablePlacement), density is owned by
-// the baked rank (FROM_LABEL_Z above) — the min_zoom grade alone can't thin
-// same-grade adjacent areas. From z4 with the wash, so a name ranked that low
+// Density is owned by the baked rank (FROM_LABEL_Z above) — the min_zoom grade
+// alone can't thin same-grade adjacent areas; collision only settles a clash
+// with another kind of label. From z4 with the wash, so a name ranked that low
 // shows as soon as its area does.
 export function buildPublicLandLabels() {
   return [packLayer("labels", {

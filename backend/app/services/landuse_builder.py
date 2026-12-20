@@ -884,6 +884,7 @@ def dissolve_groups(groups: dict, towns=()) -> list[tuple]:
                     feats.append((Point(x, y), hp, _edge_zoom(grade)))
 
     feats.extend(_boundary_lines(entries))
+    feats.extend(_seam_lines(entries))
     return feats
 
 
@@ -897,7 +898,9 @@ def _boundary_lines(entries: list[dict]) -> list[tuple]:
     of the ink on the map and none of it said anything. So each category's
     areas are unioned and only the union's rings are drawn: a line means the
     land changes there (forest to private, forest to park), and a wilderness
-    inside a forest keeps its own line, being another category.
+    inside a forest keeps its own line, being another category. Where two
+    differently named areas of one category meet, _seam_lines draws the
+    border back, softer.
 
     An outer ring takes its part's grade; a hole (an inholding) the grade of
     its own area, so a forest's edge stops being lace at the zooms where the
@@ -926,6 +929,64 @@ def _boundary_lines(entries: list[dict]) -> list[tuple]:
         for grade, lines in sorted(by_grade.items()):
             geom = lines[0] if len(lines) == 1 else MultiLineString(lines)
             out.append((geom, {"cat": cat, "edge": 1, "min_zoom": grade}, grade))
+    return out
+
+
+#: How near two neighbours' edges lie along the border they share. Each area
+#: is simplified on its own (_SIMPLIFY_TOLERANCE_DEG), so one border comes out
+#: as two lines up to about twice that apart.
+_SEAM_NEAR_DEG = 2 * _SIMPLIFY_TOLERANCE_DEG
+
+
+def _seam_lines(entries: list[dict]) -> list[tuple]:
+    """Where two areas of one category meet: the border _boundary_lines
+    leaves out, drawn as a soft line of its own (`seam`).
+
+    _boundary_lines draws only where a category ends, so two wildernesses
+    side by side read as one, their names printed either side of a border
+    that was not there. A seam is drawn between two areas whose names
+    differ, at least one of them named; the parts mappers split one area
+    into are a single area already (grouped by name in dissolve_groups),
+    and two unnamed parcels have no border worth showing.
+
+    One line per pair, along the first area's edge where it lies within
+    _SEAM_NEAR_DEG of the second, and along the second's where it does not
+    come near the first's: so a shared border is drawn once, and an area
+    lying inside another, whose edge the outer one never comes near, is
+    still ringed. It shows from the zoom both areas are drawn at."""
+    from shapely import STRtree
+    from shapely.ops import linemerge
+
+    by_cat: dict[str, list[tuple[dict, Polygon, int]]] = {}
+    for e in entries:
+        for poly, grade in zip(e["polys"], e["grades"]):
+            by_cat.setdefault(e["cat"], []).append((e, poly, grade))
+    out: list[tuple] = []
+    for cat, items in by_cat.items():
+        tree = STRtree([p for _, p, _ in items])
+        by_grade: dict[int, list[LineString]] = {}
+        for a, (ea, pa, ga) in enumerate(items):
+            near_a = None
+            for b in tree.query(pa, predicate="dwithin", distance=_SEAM_NEAR_DEG):
+                eb, pb, gb = items[int(b)]
+                if b <= a or ea is eb or ea["name"] == eb["name"] or not (ea["name"] or eb["name"]):
+                    continue
+                if near_a is None:
+                    near_a = pa.buffer(_SEAM_NEAR_DEG)
+                try:
+                    along_a = pa.boundary.intersection(pb.buffer(_SEAM_NEAR_DEG))
+                    along_b = pb.boundary.intersection(near_a).difference(
+                        along_a.buffer(2 * _SEAM_NEAR_DEG))
+                except Exception:
+                    logger.warning("Seam between %r and %r failed — left undrawn", ea["name"], eb["name"])
+                    continue
+                for g in (along_a, along_b):
+                    by_grade.setdefault(max(ga, gb), []).extend(
+                        line for line in getattr(g, "geoms", [g])
+                        if isinstance(line, LineString) and line.length > _SEAM_NEAR_DEG)
+        for grade, lines in sorted(by_grade.items()):
+            if lines:
+                out.append((linemerge(lines), {"cat": cat, "edge": 1, "seam": 1, "min_zoom": grade}, grade))
     return out
 
 

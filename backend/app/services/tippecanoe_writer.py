@@ -170,6 +170,9 @@ OVERLAY_ATTRIBUTES: dict[str, frozenset[str]] = {
         "label", "edge_label", "side", "bearing",
         # The zoom a centre label's name shows from (ranked by landuse_labels).
         "label_z",
+        # A border between two areas of one category, drawn softer than an
+        # edge (landuse_builder._seam_lines).
+        "seam",
     }),
     # Route shields (shield_points): which shield, its number, its zoom.
     "shields": frozenset({"network", "shield_text", "min_zoom"}),

@@ -281,7 +281,8 @@ PUBLICLANDS_MAX_ZOOM = 12
 #: (_more_label_points).
 #: 5: route shields, in a `shields` layer (shield_points).
 #: 6: no shields for business loops, spurs and other modified US networks.
-PUBLICLANDS_BUILD = 6
+#: 7: soft seams between neighbouring areas of one category (_seam_lines).
+PUBLICLANDS_BUILD = 7
 #: What the master was last built from (`_parcel_inputs`), beside it.
 _PUBLICLANDS_INPUTS = ".publiclands-inputs"
 #: Inputs a rebuild failed on, in this process: not tried again every pass.

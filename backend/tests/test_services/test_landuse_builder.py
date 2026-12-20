@@ -318,17 +318,50 @@ def test_small_parcels_wait_until_they_are_a_mark_worth_reading(km2, zoom):
 
 # ── Edges ────────────────────────────────────────────────────────────────────
 
-def test_two_forests_side_by_side_draw_no_line_between_them():
-    """Each area's own outline drew every seam: two forests that touch, an
-    area split by its mappers. Zoomed out, the seams were most of the ink on
-    the map; an edge is now drawn only where the kind of land changes."""
+def _seams(feats):
+    return [f for f in _lines(feats) if f[1].get("seam")]
+
+
+def _hard(feats):
+    return [f for f in _lines(feats) if not f[1].get("seam")]
+
+
+def test_two_forests_side_by_side_draw_their_edge_once_and_a_soft_seam_between():
+    """Each area's own outline drew every seam at full strength, and zoomed
+    out the seams were most of the ink on the map; then the seam went
+    altogether, and two wildernesses side by side read as one, their names
+    either side of a border that was not drawn. The edge is drawn where the
+    kind of land changes, and the border between the two as a seam."""
     west = dict(FOREST, name="Example West Forest")
     east = dict(FOREST, name="Example East Forest")
     feats = _dissolve((west, box(10.0, 45.0, 10.5, 45.5)), (east, box(10.5, 45.0, 11.0, 45.5)))
-    [(line, props, _)] = _lines(feats)
+    [(line, props, _)] = _hard(feats)
     assert props["cat"] == "forest" and props["edge"] == 1
     # The outer ring of both together, 1 + 0.5 + 1 + 0.5 degrees: not the shared side.
     assert line.length == pytest.approx(3.0, rel=1e-6)
+    [(seam, props, _)] = _seams(feats)
+    assert props["cat"] == "forest"
+    # The shared side once, give or take the ends where it meets the edge.
+    assert seam.length == pytest.approx(0.5, abs=0.01)
+    assert seam.distance(LineString([(10.5, 45.0), (10.5, 45.5)])) < 1e-9
+    assert all(abs(x - 10.5) < 0.01 for x, _ in getattr(seam, "coords", []))
+
+
+def test_an_area_split_by_its_mappers_has_no_seam():
+    """Two parcels of one forest are one area: a line between them would say
+    nothing."""
+    feats = _dissolve((FOREST, box(10.0, 45.0, 10.5, 45.5)), (FOREST, box(10.5, 45.0, 11.0, 45.5)))
+    assert _seams(feats) == []
+
+
+def test_an_area_inside_another_of_its_kind_is_ringed_by_a_seam():
+    """The outer area's edge never comes near the inner one's, so the seam is
+    the inner one's own edge, from the zoom both are drawn at."""
+    inner = dict(FOREST, name="Example Inner Forest")
+    feats = _dissolve((FOREST, _square(10.0, 45.0, 3000)), (inner, _square(10.0, 45.0, 1)))
+    [(seam, props, mz)] = _seams(feats)
+    assert seam.length == pytest.approx(_square(10.0, 45.0, 1).length, rel=0.05)
+    assert props["min_zoom"] == mz == 10
 
 
 def test_a_wilderness_inside_a_forest_keeps_its_own_edge():

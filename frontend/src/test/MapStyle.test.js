@@ -455,6 +455,20 @@ describe('public lands from the pack', () => {
     return expr.value.evaluate({ zoom }, { type: 'Polygon', properties });
   };
 
+  // Two wildernesses side by side read as one: the border between areas of
+  // one kind was not drawn. It is now, softer than where the land changes.
+  it('draws a seam between two areas of one kind thinner and fainter than an edge', () => {
+    const outline = layerOf(buildStyle(''), 'publiclands_pack_outline');
+    for (const z of [10, 12, 14]) {
+      for (const prop of ['line-width', 'line-opacity']) {
+        const edge = paintAt(outline, prop, z, { cat: 'wilderness', edge: 1 });
+        const seam = paintAt(outline, prop, z, { cat: 'wilderness', seam: 1 });
+        expect(seam).toBeGreaterThan(0);
+        expect(seam).toBeLessThan(edge);
+      }
+    }
+  });
+
   // The ids are the ones the phone's layer groups (LayerGroups.kt) and the web
   // toggles name, so they did not change when the overlay's copies went.
   it('builds every public-land layer once, from the pack', () => {
