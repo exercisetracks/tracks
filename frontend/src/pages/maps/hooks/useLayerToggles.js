@@ -177,10 +177,11 @@ export const LAYER_GROUPS = [
     // over. Trailheads have a layer of their own only so collision never
     // culls them (labels.js). The road shields are also under Roads, which is
     // always drawn, so this switch alone decides them (layerVisibility).
-    // Park names keep to Place Labels: their icon is the name's marker.
+    // A park's icon is here and its name under Place Labels: the icon once
+    // drew with the name, and stayed with every other icon switched off.
     id: "poi_db_icons",
     label: "Icons",
-    layers: ["poi_db_icons", "poi_water_icons", "poi_trailhead_icons",
+    layers: ["poi_db_icons", "poi_water_icons", "poi_trailhead_icons", "park_icons",
              "road_shields", "osm_trails_route_icons"],
     default: true,
     section: "map",

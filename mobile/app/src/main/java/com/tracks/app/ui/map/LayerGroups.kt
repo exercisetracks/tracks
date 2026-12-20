@@ -242,7 +242,8 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         // trailheads, road shields and long-trail logos, as on the web. The
         // id is the one it had while it held the places alone. The road
         // shields are also under Roads, which is always drawn, so this
-        // switch alone decides them. Park names keep to Place Labels.
+        // switch alone decides them. A park's icon is here and its name under
+        // Place Labels, as on the web.
         id = "poi_db_icons",
         label = "Icons",
         onByDefault = true,
@@ -250,7 +251,7 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         layers = listOf(
             // Trailheads have a layer of their own only so collision never
             // culls them; they are icons like the water sources beside them.
-            "poi_db_icons", "poi_water_icons", "poi_trailhead_icons",
+            "poi_db_icons", "poi_water_icons", "poi_trailhead_icons", "park_icons",
             "road_shields", "osm_trails_route_icons",
         ),
     ),

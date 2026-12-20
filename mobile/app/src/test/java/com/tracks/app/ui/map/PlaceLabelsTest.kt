@@ -73,8 +73,11 @@ class PlaceLabelsTest {
     @Test
     fun `Icons hides every icon, road shields and long-trail logos included`() {
         val off = layerVisibility(setOf("poi_db_icons"))
-        listOf("poi_db_icons", "poi_water_icons", "poi_trailhead_icons", "road_shields", "osm_trails_route_icons")
+        listOf("poi_db_icons", "poi_water_icons", "poi_trailhead_icons", "park_icons",
+            "road_shields", "osm_trails_route_icons")
             .forEach { assertFalse(it, off.getValue(it)) }
+        // A park's name is a place label, and stays.
+        assertTrue(off.getValue("labels_parks"))
         assertTrue(layerVisibility(emptySet()).getValue("osm_trails_route_icons"))
     }
 

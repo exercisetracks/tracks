@@ -410,7 +410,7 @@ describe("features fade in and labels share space", () => {
   // public-land names and shields sit between.
   it("stacks the labels in priority order, the winner on top", () => {
     const order = ["labels_place_locality", "poi_trailhead_icons", "poi_water_icons",
-      "publiclands_pack_labels", "road_shields", "labels_parks", "poi_db_icons",
+      "publiclands_pack_labels", "road_shields", "labels_parks", "park_icons", "poi_db_icons",
       "labels_water_lakes", "labels_water_gnis", "labels_roads_minor"];
     const at = order.map((id) => layers.findIndex((l) => l.id === id));
     expect(at.every((i) => i >= 0)).toBe(true);

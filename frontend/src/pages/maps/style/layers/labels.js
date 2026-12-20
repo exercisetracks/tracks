@@ -104,6 +104,7 @@ const WATER_POI_KINDS = ["lake", "reservoir", "water", "bay", "sea", "strait", "
 // reserves: inside downloaded areas those are named by the public-lands layer,
 // once per area, and a second name would sit beside it.
 const PARK_LABEL_KINDS = ["park", "garden", "golf_course", "dog_park", "recreation_ground", "village_green"];
+const PARK_FILTER = ["all", ["in", ["get", "kind"], ["literal", PARK_LABEL_KINDS]], ["has", "name"]];
 
 /**
  * The lower-priority point labels and the street names, lowest first: MapLibre
@@ -421,15 +422,30 @@ export function buildLabels() {
         "text-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.5, 1],
       },
     },
+    // A park's icon and its name are two layers, so the Icons switch takes
+    // the icon and Place Labels the name (useLayerToggles), as every other
+    // icon and name are split. Both above poi_db_icons so they are placed
+    // first: where a park and a point inside it compete, the park wins.
+    {
+      id: "park_icons",
+      source: "basemap",
+      "source-layer": "pois",
+      type: "symbol",
+      minzoom: 9,
+      filter: PARK_FILTER,
+      layout: {
+        "icon-image": gateByMinZoom("min_zoom", 15, "park", { from: 9, lead: 1 }),
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.75, 14, 0.95],
+        "symbol-sort-key": ["get", "min_zoom"],
+      },
+    },
     {
       id: "labels_parks",
       source: "basemap",
       "source-layer": "pois",
       type: "symbol",
-      // Above poi_db_icons so it is placed first: where a park and a point
-      // inside it compete, the park wins.
       minzoom: 9,
-      filter: ["all", ["in", ["get", "kind"], ["literal", PARK_LABEL_KINDS]], ["has", "name"]],
+      filter: PARK_FILTER,
       layout: {
         // A zoom ahead of the basemap's own grade, so parks are among the first
         // names a city shows: what someone planning a walk looks for.
@@ -437,8 +453,7 @@ export function buildLabels() {
         "text-font": ["Noto Sans Italic"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 12.5, 16, 14],
         "text-max-width": 7,
-        "icon-image": gateByMinZoom("min_zoom", 15, "park", { from: 9, lead: 1 }),
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.75, 14, 0.95],
+        // Under where the icon is, whether or not it is shown.
         "text-anchor": "top",
         "text-offset": [0, 0.9],
         // Bigger parks (an earlier basemap grade) on top where they overlap.

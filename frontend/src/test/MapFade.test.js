@@ -267,6 +267,7 @@ const GATED_FEATURES = {
   labels_place_locality: { kind: 'locality' },
   poi_db_icons: { kind: 'peak' },
   labels_parks: { kind: 'park' },
+  park_icons: { kind: 'park' },
   publiclands_pack_labels: { label: 1 },
   poi_water_icons: { kind: 'well' },
   road_shields: { network: 'US:I', shield_text: '5' },
