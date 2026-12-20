@@ -104,19 +104,6 @@ describe('withFades', () => {
     expect(lineAt(out.paint['line-opacity'], 7, { cat: 'forest' })).toBeCloseTo(0.6, 4);
   });
 
-  // Placed with collision, a symbol still too faint to see would take the
-  // room of one that is plain to see.
-  it('fades a collision-placed layer in after its minzoom', () => {
-    const out = one({
-      id: 'a', type: 'symbol', source: 's', minzoom: 7, metadata: { 'tracks:collide': true },
-      layout: { 'icon-image': 'x' }, paint: { 'icon-opacity': 1 },
-    });
-    expect(out.minzoom).toBe(7);
-    const at = (z) => opacityAt('symbol', 'icon-opacity', out.paint['icon-opacity'], z);
-    expect(at(7)).toBe(0);
-    expect(at(8)).toBeCloseTo(1, 4);
-  });
-
   it('fades a layer in where its tiles begin, when they begin above its minzoom', () => {
     const out = one({ id: 'a', type: 'fill', source: 'packed', paint: { 'fill-opacity': 0.5 } });
     const at = (z) => opacityAt('fill', 'fill-opacity', out.paint['fill-opacity'], z);

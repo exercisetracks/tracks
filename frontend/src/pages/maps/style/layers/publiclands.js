@@ -303,14 +303,14 @@ const HOST_OFFSET_EMS = 1.2;
 export function buildPublicLandBoundaryLabels() {
   return [packLayer("boundary_labels", {
     type: "symbol",
-    // Collision-placed, unlike the other point labels (see COLLIDE in
-    // style/index.js): an area's name repeats round its whole edge, and with
-    // nothing culling the repeats a small park in a city printed its name
-    // half a dozen times over itself, its neighbours and the streets.
+    // At the bottom of the labels (see Symbol placement in style/index.js):
+    // an area's name repeats round its whole edge, and placed before the
+    // other names a small park in a city printed its name half a dozen times
+    // over itself, its neighbours and the streets.
     // No per-feature fade: an edge sample carries its area's grade, not the
     // zoom it is emitted from, and every one is in the tiles well before the
     // layer starts. The layer itself fades in from its minzoom.
-    metadata: { "tracks:collide": true, [APPEARS]: { gate: null } },
+    metadata: { [APPEARS]: { gate: null } },
     // Kick in a half-step later so the boundary spans enough screen pixels for
     // the name to sit cleanly inside rather than crowding the edge. Below this
     // the always-inside centered label (publiclands_*_labels) carries the name.

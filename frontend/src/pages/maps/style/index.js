@@ -18,7 +18,7 @@ import { buildOsmTrails } from "./layers/osmTrails";
 import { buildLongTrailsBase, buildLongTrailsTop } from "./layers/longTrails";
 import { buildBuildings } from "./layers/buildings";
 import { buildBoundaries } from "./layers/boundaries";
-import { buildLabels } from "./layers/labels";
+import { buildLabels, buildLeadingLabels } from "./layers/labels";
 import { buildContours } from "./layers/contours";
 import { buildActivityTracks } from "./layers/activityTracks";
 import { buildCustomTracks } from "./layers/customTracks";
@@ -26,51 +26,31 @@ import { buildSavedPlaces } from "./layers/savedPlaces";
 import { buildSmoke, buildWildfires } from "./layers/wildfires";
 import { withFades } from "./fade";
 
-// ── Stable symbol placement ──────────────────────────────────────────────────
-// By default MapLibre runs viewport collision detection on every symbol layer:
-// as you pan/zoom, labels and icons fight for space and get culled, re-placed,
-// and faded in/out — the map "reflows" constantly. withStablePlacement() sweeps
-// every POINT-placed symbol layer and switches it to deterministic placement:
-// allow-overlap + ignore-placement disables the collision engine, so a symbol's
-// visibility depends only on the data — never on what else happens to be in the
-// viewport. Density is handled deterministically instead: dense layers gate
-// each feature on its baked importance grade (see ./zoomGate.js, and the grid
-// ranks baked into the tiles: backend app.services.poi_tiles for places,
-// app.services.landuse_labels for public-land names), so the same features are
-// visible at a given zoom no matter where you pan. Sort keys still control draw
-// order; the *-optional flags are deleted because they only mean anything under
-// collision. Pairs with fadeDuration: 0 on the Map (useMapInit), so placement
-// never fades a symbol in or out; it fades in with the zoom instead (./fade.js).
+// ── Symbol placement ─────────────────────────────────────────────────────────
+// Every label and icon takes part in MapLibre's collision, and the stack order
+// is the priority: MapLibre places the TOP layer first, and whatever is placed
+// later goes round it or is culled. So the labels below are stacked lowest
+// priority first (street names, water, POIs, parks, shields, public-land names,
+// water sources, trailheads, then town names on top), and no two labels ever
+// print over each other.
 //
-// LINE-placed labels (road/trail/water names, contour figures) are exempt and
-// keep their tuned collision settings: their repeats are pinned to the line
-// geometry, so culling only ever slides a name along its own line — while
-// WITHOUT collision every segment's repeat prints and stacks up at junctions
-// (the downtown "street-name soup"). Kept collision-culled as the lesser evil.
+// Density is still decided on the server, by zoom: each kind of label carries
+// a baked grade (backend app.services.poi_tiles for places,
+// app.services.landuse_labels for public-land names, shield_points for route
+// shields, the basemap's own min_zoom for towns), so the same names show at a
+// given zoom wherever you pan, and each fades in by zoom (./fade.js).
+// Collision only settles where two of those rankings meet — a shield on a town
+// name, a park's own shelter on the park's name — which none of them can see.
+// What it culls fades in and out over the Map's fadeDuration (useMapInit), as
+// MapLibre Native does on the phone, rather than popping in once there is room.
 //
-// Stable symbols still RESERVE their space (ignore-placement off): they are
-// always drawn, but a collision-placed label laid out after them — line labels,
-// and any layer marked `metadata["tracks:collide"]` — goes round them instead
-// of printing on top. That is what keeps the public-land edge names off town,
-// park and street names; with every stable label invisible to collision, they
-// stacked five deep over the names they sit beside.
-export const COLLIDE = "tracks:collide";
-
-function withStablePlacement(layers) {
-  return layers.map((layer) => {
-    if (layer.type !== "symbol") return layer;
-    if (layer.metadata?.[COLLIDE]) return layer;
-    const layout = { ...(layer.layout || {}) };
-    if (String(layout["symbol-placement"] || "point").startsWith("line")) return layer;
-    layout["text-allow-overlap"] = true;
-    layout["text-ignore-placement"] = false;
-    layout["icon-allow-overlap"] = true;
-    layout["icon-ignore-placement"] = false;
-    delete layout["text-optional"];
-    delete layout["icon-optional"];
-    return { ...layer, layout };
-  });
-}
+// This replaced "stable" placement, where most point labels were drawn with
+// allow-overlap and only a few layers collided. Two stable labels never gave
+// way to each other (a shield printed on a town), and since placement runs top
+// down, the stable labels stacked under a collided one printed over it too.
+// The few icons that must always show (trailheads, water sources, saved
+// places) still set icon-allow-overlap themselves, and still reserve their
+// room.
 
 /**
  * @param version   tile cache-busting string (an archive mtime).
@@ -145,12 +125,13 @@ export function buildStyle(version = "", { includeDem = false, merged = false } 
     ...buildSmoke(),
     // Small along-the-line tags naming each area right at its own boundary.
     // BELOW every other label: MapLibre places symbols top layer first, and
-    // these are the only point labels that collide, so they must come last —
-    // after the names they have to stay clear of have claimed their space.
+    // these repeat round a whole edge, so they come last — after the names they
+    // have to stay clear of have claimed their space.
     ...buildPublicLandBoundaryLabels(),
+    // The point labels, lowest priority first (see Symbol placement above).
     ...buildLabels(),
-    // Public-land area names — after the main labels so place/POI names win.
     ...buildPublicLandLabels(),
+    ...buildLeadingLabels(),
     // Past-activity tracks (heatmap) under the user's custom tracks.
     ...buildActivityTracks(),
     // User custom tracks (courses) above labels so the coloured line + selection
@@ -166,7 +147,7 @@ export function buildStyle(version = "", { includeDem = false, merged = false } 
 
   // Faded with the sources the layers name before mergeSources, which is
   // where each archive's own minzoom is.
-  const placed = withStablePlacement(withFades(underLabels(layers, ACTIVITY_TRACK_LAYERS), built));
+  const placed = withFades(underLabels(layers, ACTIVITY_TRACK_LAYERS), built);
   const style = {
     version: 8,
     glyphs: "/api/fonts/{fontstack}/{range}.pbf",

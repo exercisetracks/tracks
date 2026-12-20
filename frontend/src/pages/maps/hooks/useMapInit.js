@@ -271,12 +271,11 @@ export function useMapInit(containerRef) {
         // draws by default at low zoom — dropping them cuts tile requests and draw
         // calls at the global overview for free.
         renderWorldCopies: false,
-        // No symbol fade animation. Collision detection is disabled style-wide
-        // (withStablePlacement in style/index.js), so the only time a symbol
-        // appears/disappears is when the underlying tile data changes across a
-        // zoom level — and the paper-map feel we want is for it to just BE there,
-        // not shimmer in over 300ms while placement settles.
-        fadeDuration: 0,
+        // A label collision culls fades in and out over this, rather than
+        // popping in the moment there is room for it (see Symbol placement in
+        // style/index.js). 300 ms is MapLibre's default, and what MapLibre
+        // Native does on the phone; zoom fades come from the style (fade.js).
+        fadeDuration: 300,
         // A draw-distance limit: past 60° the view reaches the horizon, where the
         // terrain tile fan explodes and a laptop on battery could barely move the
         // map. Kept in sync with MAX_PITCH in use3D.js and the phone's.

@@ -14,8 +14,10 @@ import { APPEARS } from "../fade";
 // "US:CA:Business", …), as the sprite names them (road_shields.py).
 const SHIELD_NET = ["coalesce", ["get", "network"], ""];
 const SHIELD_KIND = ["case",
-  ["any", ["==", SHIELD_NET, "US:I"], ["==", ["slice", SHIELD_NET, 0, 5], "US:I:"]], "interstate",
-  ["==", ["slice", SHIELD_NET, 0, 5], "US:US"], "us",
+  // Exact: the server keeps only a route's own network in the US (backend
+  // shield_points._signed), never a business loop's `US:I:Business:Loop`.
+  ["==", SHIELD_NET, "US:I"], "interstate",
+  ["==", SHIELD_NET, "US:US"], "us",
   ["==", ["slice", SHIELD_NET, 0, 3], "US:"], "state",
   "other"];
 const SHIELD_LEN = ["length", ["to-string", ["get", "shield_text"]]];
@@ -93,283 +95,24 @@ function springOrRanked(valueAt, from = 10, to = 16) {
   return step;
 }
 
-const WATER_POI_KINDS = ["lake", "reservoir", "bay", "sea", "strait", "gulf"];
+// `water` is a lake or reservoir in the area's own OSM extract. Drawn among
+// the POIs, in POI ink, it printed a second copy of the name the basemap
+// already gives the lake in water lettering.
+const WATER_POI_KINDS = ["lake", "reservoir", "water", "bay", "sea", "strait", "gulf"];
 
 // Green spaces named from the basemap's own points (labels_parks). Not nature
 // reserves: inside downloaded areas those are named by the public-lands layer,
 // once per area, and a second name would sit beside it.
 const PARK_LABEL_KINDS = ["park", "garden", "golf_course", "dog_park", "recreation_ground", "village_green"];
 
+/**
+ * The lower-priority point labels and the street names, lowest first: MapLibre
+ * places the top layer first, so each of these goes round the ones stacked
+ * over it (see Symbol placement in ../index.js). The public-land names go over
+ * these, and buildLeadingLabels over those.
+ */
 export function buildLabels() {
   return [
-    // ── Water names ─────────────────────────────────────────────────────────
-    // From the basemap's own label points, which Protomaps puts in the `water`
-    // layer (not `places`, where these used to look, finding nothing): oceans
-    // carry only `name:en`; seas, gulfs and bays `kind` sea/bay; named lakes
-    // and reservoirs are points with `kind` "water" and a `kind_detail` — the
-    // lake *polygons* have no names at all, which is why no lake was ever
-    // labelled. English first, so the Gulf of Mexico is not "Golfo de México".
-    // These are in the planet basemap downloaded at setup (and a phone's world
-    // pack), so they show everywhere, not only in downloaded areas.
-    {
-      id: "labels_water_ocean",
-      source: "basemap",
-      "source-layer": "water",
-      type: "symbol",
-      minzoom: 0,
-      filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "kind"], "ocean"]],
-      layout: {
-        "text-field": WATER_NAME,
-        "text-font": ["Noto Sans Italic"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 1, 11, 6, 18],
-        "text-letter-spacing": 0.2,
-        "text-max-width": 8,
-        "symbol-placement": "point",
-      },
-      paint: {
-        "text-color": COLORS.labels.water,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 1,
-      },
-    },
-    {
-      id: "labels_water_seas",
-      source: "basemap",
-      "source-layer": "water",
-      type: "symbol",
-      minzoom: 2,
-      filter: ["all", ["==", ["geometry-type"], "Point"],
-        ["in", ["get", "kind"], ["literal", ["sea", "bay", "strait", "gulf"]]]],
-      layout: {
-        "text-field": WATER_NAME,
-        "text-font": ["Noto Sans Italic"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 2, 10, 8, 15],
-        "text-letter-spacing": 0.1,
-        "text-max-width": 8,
-        "symbol-placement": "point",
-      },
-      paint: {
-        "text-color": COLORS.labels.water,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 1,
-      },
-    },
-    {
-      id: "labels_water_lakes",
-      source: "basemap",
-      "source-layer": "water",
-      type: "symbol",
-      minzoom: 4,
-      filter: ["all", ["==", ["geometry-type"], "Point"],
-        ["any",
-          ["in", ["get", "kind"], ["literal", ["lake", "reservoir"]]],
-          ["all", ["==", ["get", "kind"], "water"],
-            ["in", ["get", "kind_detail"], ["literal", ["lake", "reservoir", "basin", "lagoon"]]]]]],
-      layout: {
-        "text-field": WATER_NAME,
-        "text-font": ["Noto Sans Italic"],
-        // Bigger lakes have earlier label points (min_zoom), so size follows.
-        "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10, 10, 12, 14, 14],
-        "text-max-width": 7,
-      },
-      paint: {
-        "text-color": COLORS.labels.water,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 1.2,
-      },
-    },
-    // USGS names for lakes the basemap leaves unlabelled (OSM has no label
-    // point for Coeur d'Alene Lake, for one). GNIS names every pond, so these
-    // cull against each other and every other label (tracks:collide) rather
-    // than stacking.
-    {
-      id: "labels_water_gnis",
-      source: "pois",
-      "source-layer": "pois",
-      type: "symbol",
-      minzoom: 11,
-      metadata: { "tracks:collide": true },
-      filter: ["in", ["get", "kind"], ["literal", WATER_POI_KINDS]],
-      layout: {
-        "text-field": ["get", "name"],
-        "text-font": ["Noto Sans Italic"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 11, 11, 15, 13],
-        "text-max-width": 7,
-        "text-padding": 6,
-      },
-      paint: {
-        "text-color": COLORS.labels.water,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 1.2,
-      },
-    },
-    {
-      id: "labels_place_country",
-      source: "basemap",
-      "source-layer": "places",
-      type: "symbol",
-      minzoom: 2,
-      maxzoom: 8,
-      filter: ["==", ["get", "kind"], "country"],
-      layout: {
-        "text-field": ["get", "name"],
-        "text-font": ["Noto Sans Regular"],
-        // Zoom-driven base scaled by how populous the country is, so the US/China
-        // read larger than a microstate at the same zoom (see importance system).
-        "text-size": sizeByZoomAnd("population_rank", 14,
-          [[2, 11], [6, 17]], [[10, 0.85], [18, 1.15]]),
-        "text-transform": "uppercase",
-        "text-letter-spacing": 0.2,
-        "text-max-width": 8,
-      },
-      paint: {
-        "text-color": COLORS.labels.country,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 1.5,
-        "text-opacity": ["interpolate", ["linear"], ["zoom"], 2, 0, 2.5, 1],
-      },
-    },
-    // ── States / provinces (kind=region) ─────────────────────────────────────
-    // Broken out of the locality layer (where they shared the small city ramp and
-    // read tiny). A big, airy, muted atlas-style state name that carries the
-    // overview from z4 and hands off to city/POI names by z9.
-    {
-      id: "labels_place_region",
-      source: "basemap",
-      "source-layer": "places",
-      type: "symbol",
-      minzoom: 4,
-      maxzoom: 9,
-      filter: ["==", ["get", "kind"], "region"],
-      layout: {
-        "text-field": ["get", "name"],
-        "text-font": ["Noto Sans Regular"],
-        // Much larger base (13→20) than the old shared 8→13 ramp, nudged by state
-        // population so Texas/California sit a touch above Wyoming.
-        "text-size": sizeByZoomAnd("population_rank", 13,
-          [[4, 13], [6, 16], [9, 20]], [[11, 0.92], [15, 1.12]]),
-        "text-transform": "uppercase",
-        "text-letter-spacing": 0.14,
-        "text-max-width": 7,
-        "symbol-sort-key": ["get", "min_zoom"],
-      },
-      paint: {
-        "text-color": COLORS.labels.region,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 2.0,
-        "text-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0, 4.6, 1],
-      },
-    },
-    {
-      id: "labels_place_locality",
-      source: "basemap",
-      "source-layer": "places",
-      type: "symbol",
-      minzoom: 5,
-      filter: ["==", ["get", "kind"], "locality"],
-      layout: {
-        // Deterministic density: a town's name renders only once the camera
-        // passes its baked min_zoom grade (metros first, hamlets last) —
-        // collision is disabled style-wide (withStablePlacement), so this gate
-        // replaces the culling without the pan reshuffle. Admitted a zoom
-        // early, where the basemap's tiles already hold it, to fade in whole
-        // by its grade (zoomGate.js).
-        "text-field": gateByMinZoom("min_zoom", 0, ["get", "name"], { from: 5, early: 1 }),
-        "text-font": ["Noto Sans Regular"],
-        // Scaled by population_rank so a metropolis (rank ~14) reads clearly
-        // larger than a small town (rank ~6) at the same zoom — the old flat
-        // 8→13 ramp made every city the same tiny size.
-        "text-size": sizeByZoomAnd("population_rank", 6,
-          [[5, 11], [8, 13], [12, 15], [16, 16.5]], [[4, 0.8], [9, 1.0], [14, 1.4]]),
-        "text-max-width": 8,
-        // Lower min_zoom (more important place) wins collisions.
-        "symbol-sort-key": ["get", "min_zoom"],
-      },
-      paint: {
-        "text-color": COLORS.labels.place,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 1.5,
-        "text-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0, 5.5, 1],
-      },
-    },
-    {
-      id: "labels_place_county",
-      source: "basemap",
-      "source-layer": "places",
-      type: "symbol",
-      minzoom: 7,
-      filter: ["==", ["get", "kind"], "county"],
-      layout: {
-        "text-field": ["get", "name"],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 7, 8, 10, 11],
-        "text-transform": "uppercase",
-        "text-letter-spacing": 0.1,
-        "text-max-width": 8,
-      },
-      paint: {
-        "text-color": COLORS.labels.place,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 1.5,
-        "text-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0, 7.5, 1],
-      },
-    },
-    {
-      id: "labels_roads_major",
-      source: "basemap",
-      "source-layer": "roads",
-      type: "symbol",
-      minzoom: 12,
-      filter: ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]],
-      layout: {
-        "text-field": ["get", "name"],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": 10,
-        "symbol-placement": "line",
-      },
-      paint: {
-        "text-color": COLORS.labels.road,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 2,
-        // Fade road labels in over a quarter zoom (12 → 12.25) like the road lines.
-        "text-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.25, 1],
-      },
-    },
-    // Route numbers on their shields (sprite: road_shields.py), inside the
-    // areas only, as the place icons are. Each shield is a point the server
-    // placed once (backend shield_points.py), carried in the public-lands
-    // archive with the zoom it shows from: placed by MapLibre along the
-    // basemap's road lines, they slid along the road at every zoom. The
-    // network picks the shield (an Interstate, a US route, a state route,
-    // anything else on a plain plate) and the number's length its width. The
-    // more important route wins a crowded spot: Interstates, then US routes,
-    // then the rest. The filter keeps a shield out until the zoom before its
-    // own, where it fades in, so one not yet due takes no one's room.
-    {
-      id: "road_shields",
-      source: "publiclands",
-      "source-layer": "shields",
-      type: "symbol",
-      filter: [">=", ["zoom"], ["-", ["get", "min_zoom"], 1]],
-      layout: {
-        "symbol-sort-key": ["match", SHIELD_KIND, "interstate", 0, "us", 1, "state", 2, 3],
-        "icon-image": ["concat", "shield-", SHIELD_KIND, "-",
-          ["case", ["<=", SHIELD_LEN, 2], "2", ["==", SHIELD_LEN, 3], "3", "4"]],
-        "icon-rotation-alignment": "viewport",
-        "text-rotation-alignment": "viewport",
-        "text-field": ["to-string", ["get", "shield_text"]],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": 9.5,
-        // An Interstate's number sits in the blue, under the red band.
-        "text-offset": ["match", SHIELD_KIND, "interstate", ["literal", [0, 0.2]], ["literal", [0, 0]]],
-        "text-padding": 4,
-      },
-      paint: {
-        "text-color": ["match", SHIELD_KIND, "interstate", "#ffffff", "#191919"],
-        "icon-opacity": 1,
-        "text-opacity": 1,
-      },
-    },
     // Street names: residential, unclassified and living streets from z14,
     // where the basemap first carries their names (its z13 tiles drop them),
     // and named service roads (alleys, a park's access road) from z16, where
@@ -401,6 +144,127 @@ export function buildLabels() {
         "text-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.25, 1],
       },
     },
+    {
+      id: "labels_roads_major",
+      source: "basemap",
+      "source-layer": "roads",
+      type: "symbol",
+      minzoom: 12,
+      filter: ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+        "symbol-placement": "line",
+      },
+      paint: {
+        "text-color": COLORS.labels.road,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 2,
+        // Fade road labels in over a quarter zoom (12 → 12.25) like the road lines.
+        "text-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.25, 1],
+      },
+    },
+    // USGS names for lakes the basemap leaves unlabelled (OSM has no label
+    // point for Coeur d'Alene Lake, for one). GNIS names every pond, so these
+    // go under the basemap's own lake names: where both name one lake in about
+    // the same place, the basemap's is placed first and this copy is culled.
+    {
+      id: "labels_water_gnis",
+      source: "pois",
+      "source-layer": "pois",
+      type: "symbol",
+      minzoom: 11,
+      filter: ["in", ["get", "kind"], ["literal", WATER_POI_KINDS]],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Italic"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 11, 11, 15, 13],
+        "text-max-width": 7,
+        "text-padding": 6,
+      },
+      paint: {
+        "text-color": COLORS.labels.water,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 1.2,
+      },
+    },
+    {
+      id: "labels_water_lakes",
+      source: "basemap",
+      "source-layer": "water",
+      type: "symbol",
+      minzoom: 4,
+      filter: ["all", ["==", ["geometry-type"], "Point"],
+        ["any",
+          ["in", ["get", "kind"], ["literal", ["lake", "reservoir"]]],
+          ["all", ["==", ["get", "kind"], "water"],
+            ["in", ["get", "kind_detail"], ["literal", ["lake", "reservoir", "basin", "lagoon"]]]]]],
+      layout: {
+        "text-field": WATER_NAME,
+        "text-font": ["Noto Sans Italic"],
+        // Bigger lakes have earlier label points (min_zoom), so size follows.
+        "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10, 10, 12, 14, 14],
+        "text-max-width": 7,
+      },
+      paint: {
+        "text-color": COLORS.labels.water,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 1.2,
+      },
+    },
+    {
+      id: "labels_water_seas",
+      source: "basemap",
+      "source-layer": "water",
+      type: "symbol",
+      minzoom: 2,
+      filter: ["all", ["==", ["geometry-type"], "Point"],
+        ["in", ["get", "kind"], ["literal", ["sea", "bay", "strait", "gulf"]]]],
+      layout: {
+        "text-field": WATER_NAME,
+        "text-font": ["Noto Sans Italic"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 2, 10, 8, 15],
+        "text-letter-spacing": 0.1,
+        "text-max-width": 8,
+        "symbol-placement": "point",
+      },
+      paint: {
+        "text-color": COLORS.labels.water,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 1,
+      },
+    },
+    // ── Water names ─────────────────────────────────────────────────────────
+    // From the basemap's own label points, which Protomaps puts in the `water`
+    // layer (not `places`, where these used to look, finding nothing): oceans
+    // carry only `name:en`; seas, gulfs and bays `kind` sea/bay; named lakes
+    // and reservoirs are points with `kind` "water" and a `kind_detail` — the
+    // lake *polygons* have no names at all, which is why no lake was ever
+    // labelled. English first, so the Gulf of Mexico is not "Golfo de México".
+    // These are in the planet basemap downloaded at setup (and a phone's world
+    // pack), so they show everywhere, not only in downloaded areas.
+    {
+      id: "labels_water_ocean",
+      source: "basemap",
+      "source-layer": "water",
+      type: "symbol",
+      minzoom: 0,
+      filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "kind"], "ocean"]],
+      layout: {
+        "text-field": WATER_NAME,
+        "text-font": ["Noto Sans Italic"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 1, 11, 6, 18],
+        "text-letter-spacing": 0.2,
+        "text-max-width": 8,
+        "symbol-placement": "point",
+      },
+      paint: {
+        "text-color": COLORS.labels.water,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 1,
+      },
+    },
     // POI icons and labels from poi_search DB (rendered via usePoiFeatures GeoJSON source).
     // Uses USGS quad-sheet style: raw symbol icons with name/elevation labels below.
     {
@@ -408,13 +272,11 @@ export function buildLabels() {
       source: "pois",
       "source-layer": "pois",
       type: "symbol",
-      // Collision-placed (see COLLIDE in style/index.js). The grid ranking
-      // (poi_tiles) thins these against each other, but it knows nothing of
-      // the basemap's park names, so a park's shelter or picnic site printed
-      // over the park's own name. Laid out after labels_parks (above), a
-      // clashing icon gives way to the park; text-optional keeps the icon
-      // when only its name has no room.
-      metadata: { "tracks:collide": true },
+      // The grid ranking (poi_tiles) thins these against each other, but it
+      // knows nothing of the basemap's park names, so a park's shelter or
+      // picnic site printed over the park's own name. Stacked under
+      // labels_parks, a clashing icon gives way to the park; text-optional
+      // keeps the icon when only its name has no room.
       // Exclude place-label kinds — they are already rendered by the basemap's
       // labels_place_locality/labels_place_county layers with correct coordinates.
       // Showing them here would produce duplicate labels at wrong positions.
@@ -559,9 +421,83 @@ export function buildLabels() {
         "text-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.5, 1],
       },
     },
+    {
+      id: "labels_parks",
+      source: "basemap",
+      "source-layer": "pois",
+      type: "symbol",
+      // Above poi_db_icons so it is placed first: where a park and a point
+      // inside it compete, the park wins.
+      minzoom: 9,
+      filter: ["all", ["in", ["get", "kind"], ["literal", PARK_LABEL_KINDS]], ["has", "name"]],
+      layout: {
+        // A zoom ahead of the basemap's own grade, so parks are among the first
+        // names a city shows: what someone planning a walk looks for.
+        "text-field": gateByMinZoom("min_zoom", 15, ["get", "name"], { from: 9, lead: 1 }),
+        "text-font": ["Noto Sans Italic"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 12.5, 16, 14],
+        "text-max-width": 7,
+        "icon-image": gateByMinZoom("min_zoom", 15, "park", { from: 9, lead: 1 }),
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.75, 14, 0.95],
+        "text-anchor": "top",
+        "text-offset": [0, 0.9],
+        // Bigger parks (an earlier basemap grade) on top where they overlap.
+        "symbol-sort-key": ["get", "min_zoom"],
+      },
+      paint: {
+        "text-color": COLORS.labels.park,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 1.5,
+      },
+    },
+    // Route numbers on their shields (sprite: road_shields.py), inside the
+    // areas only, as the place icons are. Each shield is a point the server
+    // placed once (backend shield_points.py), carried in the public-lands
+    // archive with the zoom it shows from: placed by MapLibre along the
+    // basemap's road lines, they slid along the road at every zoom. The
+    // network picks the shield (an Interstate, a US route, a state route,
+    // anything else on a plain plate) and the number's length its width. The
+    // more important route wins a crowded spot: Interstates, then US routes,
+    // then the rest. The filter keeps a shield out until the zoom before its
+    // own, where it fades in, so one not yet due takes no one's room.
+    {
+      id: "road_shields",
+      source: "publiclands",
+      "source-layer": "shields",
+      type: "symbol",
+      filter: [">=", ["zoom"], ["-", ["get", "min_zoom"], 1]],
+      layout: {
+        "symbol-sort-key": ["match", SHIELD_KIND, "interstate", 0, "us", 1, "state", 2, 3],
+        "icon-image": ["concat", "shield-", SHIELD_KIND, "-",
+          ["case", ["<=", SHIELD_LEN, 2], "2", ["==", SHIELD_LEN, 3], "3", "4"]],
+        "icon-rotation-alignment": "viewport",
+        "text-rotation-alignment": "viewport",
+        "text-field": ["to-string", ["get", "shield_text"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 9.5,
+        // An Interstate's number sits in the blue, under the red band.
+        "text-offset": ["match", SHIELD_KIND, "interstate", ["literal", [0, 0.2]], ["literal", [0, 0]]],
+        "text-padding": 4,
+      },
+      paint: {
+        "text-color": ["match", SHIELD_KIND, "interstate", "#ffffff", "#191919"],
+        "icon-opacity": 1,
+        "text-opacity": 1,
+      },
+    },
+  ];
+}
+
+/**
+ * The labels that win: water sources, trailheads, then town names on top, so
+ * nothing else is placed before them. Stacked over the public-land names.
+ */
+export function buildLeadingLabels() {
+  return [
     // ── Water sources (spring / well / drinking water) ────────────────────────
-    // Drawn last + with icon-allow-overlap so the things hikers care about most
-    // never get culled in dense terrain. Slightly larger, blue label ink.
+    // Near the top of the stack + with icon-allow-overlap so the things hikers
+    // care about most never get culled in dense terrain. Slightly larger, blue
+    // label ink.
     //
     // Springs show from z10, ahead of every other icon: in the backcountry
     // they are the water, and they are sparse. Wells and drinking water come
@@ -573,7 +509,7 @@ export function buildLabels() {
       source: "pois",
       "source-layer": "pois",
       type: "symbol",
-      metadata: { "tracks:collide": true, [APPEARS]: { gate: ["case", IS_SPRING, 0, ["ceil", WATER_RANK]] } },
+      metadata: { [APPEARS]: { gate: ["case", IS_SPRING, 0, ["ceil", WATER_RANK]] } },
       minzoom: 10,
       filter: ["in", ["get", "kind"], ["literal", ["spring", "well", "drinking_water"]]],
       layout: {
@@ -607,42 +543,11 @@ export function buildLabels() {
     // treatment as water sources: the icon is never dropped to collision in
     // dense areas, while its name gives way rather than stacking.
     {
-      id: "labels_parks",
-      source: "basemap",
-      "source-layer": "pois",
-      type: "symbol",
-      // Collision-placed too, and above poi_db_icons so it is placed first:
-      // where a park and a point inside it compete, the park wins.
-      metadata: { "tracks:collide": true },
-      minzoom: 9,
-      filter: ["all", ["in", ["get", "kind"], ["literal", PARK_LABEL_KINDS]], ["has", "name"]],
-      layout: {
-        // A zoom ahead of the basemap's own grade, so parks are among the first
-        // names a city shows: what someone planning a walk looks for.
-        "text-field": gateByMinZoom("min_zoom", 15, ["get", "name"], { from: 9, lead: 1 }),
-        "text-font": ["Noto Sans Italic"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 12.5, 16, 14],
-        "text-max-width": 7,
-        "icon-image": gateByMinZoom("min_zoom", 15, "park", { from: 9, lead: 1 }),
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.75, 14, 0.95],
-        "text-anchor": "top",
-        "text-offset": [0, 0.9],
-        // Bigger parks (an earlier basemap grade) on top where they overlap.
-        "symbol-sort-key": ["get", "min_zoom"],
-      },
-      paint: {
-        "text-color": COLORS.labels.park,
-        "text-halo-color": COLORS.background,
-        "text-halo-width": 1.5,
-      },
-    },
-    {
       id: "poi_trailhead_icons",
       source: "pois",
       "source-layer": "pois",
       type: "symbol",
-      // Icons always, names collision-placed: as poi_water_icons, above.
-      metadata: { "tracks:collide": true },
+      // Icons always, names where there is room: as poi_water_icons, below.
       minzoom: 10,
       filter: ["==", ["get", "kind"], "trailhead"],
       layout: {
@@ -664,6 +569,117 @@ export function buildLabels() {
         "text-halo-color": COLORS.background,
         "text-halo-width": 1.5,
         "text-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 12.5, 1],
+      },
+    },
+    {
+      id: "labels_place_county",
+      source: "basemap",
+      "source-layer": "places",
+      type: "symbol",
+      minzoom: 7,
+      filter: ["==", ["get", "kind"], "county"],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 7, 8, 10, 11],
+        "text-transform": "uppercase",
+        "text-letter-spacing": 0.1,
+        "text-max-width": 8,
+      },
+      paint: {
+        "text-color": COLORS.labels.place,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 1.5,
+        "text-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0, 7.5, 1],
+      },
+    },
+    {
+      id: "labels_place_locality",
+      source: "basemap",
+      "source-layer": "places",
+      type: "symbol",
+      minzoom: 5,
+      filter: ["==", ["get", "kind"], "locality"],
+      layout: {
+        // Deterministic density: a town's name renders only once the camera
+        // passes its baked min_zoom grade (metros first, hamlets last) —
+        // collision is disabled style-wide (withStablePlacement), so this gate
+        // replaces the culling without the pan reshuffle. Admitted a zoom
+        // early, where the basemap's tiles already hold it, to fade in whole
+        // by its grade (zoomGate.js).
+        "text-field": gateByMinZoom("min_zoom", 0, ["get", "name"], { from: 5, early: 1 }),
+        "text-font": ["Noto Sans Regular"],
+        // Scaled by population_rank so a metropolis (rank ~14) reads clearly
+        // larger than a small town (rank ~6) at the same zoom — the old flat
+        // 8→13 ramp made every city the same tiny size.
+        "text-size": sizeByZoomAnd("population_rank", 6,
+          [[5, 11], [8, 13], [12, 15], [16, 16.5]], [[4, 0.8], [9, 1.0], [14, 1.4]]),
+        "text-max-width": 8,
+        // Lower min_zoom (more important place) wins collisions.
+        "symbol-sort-key": ["get", "min_zoom"],
+      },
+      paint: {
+        "text-color": COLORS.labels.place,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 1.5,
+        "text-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0, 5.5, 1],
+      },
+    },
+    // ── States / provinces (kind=region) ─────────────────────────────────────
+    // Broken out of the locality layer (where they shared the small city ramp and
+    // read tiny). A big, airy, muted atlas-style state name that carries the
+    // overview from z4 and hands off to city/POI names by z9.
+    {
+      id: "labels_place_region",
+      source: "basemap",
+      "source-layer": "places",
+      type: "symbol",
+      minzoom: 4,
+      maxzoom: 9,
+      filter: ["==", ["get", "kind"], "region"],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        // Much larger base (13→20) than the old shared 8→13 ramp, nudged by state
+        // population so Texas/California sit a touch above Wyoming.
+        "text-size": sizeByZoomAnd("population_rank", 13,
+          [[4, 13], [6, 16], [9, 20]], [[11, 0.92], [15, 1.12]]),
+        "text-transform": "uppercase",
+        "text-letter-spacing": 0.14,
+        "text-max-width": 7,
+        "symbol-sort-key": ["get", "min_zoom"],
+      },
+      paint: {
+        "text-color": COLORS.labels.region,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 2.0,
+        "text-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0, 4.6, 1],
+      },
+    },
+    {
+      id: "labels_place_country",
+      source: "basemap",
+      "source-layer": "places",
+      type: "symbol",
+      minzoom: 2,
+      maxzoom: 8,
+      filter: ["==", ["get", "kind"], "country"],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        // Zoom-driven base scaled by how populous the country is, so the US/China
+        // read larger than a microstate at the same zoom (see importance system).
+        "text-size": sizeByZoomAnd("population_rank", 14,
+          [[2, 11], [6, 17]], [[10, 0.85], [18, 1.15]]),
+        "text-transform": "uppercase",
+        "text-letter-spacing": 0.2,
+        "text-max-width": 8,
+      },
+      paint: {
+        "text-color": COLORS.labels.country,
+        "text-halo-color": COLORS.background,
+        "text-halo-width": 1.5,
+        "text-opacity": ["interpolate", ["linear"], ["zoom"], 2, 0, 2.5, 1],
       },
     },
   ];

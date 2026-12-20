@@ -340,10 +340,11 @@ export function withFades(layers, sources = {}) {
     // A layer whose own minzoom is where it starts (no filter or label holds
     // it later) is whole there and fades in over the stretch before it, as
     // far down as its tiles go: the zoom buttons land on whole zooms, and a
-    // layer at 0 exactly where + lands reads as missing. Not a layer placed
-    // with collision: its symbols would take room from others while still
-    // too faint to see.
-    const early = declared.from == null && declaredMin > sourceMin && !layer.metadata?.["tracks:collide"];
+    // layer at 0 exactly where + lands reads as missing. Symbols too: every
+    // one is placed with collision, so one still faint takes its room a little
+    // early, but only from labels stacked under it, which give way to it
+    // anyway (see Symbol placement in ./index.js).
+    const early = declared.from == null && declaredMin > sourceMin;
     const paint = { ...(layer.paint || {}) };
     let minzoom = layer.minzoom;
     let changed = false;

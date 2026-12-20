@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { featureFilter, createPropertyExpression, latest } from '@maplibre/maplibre-gl-style-spec';
 import { buildSources } from '../pages/maps/style/sources';
 import { buildStyle } from '../pages/maps/style';
-import { buildLabels } from '../pages/maps/style/layers/labels';
+import { buildLabels, buildLeadingLabels } from '../pages/maps/style/layers/labels';
 
 describe('buildSources', () => {
   it('produces standard ZXY tile URLs, not pmtiles:// protocol', () => {
@@ -379,27 +379,49 @@ describe("features fade in and labels share space", () => {
     expect(faded.length).toBeGreaterThan(roadsAndTrails.length * 0.7);
   });
 
-  // A park's shelter printed over the park's own name: both collide now, and
-  // the park is placed first (above), so the shelter is the one that yields.
-  it("places park names before the POIs inside them, with collision on", () => {
-    const park = layers.findIndex((l) => l.id === "labels_parks");
-    const pois = layers.findIndex((l) => l.id === "poi_db_icons");
-    expect(park).toBeGreaterThan(pois);
-    for (const i of [park, pois]) {
-      expect(layers[i].metadata?.["tracks:collide"]).toBe(true);
-      expect(layers[i].layout["text-allow-overlap"]).not.toBe(true);
+  // A route shield printed on a town's name, and an airstrip's name on a
+  // trailhead's: both were drawn with allow-overlap, so neither gave way.
+  it("places every point label with collision", () => {
+    const point = layers.filter((l) => l.type === "symbol"
+      && !String(l.layout?.["symbol-placement"] || "point").startsWith("line"));
+    expect(point.length).toBeGreaterThan(15);
+    for (const l of point) {
+      expect([l.id, l.layout["text-allow-overlap"]]).not.toEqual([l.id, true]);
+      expect([l.id, l.layout["text-ignore-placement"]]).not.toEqual([l.id, true]);
     }
   });
 
+  // MapLibre places the top layer first, so the stack is the priority: town
+  // names and trailheads win, a park beats the shelter inside it, and the
+  // public-land names and shields sit between.
+  it("stacks the labels in priority order, the winner on top", () => {
+    const order = ["labels_place_locality", "poi_trailhead_icons", "poi_water_icons",
+      "publiclands_pack_labels", "road_shields", "labels_parks", "poi_db_icons",
+      "labels_water_lakes", "labels_water_gnis", "labels_roads_minor"];
+    const at = order.map((id) => layers.findIndex((l) => l.id === id));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    for (let k = 1; k < at.length; k++) expect([order[k], at[k]]).toEqual([order[k], Math.min(at[k], at[k - 1])]);
+  });
+
   // Three taps in one park printed "Drinking Water" three deep: water and
-  // trailhead icons still always show, but their names now collide.
+  // trailhead icons always show, and keep their room, but their names give way.
   it("always draws water and trailhead icons but culls their stacked names", () => {
-    for (const id of ["poi_water_icons", "poi_trailhead_icons"]) {
+    for (const id of ["poi_water_icons", "poi_trailhead_icons", "saved_places_icon"]) {
       const layer = layers.find((l) => l.id === id);
-      expect(layer.metadata?.["tracks:collide"]).toBe(true);
       expect(layer.layout["icon-allow-overlap"]).toBe(true);
+      expect(layer.layout["icon-ignore-placement"]).not.toBe(true);
       expect(layer.layout["text-allow-overlap"]).not.toBe(true);
     }
+  });
+
+  // A reservoir in an area's own OSM extract printed its name a second time,
+  // in POI ink, under the basemap's water-lettered one.
+  it("names an OSM water body with the water names, not the POIs", () => {
+    const water = { type: "Point", properties: { kind: "water", name: "Lake" } };
+    const draws = (id) => featureFilter(layers.find((l) => l.id === id).filter, `layers.${id}.filter`)
+      .filter({ zoom: 14 }, water);
+    expect(draws("labels_water_gnis")).toBe(true);
+    expect(draws("poi_db_icons")).toBe(false);
   });
 });
 
@@ -521,19 +543,23 @@ describe('public lands from the pack', () => {
     const at = (id) => ids.indexOf(id);
     expect(at('publiclands_pack_fill')).toBeLessThan(at('publiclands_pack_outline'));
     expect(at('publiclands_pack_outline')).toBeLessThan(ids.findIndex((id) => id.startsWith('roads')));
-    // The boundary tags collide, so they go below every other label, which
-    // claims its space first; the centre names go above the place names.
-    const placeNames = buildLabels().map((l) => at(l.id)).filter((i) => i >= 0);
-    expect(placeNames.length).toBeGreaterThan(5);
-    expect(at('publiclands_pack_boundary_labels')).toBeLessThan(Math.min(...placeNames));
-    expect(Math.max(...placeNames)).toBeLessThan(at('publiclands_pack_labels'));
+    // The boundary tags repeat round a whole edge, so they go below every
+    // other label, which claims its space first; the centre names go between
+    // the lesser labels and the leading ones (water, trailheads, towns).
+    const lesser = buildLabels().map((l) => at(l.id)).filter((i) => i >= 0);
+    const leading = buildLeadingLabels().map((l) => at(l.id)).filter((i) => i >= 0);
+    expect(lesser.length).toBeGreaterThan(5);
+    expect(leading.length).toBeGreaterThan(3);
+    expect(at('publiclands_pack_boundary_labels')).toBeLessThan(Math.min(...lesser));
+    expect(Math.max(...lesser)).toBeLessThan(at('publiclands_pack_labels'));
+    expect(at('publiclands_pack_labels')).toBeLessThan(Math.min(...leading));
   });
 });
 
 // An unnamed trailhead or viewpoint once read "Trailhead" / "Viewpoint", which
 // said nothing the icon did not and took the space a real name needed.
 describe('trailhead and viewpoint labels', () => {
-  const layerOf = (id) => buildLabels().find((l) => l.id === id);
+  const layerOf = (id) => [...buildLabels(), ...buildLeadingLabels()].find((l) => l.id === id);
   const textAt = (layer, zoom, properties) => {
     const spec = latest[`layout_${layer.type}`]['text-field'];
     const expr = createPropertyExpression(layer.layout['text-field'], 'text-field', spec);
