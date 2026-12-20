@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Deterministic per-feature zoom gating — the pan-stable replacement for
-// collision culling. Collision detection is disabled style-wide
-// (withStablePlacement in ./index.js) because it re-places symbols based on
-// what else is in the viewport: panning reshuffles which labels win, so the
-// map "reflows" as you move. Instead, layers with a baked per-feature
+// Deterministic per-feature zoom gating — what thins the map, so collision
+// has little left to do. Collision alone re-places symbols based on what
+// else is in the viewport: panning reshuffles which labels win, so the map
+// "reflows" as you move. It now only settles clashes between kinds of label
+// (Symbol placement in ./index.js). Layers with a baked per-feature
 // importance grade (min_zoom for places/POIs/public lands, tier for trail
 // badges — lower = more important) gate each feature on it directly: a symbol
 // renders iff zoom >= its grade. The visible set at a given zoom is a pure

@@ -617,9 +617,9 @@ export function buildLeadingLabels() {
       filter: ["==", ["get", "kind"], "locality"],
       layout: {
         // Deterministic density: a town's name renders only once the camera
-        // passes its baked min_zoom grade (metros first, hamlets last) —
-        // collision is disabled style-wide (withStablePlacement), so this gate
-        // replaces the culling without the pan reshuffle. Admitted a zoom
+        // passes its baked min_zoom grade (metros first, hamlets last), so the
+        // gate does the thinning and collision seldom reshuffles a pan.
+        // Admitted a zoom
         // early, where the basemap's tiles already hold it, to fade in whole
         // by its grade (zoomGate.js).
         "text-field": gateByMinZoom("min_zoom", 0, ["get", "name"], { from: 5, early: 1 }),
