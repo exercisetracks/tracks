@@ -151,9 +151,7 @@ private fun TrackBody(
         )
     }
 
-    course.notes?.takeIf { it.isNotBlank() }?.let { notes ->
-        Text(notes, style = MaterialTheme.typography.bodySmall)
-    }
+    EditableNotes(course.notes, onSave = { actions.onCourseNotes(course.summary(), it) })
 
     // The title above is the editable name here.
     CourseActions(course.summary(), actions, withName = false)
@@ -244,9 +242,7 @@ private fun PlaceBody(waypoint: Waypoint, sprite: SpriteSheet?, actions: Library
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    waypoint.notes?.takeIf { it.isNotBlank() }?.let { notes ->
-        Text(notes, style = MaterialTheme.typography.labelSmall)
-    }
+    EditableNotes(waypoint.notes, onSave = { actions.onWaypointNotes(waypoint, it) })
 
     WaypointActions(waypoint, sprite, actions, withName = false)
 

@@ -2028,6 +2028,8 @@ private fun libraryActions(
     onWaypointStyle = toolsVm::setWaypointStyle,
     onWaypointShow = toolsVm::showOnMap,
     onWaypointRename = toolsVm::renameWaypoint,
+    onCourseNotes = toolsVm::setCourseNotes,
+    onWaypointNotes = toolsVm::setWaypointNotes,
     onWaypointDelete = toolsVm::deleteWaypoint,
     onImport = onImport,
     onReadWatch = toolsVm::readFromWatch,

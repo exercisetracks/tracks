@@ -108,18 +108,13 @@
           "auth"
         ],
         "summary": "Check",
-        "description": "204 for a request that is signed in, 401 for one that is not.\n\nCaddy asks this before it serves a map tile (caddy/Caddyfile, the\n`signed-in` snippet): the tile servers know nothing of accounts, and which\nareas a server has tiles for is roughly where its people live. It is\nrequire_auth exactly, so a tile is refused wherever the API would refuse\nthe same token: expired, revoked by a sign-out or a password change, or its\naccount deleted. Before setup it is open, as every route is (require_auth's\nopen mode).\n\nKept to the one check: no body, no query. Every tile on screen costs one\nof these, and the map asks for dozens at a time.",
+        "description": "204 for a request that is signed in, 401 for one that is not.\n\nCaddy asks this before it serves a map tile (caddy/Caddyfile, the\n`signed-in` snippet): the tile servers know nothing of accounts, and which\nareas a server has tiles for is roughly where its people live. It is\nrequire_auth exactly, so a tile is refused wherever the API would refuse\nthe same token: expired, revoked by a sign-out or a password change, or its\naccount deleted. Before setup it is open, as every route is (require_auth's\nopen mode).\n\nKept to the one check: no body, no query. Every tile on screen costs one\nof these, and the map asks for dozens at a time, so a token the full check\naccepted is answered from memory for a short while (app/tile_check.py,\nwhich says why that is safe), in the event loop rather than the thread pool.",
         "operationId": "check_auth_check_get",
         "responses": {
           "204": {
             "description": "Successful Response"
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/auth/login": {
@@ -16279,7 +16274,8 @@
           "notes": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -24157,7 +24153,8 @@
           "notes": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -24265,7 +24262,8 @@
           "notes": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"

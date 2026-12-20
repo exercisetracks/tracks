@@ -14,9 +14,12 @@ object Gpx {
 """
 
     /** `[lng, lat, ele?]` per vertex, as the track stores its line. */
-    fun track(name: String, line: List<List<Double?>>): String = buildString {
+    /** `notes` ride along as GPX's description, so an export keeps them. */
+    fun track(name: String, line: List<List<Double?>>, notes: String? = null): String = buildString {
         append(HEAD)
-        append("  <trk>\n    <name>").append(escape(name)).append("</name>\n    <trkseg>\n")
+        append("  <trk>\n    <name>").append(escape(name)).append("</name>\n")
+        notes?.takeIf { it.isNotBlank() }?.let { append("    <desc>").append(escape(it)).append("</desc>\n") }
+        append("    <trkseg>\n")
         for (p in line) {
             val lng = p.getOrNull(0) ?: continue
             val lat = p.getOrNull(1) ?: continue
@@ -27,11 +30,13 @@ object Gpx {
         append("    </trkseg>\n  </trk>\n</gpx>\n")
     }
 
-    fun place(name: String, lat: Double, lng: Double, ele: Double?): String = buildString {
+    fun place(name: String, lat: Double, lng: Double, ele: Double?, notes: String? = null): String = buildString {
         append(HEAD)
         append("  <wpt lat=\"").append(lat).append("\" lon=\"").append(lng).append("\">")
         ele?.let { append("<ele>").append(it).append("</ele>") }
-        append("<name>").append(escape(name)).append("</name></wpt>\n</gpx>\n")
+        append("<name>").append(escape(name)).append("</name>")
+        notes?.takeIf { it.isNotBlank() }?.let { append("<desc>").append(escape(it)).append("</desc>") }
+        append("</wpt>\n</gpx>\n")
     }
 
     /**

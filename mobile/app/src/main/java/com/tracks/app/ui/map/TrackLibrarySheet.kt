@@ -571,6 +571,9 @@ data class LibraryActions(
     val onWaypointStyle: (Waypoint, String?, String?) -> Unit,
     val onWaypointShow: (Waypoint) -> Unit,
     val onWaypointRename: (Waypoint, String) -> Unit,
+    /** What somebody wrote about the track or place; "" clears it. */
+    val onCourseNotes: (CourseSummary, String) -> Unit = { _, _ -> },
+    val onWaypointNotes: (Waypoint, String) -> Unit = { _, _ -> },
     val onWaypointDelete: (Waypoint) -> Unit,
     val onImport: () -> Unit,
     /** Pull the courses and saved places the watch is already carrying. */
@@ -1146,6 +1149,107 @@ internal fun EditableName(
             },
     )
 }
+
+/**
+ * What a notes edit should write: the trimmed text, "" to clear them, or null
+ * when nothing changed. Null matters: CourseUpdate and WaypointUpdate read
+ * null as "leave alone", so an unchanged box writes nothing — and opening the
+ * notes to read them is not an edit that syncs to every other device.
+ */
+internal fun notesToSave(saved: String?, draft: String): String? {
+    val trimmed = draft.trim()
+    return trimmed.takeIf { it != saved.orEmpty().trim() }
+}
+
+/**
+ * Notes about a track or place, written where they are read — as
+ * [EditableName] renames where the name is read, rather than in the editor a
+ * step away. Several lines, so the keyboard's return is a new line, and the
+ * edit is kept when focus leaves or the sheet closes mid-sentence: notes are
+ * the one thing here long enough that losing them hurts.
+ */
+@Composable
+internal fun EditableNotes(
+    notes: String?,
+    onSave: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val saved = notes.orEmpty()
+    var editing by remember(saved) { mutableStateOf(false) }
+    var draft by remember(saved) {
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(saved, androidx.compose.ui.text.TextRange(saved.length)))
+    }
+    val focus = remember { FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // As in EditableName: only a loss of focus the field actually had ends
+    // the edit.
+    var hadFocus by remember(saved) { mutableStateOf(false) }
+
+    val style = MaterialTheme.typography.bodySmall
+    if (!editing) {
+        Row(
+            modifier.fillMaxWidth().clickable {
+                draft = androidx.compose.ui.text.input.TextFieldValue(saved, androidx.compose.ui.text.TextRange(saved.length))
+                hadFocus = false
+                editing = true
+            },
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (saved.isBlank()) {
+                Text("Add notes", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(saved, style = style, modifier = Modifier.weight(1f, fill = false))
+            }
+            Icon(
+                Icons.Filled.Create,
+                contentDescription = "Edit notes",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp).padding(top = 2.dp),
+            )
+        }
+        return
+    }
+
+    val latest by androidx.compose.runtime.rememberUpdatedState(draft.text)
+    val latestSave by androidx.compose.runtime.rememberUpdatedState(onSave)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        // The one place an edit is saved: the field leaves when focus does
+        // (editing goes false below) and when the sheet is swiped away, which
+        // takes the field with it without any focus change at all.
+        onDispose { notesToSave(saved, latest)?.let(latestSave) }
+    }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    BasicTextField(
+        value = draft,
+        onValueChange = { if (it.text.length <= MAX_NOTES) draft = it },
+        singleLine = false,
+        textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+        decorationBox = { inner ->
+            Box {
+                if (draft.text.isEmpty()) {
+                    Text("Add notes", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                inner()
+            }
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focus)
+            .onFocusChanged {
+                if (it.isFocused) hadFocus = true
+                else if (hadFocus) editing = false
+            },
+    )
+}
+
+/** The server's bound on notes (MAX_NOTES in routes/waypoints.py). */
+internal const val MAX_NOTES = 4000
 
 /**
  * A row that can be picked: a long press starts picking, and while picking a

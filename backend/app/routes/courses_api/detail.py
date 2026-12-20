@@ -10,13 +10,15 @@ matches in registration order.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth import require_auth
 from app.database import get_db
 from app.models.activity import User
 from app.models.custom_track import CustomTrack, CustomTrackFolder
+
+from app.routes.waypoints import MAX_NOTES
 
 from .helpers import (
     _DEFAULT_COLOR, _MAX_NAME, _apply_stats, _detail, _owned_or_404, _refresh_turns,
@@ -37,7 +39,8 @@ def get_course(track_id: int, user: User = Depends(require_auth), db: Session = 
 class CourseUpdate(BaseModel):
     name: str | None = None
     color: str | None = None
-    notes: str | None = None
+    # "" clears them; null leaves them alone. Bounded as a place's are.
+    notes: str | None = Field(default=None, max_length=MAX_NOTES)
     turn_by_turn: bool | None = None
     load_to_device: bool | None = None
     folder_id: int | None = None
@@ -59,7 +62,7 @@ def update_course(track_id: int, body: CourseUpdate,
     if body.color is not None:
         t.color = body.color
     if body.notes is not None:
-        t.notes = body.notes
+        t.notes = body.notes.strip() or None
     if body.hidden is not None:
         t.hidden = body.hidden
     if body.coords is not None:

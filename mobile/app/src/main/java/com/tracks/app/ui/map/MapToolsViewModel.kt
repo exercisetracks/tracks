@@ -813,7 +813,8 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
                 ),
                 selected = (state.selected as? Selection.Track)
                     ?.takeIf { it.course.id == course.id }
-                    ?.let { open -> Selection.Track(open.course.mergedWith(updated)) }
+                    // Notes are on the detail, not the summary that comes back.
+                    ?.let { open -> Selection.Track(open.course.mergedWith(updated).let { d -> update.notes?.let { d.copy(notes = it) } ?: d }) }
                     ?: state.selected,
             )
         }
@@ -843,6 +844,16 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
 
     fun renameWaypoint(waypoint: Waypoint, name: String) =
         patchWaypoint(waypoint, WaypointUpdate(name = name))
+
+    // Notes stay off the watch (neither a course nor Locations.fit carries
+    // them), so unlike the patches above these do not wake the watch sync.
+    fun setCourseNotes(course: CourseSummary, notes: String) {
+        viewModelScope.launch { patchCourseNow(course, CourseUpdate(notes = notes)) }
+    }
+
+    fun setWaypointNotes(waypoint: Waypoint, notes: String) {
+        viewModelScope.launch { patchWaypointNow(waypoint, WaypointUpdate(notes = notes)) }
+    }
 
     fun dismissPoint() {
         pointJob?.cancel()
@@ -1323,10 +1334,10 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
     /** A track as GPX 1.1, for sharing or another app. */
     suspend fun gpx(course: CourseSummary): String? {
         val line = container.mapItems.courseLine(course.id) ?: return null
-        return Gpx.track(course.name, line)
+        return Gpx.track(course.name, line, container.mapItems.courseNotes(course.id))
     }
 
-    fun gpx(waypoint: Waypoint): String = Gpx.place(waypoint.name, waypoint.lat, waypoint.lng, waypoint.elevationMetres)
+    fun gpx(waypoint: Waypoint): String = Gpx.place(waypoint.name, waypoint.lat, waypoint.lng, waypoint.elevationMetres, waypoint.notes)
 
     /** Say how an export went. */
     fun exported(name: String, ok: Boolean) =

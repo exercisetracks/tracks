@@ -115,6 +115,26 @@ class TestVisibility:
         assert all(f["id"] != course["id"] for f in gj["features"])
 
 
+# ── notes ───────────────────────────────────────────────────────────────────
+
+class TestNotes:
+    def test_notes_are_kept_trimmed_and_cleared_by_an_empty_string(self, client, user):
+        """What somebody wrote about a track comes back with its detail, and an
+        empty edit clears it rather than leaving a blank paragraph."""
+        course = _make_course(client, _line())
+        path = f"/maps/courses/{course['id']}"
+        assert client.patch(path, json={"notes": " Ford is knee deep in June. "}).json()["notes"] == "Ford is knee deep in June."
+        assert client.get(path).json()["notes"] == "Ford is knee deep in June."
+        assert client.patch(path, json={"notes": ""}).json()["notes"] is None
+
+    def test_notes_past_the_limit_are_refused(self, client, user):
+        """Bounded as a place's notes are: every phone holds every track."""
+        from app.routes.waypoints import MAX_NOTES
+        course = _make_course(client, _line())
+        resp = client.patch(f"/maps/courses/{course['id']}", json={"notes": "x" * (MAX_NOTES + 1)})
+        assert resp.status_code == 422
+
+
 # ── from-activity (reads DataPoint.lat/lng, needs a crypto session) ────────
 
 class TestCourseFromActivity:

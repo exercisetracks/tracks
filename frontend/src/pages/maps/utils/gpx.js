@@ -9,7 +9,7 @@ function _xmlEscape(s) {
   ));
 }
 
-export function formatGpx(geojson, name = "Route") {
+export function formatGpx(geojson, name = "Route", notes = null) {
   const coords = geojson?.features?.[0]?.geometry?.coordinates;
   if (!coords) return "";
 
@@ -24,7 +24,7 @@ export function formatGpx(geojson, name = "Route") {
 <gpx version="1.1" creator="Tracks"
      xmlns="http://www.topografix.com/GPX/1/1">
   <trk>
-    <name>${_xmlEscape(name)}</name>
+    <name>${_xmlEscape(name)}</name>${notes ? `\n    <desc>${_xmlEscape(notes)}</desc>` : ""}
     <trkseg>
 ${trkpts}
     </trkseg>

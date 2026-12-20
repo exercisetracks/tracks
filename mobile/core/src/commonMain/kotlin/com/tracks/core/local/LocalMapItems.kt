@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -81,6 +82,10 @@ class LocalMapItems(private val sources: LocalSources) {
             (c as? JsonArray)?.map { (it as? JsonPrimitive)?.content?.toDoubleOrNull() }
         }
     }
+
+    /** What was written about the track, for a GPX export. */
+    suspend fun courseNotes(id: Int): String? =
+        (sources.row("track", id)?.fields?.get("notes") as? JsonPrimitive)?.contentOrNull
 
     /** Store a height profile built on the phone; see [TrackProfile]. */
     suspend fun setCourseProfile(id: Int, profile: Map<String, Any?>) =

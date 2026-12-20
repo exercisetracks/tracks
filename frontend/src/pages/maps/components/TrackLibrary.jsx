@@ -242,7 +242,7 @@ export default function TrackLibrary({
     try {
       const d = await api.getCourse(t.id);
       const gj = { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: d.geometry || [] } }] };
-      downloadText(formatGpx(gj, d.name), fileSafe(d.name));
+      downloadText(formatGpx(gj, d.name, d.notes), fileSafe(d.name));
     } catch (e) { setError(e.message || "Export failed"); }
   };
 

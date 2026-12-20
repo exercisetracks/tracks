@@ -330,9 +330,11 @@ const esc = (s) => String(s ?? "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">
 /** One saved place as a GPX waypoint file. */
 export function placeGpx(w) {
   const ele = w.ele_m != null ? `<ele>${w.ele_m}</ele>` : "";
+  // The notes ride along as GPX's description, so an export keeps what was written.
+  const desc = w.notes ? `<desc>${esc(w.notes)}</desc>` : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Tracks" xmlns="http://www.topografix.com/GPX/1/1">
-  <wpt lat="${w.lat}" lon="${w.lng}">${ele}<name>${esc(w.name)}</name></wpt>
+  <wpt lat="${w.lat}" lon="${w.lng}">${ele}<name>${esc(w.name)}</name>${desc}</wpt>
 </gpx>
 `;
 }

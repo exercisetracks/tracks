@@ -35,6 +35,26 @@ function Name({ name, onRename }) {
   );
 }
 
+// What somebody wrote about the place: written where it is read, as the name
+// is renamed where it is read, rather than in the editor a step away. Saved
+// when the box loses focus; Escape puts back what was there.
+function Notes({ notes, onSave }) {
+  const saved = notes || "";
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
+  const commit = () => { const t = draft.trim(); if (t !== saved) onSave(t); else setDraft(saved); };
+  return (
+    <textarea
+      value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Escape") { setDraft(saved); e.currentTarget.blur(); } }}
+      placeholder="Add notes…" aria-label="Notes" maxLength={4000}
+      // Grows with what is written, up to a few lines, then scrolls.
+      rows={Math.min(6, Math.max(1, draft.split("\n").length))}
+      className="w-full resize-none mb-1 text-[12px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400 bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-accent-500 outline-hidden"
+    />
+  );
+}
+
 function TurnCheck({ track }) {
   const [check, setCheck] = useState(null);   // null | "loading" | {compatible, reason}
   useEffect(() => {
@@ -89,7 +109,7 @@ export default function ItemDetail({
   const exportGpx = () => {
     if (kind === "place") { downloadText(placeGpx(place), fileSafe(place.name)); return; }
     const gj = { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: track.geometry || [] } }] };
-    downloadText(formatGpx(gj, track.name), fileSafe(track.name));
+    downloadText(formatGpx(gj, track.name, track.notes), fileSafe(track.name));
   };
 
   const km = (m) => (m == null ? "—" : imperial ? `${(m / 1609.34).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`);
@@ -130,6 +150,8 @@ export default function ItemDetail({
             onScrub={(at) => onScrub?.(at == null ? null : pointAlong(item.geometry, at))}
           />
         )}
+
+        <Notes notes={item.notes} onSave={(notes) => patch({ notes })} />
 
         {error && <p className="text-xs text-rose-600 dark:text-rose-400 mb-1">{error}</p>}
 
