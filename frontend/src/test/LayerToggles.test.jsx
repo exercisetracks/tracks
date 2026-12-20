@@ -75,6 +75,13 @@ describe('the saved layer choices on a fresh map', () => {
     expect(badge).toMatchObject({ minzoom: 5, maxzoom: 24 });
   });
 
+  // With Long Trails off, the emblems still marked whole ranges from z9.
+  it('holds the long-trail badges back to z13 with Long Trails off', () => {
+    localStorage.setItem('tracks.map.layers', JSON.stringify({ long_trails: false }));
+    const badge = firstStyle('http://localhost').layers.find((l) => l.id === 'osm_trails_route_icons');
+    expect(badge).toMatchObject({ minzoom: 13, maxzoom: 24 });
+  });
+
   it('writes nothing on start when the style already says it', () => {
     const groups = LAYER_GROUPS.filter((g) => g.layers.length);
     localStorage.setItem('tracks.map.layers', JSON.stringify(
@@ -208,9 +215,21 @@ describe('the layers the menu offers', () => {
   // left on when the place icons were turned off.
   it('hides every icon with Icons, road shields and long-trail logos too', () => {
     const vis = layerVisibility({ ...initialToggles(), poi_db_icons: false });
-    for (const id of ['poi_db_icons', 'poi_water_icons', 'poi_trailhead_icons', 'road_shields', 'osm_trails_route_icons']) {
+    for (const id of ['poi_db_icons', 'poi_water_icons', 'poi_trailhead_icons', 'park_icons',
+      'road_shields', 'osm_trails_route_icons']) {
       expect(vis.get(id)).toBe('none');
     }
     expect(vis.get('roads_primary_fill')).toBe('visible');
+  });
+
+  // A park's icon drew with its name, under Place Labels, so it stayed with
+  // every other icon switched off; now each goes with its own switch.
+  it('takes a park icon with Icons and its name with Place Labels', () => {
+    const noIcons = layerVisibility({ ...initialToggles(), poi_db_icons: false });
+    expect(noIcons.get('park_icons')).toBe('none');
+    expect(noIcons.get('labels_parks')).toBe('visible');
+    const noLabels = layerVisibility({ ...initialToggles(), labels: false });
+    expect(noLabels.get('park_icons')).toBe('visible');
+    expect(noLabels.get('labels_parks')).toBe('none');
   });
 });

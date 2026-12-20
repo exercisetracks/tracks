@@ -108,18 +108,13 @@
           "auth"
         ],
         "summary": "Check",
-        "description": "204 for a request that is signed in, 401 for one that is not.\n\nCaddy asks this before it serves a map tile (caddy/Caddyfile, the\n`signed-in` snippet): the tile servers know nothing of accounts, and which\nareas a server has tiles for is roughly where its people live. It is\nrequire_auth exactly, so a tile is refused wherever the API would refuse\nthe same token: expired, revoked by a sign-out or a password change, or its\naccount deleted. Before setup it is open, as every route is (require_auth's\nopen mode).\n\nKept to the one check: no body, no query. Every tile on screen costs one\nof these, and the map asks for dozens at a time.",
+        "description": "204 for a request that is signed in, 401 for one that is not.\n\nCaddy asks this before it serves a map tile (caddy/Caddyfile, the\n`signed-in` snippet): the tile servers know nothing of accounts, and which\nareas a server has tiles for is roughly where its people live. It is\nrequire_auth exactly, so a tile is refused wherever the API would refuse\nthe same token: expired, revoked by a sign-out or a password change, or its\naccount deleted. Before setup it is open, as every route is (require_auth's\nopen mode).\n\nKept to the one check: no body, no query. Every tile on screen costs one\nof these, and the map asks for dozens at a time, so a token the full check\naccepted is answered from memory for a short while (app/tile_check.py,\nwhich says why that is safe), in the event loop rather than the thread pool.",
         "operationId": "check_auth_check_get",
         "responses": {
           "204": {
             "description": "Successful Response"
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/auth/login": {
@@ -13380,6 +13375,51 @@
         ]
       }
     },
+    "/maps/import": {
+      "post": {
+        "tags": [
+          "courses"
+        ],
+        "summary": "Import File",
+        "description": "A .gpx or .fit file, all of it: every track, every place, filed in a\ncollection of their own when there is more than one (gpx_import.plan says\nwhat becomes what). The web's import; the phone reads files itself.",
+        "operationId": "import_file_maps_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_file_maps_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/maps/courses/from-activity/{activity_id}": {
       "post": {
         "tags": [
@@ -15688,6 +15728,20 @@
         ],
         "title": "Body_import_course_maps_courses_import_post"
       },
+      "Body_import_file_maps_import_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_file_maps_import_post"
+      },
       "Body_upload_course_gpx_coaching_goals__goal_id__race_plan_course_post": {
         "properties": {
           "file": {
@@ -16279,7 +16333,8 @@
           "notes": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -24157,7 +24212,8 @@
           "notes": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -24265,7 +24321,8 @@
           "notes": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"

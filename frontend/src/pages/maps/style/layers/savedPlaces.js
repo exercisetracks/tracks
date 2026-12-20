@@ -40,18 +40,18 @@ export function buildSavedPlaces() {
         "visibility": "none",
         "icon-image": ["get", "image"],
         "icon-anchor": ["case", ["get", "pin"], "bottom", "center"],
+        // Always drawn, and keeps its room: no label prints over a place
+        // someone saved.
         "icon-allow-overlap": true,
-        "icon-ignore-placement": true,
       },
     },
     {
       id: "saved_places_label",
       ...SRC,
       type: "symbol",
-      // Collision-placed (see COLLIDE in style/index.js): the marks are never
-      // dropped, but their names are where they would print over each other —
-      // a cluster of campsites stacked a dozen names into one smudge.
-      metadata: { "tracks:collide": true },
+      // The marks are never dropped, but their names give way where they
+      // would print over each other — a cluster of campsites stacked a dozen
+      // names into one smudge.
       layout: {
         "visibility": "none",
         // Named explicitly: a font stack the glyph endpoint does not serve

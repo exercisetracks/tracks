@@ -10,6 +10,7 @@ import com.tracks.core.api.TracksJson
 import com.tracks.core.api.Waypoint
 import com.tracks.core.api.WaypointIn
 import com.tracks.core.api.WaypointUpdate
+import com.tracks.core.gpx.GpxImport
 import com.tracks.core.parse.PyMath
 import com.tracks.core.replica.SyncedRow
 import kotlinx.serialization.json.JsonArray
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -48,9 +50,13 @@ class LocalMapItems(private val sources: LocalSources) {
      * because they need the server's elevation model: a line drawn without
      * elevation is not filled from the DEM, and it gets no elevation profile.
      */
-    suspend fun createCourse(course: CourseCreate): CourseSummary? {
+    suspend fun createCourse(course: CourseCreate, notes: String? = null, collectionId: Int? = null): CourseSummary? {
         val stats = TrackStats.compute(course.coords) ?: return null
-        val id = sources.createValues("track", mapOf(
+        val filed = buildMap<String, Any?> {
+            notes?.let { put("notes", it) }
+            collectionId?.let { put("folder_uid", sources.uidOf(it)) }
+        }
+        val id = sources.createValues("track", filed + mapOf(
             "name" to (course.name?.trim()?.take(MAX_NAME)?.ifEmpty { null } ?: "Custom Track"),
             "color" to (course.color ?: "#3b82f6"),
             "sport" to (course.sport ?: "hiking").lowercase(),
@@ -72,6 +78,38 @@ class LocalMapItems(private val sources: LocalSources) {
         return sources.row("track", id)?.let { summary(it) }
     }
 
+    /** What [importPlan] made: the collection (if one), the tracks and the places. */
+    data class Imported(val collectionId: Int?, val tracks: List<CourseSummary>, val places: List<Waypoint>)
+
+    /**
+     * Everything a GPX file holds, as [GpxImport.plan] decided — the phone's
+     * half of the server's /maps/import, so a file imported offline is filed
+     * as the web would file it. Colours the file did not give come from
+     * [trackColor] and [placeColor].
+     */
+    suspend fun importPlan(plan: GpxImport.Plan, trackColor: () -> String, placeColor: String): Imported {
+        val collection = plan.collection?.let { createCollection(it) }
+        val tracks = plan.tracks.mapNotNull { t ->
+            createCourse(
+                CourseCreate(
+                    name = t.name, color = t.color ?: trackColor(), sport = t.sport, source = "gpx",
+                    // A point without elevation is [lng, lat], as a drawn line stores it.
+                    coords = t.coords.map { c -> listOfNotNull(c[0], c[1], c.getOrNull(2)) },
+                ),
+                notes = t.notes, collectionId = collection,
+            )
+        }
+        val places = plan.places.mapNotNull { p ->
+            createWaypoint(
+                WaypointIn(
+                    name = p.name, lat = p.lat, lng = p.lng, elevationMetres = p.ele,
+                    color = p.color ?: placeColor, icon = p.icon, notes = p.notes,
+                ),
+            )?.also { if (collection != null) moveWaypoint(it.id, collection) }
+        }
+        return Imported(collection, tracks, places)
+    }
+
     suspend fun deleteCourse(id: Int) = sources.delete("track", id)
 
     /** The track's stored line, `[lng, lat, ele?]` per vertex, for [TrackProfile]. */
@@ -81,6 +119,10 @@ class LocalMapItems(private val sources: LocalSources) {
             (c as? JsonArray)?.map { (it as? JsonPrimitive)?.content?.toDoubleOrNull() }
         }
     }
+
+    /** What was written about the track, for a GPX export. */
+    suspend fun courseNotes(id: Int): String? =
+        (sources.row("track", id)?.fields?.get("notes") as? JsonPrimitive)?.contentOrNull
 
     /** Store a height profile built on the phone; see [TrackProfile]. */
     suspend fun setCourseProfile(id: Int, profile: Map<String, Any?>) =

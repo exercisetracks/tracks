@@ -890,6 +890,12 @@ class AppContainer(private val context: Context) {
      */
     val showPhoneRoute = MutableStateFlow(false)
 
+    /**
+     * GPX (or FIT) files another app opened or shared into Tracks, read by
+     * MainActivity.takeFiles and imported by the map, which clears this.
+     */
+    val incomingFiles = MutableStateFlow<List<IncomingFile>>(emptyList())
+
     init {
         liveSync.start()
         // Whatever sync brought it, a route from the web is news once.
@@ -1326,3 +1332,6 @@ private const val DAILY_INTENSITY = "daily_intensity_floors_v1"
 
 /** Migration flag for the one-time repair of phone recordings' durations. */
 private const val PHONE_RUN_DURATIONS = "phone_run_durations_v1"
+
+/** A file handed to Tracks by another app: its display name and contents. */
+class IncomingFile(val name: String, val bytes: ByteArray)

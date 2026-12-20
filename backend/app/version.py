@@ -94,5 +94,9 @@ SERVER_VERSION = "1.11.0-experimental.5"
 # are as they were, and /maps/poi/offline, which it still reads, stays. A
 # newer phone against an older server is offered none: it has its maps,
 # and searches offline only once that server is updated.
+#
+# Nor for /maps/import (the whole-file GPX import): only the web calls it,
+# served by the server it asks; the phone reads GPX itself. The notes it
+# files ride the notes fields tracks and places already synced.
 API_VERSION = 2
 MIN_CLIENT_API_VERSION = 2

@@ -55,6 +55,7 @@ class NetworkPolicyTest {
         "music.example.com" to "a placeholder in an empty field",
         "tracks.invalid" to "the watch's config address, answered on the phone and never resolved",
         "www.topografix.com" to "the GPX namespace, never fetched",
+        "osmand.net" to "OsmAnd's GPX namespace, which export writes for a place's colour, never fetched",
         "www.locusmap.eu" to "a GPX namespace BRouter writes, never fetched",
         "www.oruxmaps.com" to "a GPX namespace BRouter writes, never fetched",
         "earth.google.com" to "the KML namespace BRouter writes, never fetched",

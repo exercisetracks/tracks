@@ -165,8 +165,8 @@ export function buildLongTrailsTop() {
         // Deterministic density: a badge renders only once the camera reaches
         // its baked zoom tier (sparse skeleton first), so zooming in spawns new
         // shields between the existing ones and panning never reshuffles them.
-        // Collision is disabled style-wide (see withStablePlacement) — the tier
-        // gate is the only thinning. (The def of 11 keeps a pre-`tier` archive
+        // The tier gate does the thinning; collision (Symbol placement in
+        // ../index.js) only settles a clash with another kind of label. (The def of 11 keeps a pre-`tier` archive
         // rendering sanely: untiered badges appear from z11.)
         // Admitted a zoom early (the tiles carry each badge from tier - 1),
         // to fade in over the zoom before its tier and be whole at it.

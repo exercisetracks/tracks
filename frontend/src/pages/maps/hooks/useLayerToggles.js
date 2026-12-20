@@ -177,10 +177,11 @@ export const LAYER_GROUPS = [
     // over. Trailheads have a layer of their own only so collision never
     // culls them (labels.js). The road shields are also under Roads, which is
     // always drawn, so this switch alone decides them (layerVisibility).
-    // Park names keep to Place Labels: their icon is the name's marker.
+    // A park's icon is here and its name under Place Labels: the icon once
+    // drew with the name, and stayed with every other icon switched off.
     id: "poi_db_icons",
     label: "Icons",
-    layers: ["poi_db_icons", "poi_water_icons", "poi_trailhead_icons",
+    layers: ["poi_db_icons", "poi_water_icons", "poi_trailhead_icons", "park_icons",
              "road_shields", "osm_trails_route_icons"],
     default: true,
     section: "map",
@@ -243,10 +244,12 @@ export const LAYER_GROUPS = [
 // The long-trail emblem badges are under Icons, not Long Trails, but their
 // minimum zoom follows the Long Trails toggle: with the coloured
 // route line ON badges may fade in from z5 (they sit on a visible line); with
-// it OFF they wait for the real trail network at z9, so a shield never floats
-// over terrain with no rendered trail under it.
+// it OFF they wait until z13, where the trail itself is drawn plainly enough
+// to carry a badge: from z9 they still marked whole ranges with emblems for
+// someone who had turned the long trails off. The phone does the same
+// (badgeMinZoom in LayerGroups.kt).
 const BADGE_LAYER = "osm_trails_route_icons";
-const badgeZoom = (longTrailsOn) => ({ minzoom: longTrailsOn ? 5 : 9, maxzoom: 24 });
+const badgeZoom = (longTrailsOn) => ({ minzoom: longTrailsOn ? 5 : 13, maxzoom: 24 });
 function setBadgeZoom(m, longTrailsOn) {
   const { minzoom, maxzoom } = badgeZoom(longTrailsOn);
   try {

@@ -242,7 +242,8 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         // trailheads, road shields and long-trail logos, as on the web. The
         // id is the one it had while it held the places alone. The road
         // shields are also under Roads, which is always drawn, so this
-        // switch alone decides them. Park names keep to Place Labels.
+        // switch alone decides them. A park's icon is here and its name under
+        // Place Labels, as on the web.
         id = "poi_db_icons",
         label = "Icons",
         onByDefault = true,
@@ -250,7 +251,7 @@ val LAYER_GROUPS: List<LayerGroup> = listOf(
         layers = listOf(
             // Trailheads have a layer of their own only so collision never
             // culls them; they are icons like the water sources beside them.
-            "poi_db_icons", "poi_water_icons", "poi_trailhead_icons",
+            "poi_db_icons", "poi_water_icons", "poi_trailhead_icons", "park_icons",
             "road_shields", "osm_trails_route_icons",
         ),
     ),
@@ -338,7 +339,21 @@ internal fun visibilityOf(id: String, hidden: Set<String>): String =
     if (layerVisibility(hidden)[id] == false) org.maplibre.android.style.layers.Property.NONE
     else org.maplibre.android.style.layers.Property.VISIBLE
 
+/** The long-trail emblem badges: under Icons, but drawn from a zoom Long Trails sets. */
+internal const val BADGE_LAYER = "osm_trails_route_icons"
+
+/**
+ * The zoom the long-trail badges start at: z5 over the coloured route line
+ * with Long Trails on, z13 with it off, where the trail itself is drawn
+ * plainly enough to carry one. Off, from the style's own floor, they marked
+ * whole ranges with emblems for someone who had turned the long trails off.
+ * The web does the same (`badgeZoom` in useLayerToggles.js).
+ */
+internal fun badgeMinZoom(hidden: Set<String>): Float = if ("long_trails" in hidden) 13f else 5f
+
 internal fun applyLayerVisibility(style: org.maplibre.android.maps.Style, hidden: Set<String>) {
+    runCatching { style.getLayer(BADGE_LAYER)?.minZoom = badgeMinZoom(hidden) }
+        .onFailure { android.util.Log.w("TracksMapLayers", "could not set the badges' zoom", it) }
     layerVisibility(hidden).forEach { (id, shown) ->
         val value = if (shown) {
             org.maplibre.android.style.layers.Property.VISIBLE

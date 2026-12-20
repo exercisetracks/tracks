@@ -25,7 +25,6 @@ import { api } from "../../../api/client";
 import Switch from "../../../components/ui/Switch";
 import Tabs from "../../../components/ui/Tabs";
 import { formatGpx } from "../utils/gpx";
-import { classifyGpx } from "../utils/gpxImport";
 import {
   DEFAULT_COLLECTION, SORTS, countLabel, downloadText, fileSafe, naturalCompare, placeDeviceLabel,
   placeGpx, placeOnWatch, sortItems, trackDeviceLabel, trackOnWatch,
@@ -242,7 +241,7 @@ export default function TrackLibrary({
     try {
       const d = await api.getCourse(t.id);
       const gj = { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: d.geometry || [] } }] };
-      downloadText(formatGpx(gj, d.name), fileSafe(d.name));
+      downloadText(formatGpx(gj, d.name, d), fileSafe(d.name));
     } catch (e) { setError(e.message || "Export failed"); }
   };
 
@@ -281,8 +280,9 @@ export default function TrackLibrary({
     try { const f = await onCreateFolder(name); return f; } catch (e) { setError(e.message); return null; }
   };
 
-  // Any number of files at once. Each is read first and filed as what it
-  // is (utils/gpxImport): a line is a track, a point is a place.
+  // Any number of files at once. The server reads each whole (every track
+  // and place in it, filed in a collection when there is more than one) —
+  // backend services/gpx_import.py, which the phone's offline import matches.
   const onImportFile = async (e) => {
     const files = [...(e.target.files || [])];
     e.target.value = "";
@@ -292,18 +292,10 @@ export default function TrackLibrary({
     let last = null;
     for (const file of files) {
       try {
-        const isGpx = /\.gpx$/i.test(file.name);
-        const read = isGpx ? classifyGpx(await file.text(), file.name) : { kind: "track" };
-        if (read.kind === "places") {
-          for (const p of read.places) {
-            const w = await api.createWaypoint({ name: p.name.slice(0, 80), lat: p.lat, lng: p.lng, ele_m: p.ele_m });
-            last = { kind: "place", item: w };
-          }
-        } else if (read.kind === "track") {
-          last = { kind: "track", item: await api.importCourse(file) };
-        } else {
-          failed.push(`${file.name}: no points in it`);
-        }
+        const r = await api.importMapFile(file);
+        if (r.tracks.length) last = { kind: "track", item: r.tracks[0] };
+        else if (r.places.length) last = { kind: "place", item: r.places[0] };
+        if (r.dropped) failed.push(`${file.name}: ${r.dropped} more than one file can bring in were left out`);
       } catch (err) {
         failed.push(`${file.name}: ${err.message || "import failed"}`);
       }

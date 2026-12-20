@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: 2026 Hawk Fugagli
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What a GPX file's own words become in Tracks: a waypoint's symbol, a colour
+# an app wrote by name, and the waypoints that are a route's turn cues rather
+# than places.
+#
+# Read by the GPX importer on the server (app/services/gpx_import.py, which
+# the web uploads to) and on the phone (core gpx/GpxImport.kt, which imports
+# offline). Both are held to spec/fixtures/gpx_import.json; see
+# docs/gpx-import.md for the whole of what is read and what is left.
+#
+# A word here is matched after it is normalised: lower case, every run of
+# characters that is not a letter or digit made one space, trimmed. So Garmin's
+# "Drinking Water", OsmAnd's "amenity_drinking_water" and Tracks' own
+# "drinking_water" are all "... drinking water". When the whole word is not in
+# `symbols`, it is tried once more without its first word — which is how
+# OsmAnd's category prefixes (amenity_, tourism_, natural_) fall away.
+#
+# Regenerate with `python3 spec/codegen.py`.
+
+# The symbols a place can take: the map's own sprite names (the phone's
+# WAYPOINT_ICONS, the web's PLACE_ICONS). "marker" is the plain dot, and what
+# a symbol nobody recognises becomes. Every icon is also a symbol of itself,
+# so a file Tracks exported comes back with the symbols it went out with.
+icons:
+  - marker
+  - peak
+  - viewpoint
+  - campground
+  - shelter
+  - alpine_hut
+  - drinking_water
+  - spring
+  - trailhead
+  - parking
+  - picnic
+  - toilets
+  - fuel
+  - restaurant
+  - cafe
+  - information
+  - park
+  - beach
+
+# Symbol, normalised → icon. Garmin's names (BaseCamp, Connect, the watches),
+# OsmAnd's after its prefix, and the plain words other apps write.
+symbols:
+  summit: peak
+  mountain: peak
+  mountain summit: peak
+  scenic area: viewpoint
+  scenic view: viewpoint
+  overlook: viewpoint
+  vista: viewpoint
+  campground: campground
+  camping: campground
+  camp: campground
+  camp site: campground
+  campsite: campground
+  tent: campground
+  lodging: shelter
+  lean to: shelter
+  hut: alpine_hut
+  cabin: alpine_hut
+  mountain hut: alpine_hut
+  drinking water: drinking_water
+  water: drinking_water
+  water source: drinking_water
+  water tap: drinking_water
+  trail head: trailhead
+  parking area: parking
+  car: parking
+  picnic area: picnic
+  picnic site: picnic
+  restroom: toilets
+  restrooms: toilets
+  toilet: toilets
+  wc: toilets
+  gas station: fuel
+  petrol station: fuel
+  food: restaurant
+  dining: restaurant
+  coffee: cafe
+  coffee shop: cafe
+  info: information
+  visitor center: information
+  swimming area: beach
+
+# The colour names Garmin's DisplayColor uses (its only way of colouring a
+# track or waypoint), → the map's own tones rather than pure RGB: a track in
+# #00ff00 is unreadable on a green hillside. Transparent is no colour at all,
+# so it is absent, and the item takes the colour it would have had anyway.
+colors:
+  black: "#0f172a"
+  white: "#f8fafc"
+  lightgray: "#cbd5e1"
+  darkgray: "#64748b"
+  red: "#dc2626"
+  darkred: "#991b1b"
+  green: "#16a34a"
+  darkgreen: "#166534"
+  blue: "#2563eb"
+  darkblue: "#1e3a8a"
+  yellow: "#ca8a04"
+  darkyellow: "#a16207"
+  magenta: "#c026d3"
+  darkmagenta: "#86198f"
+  cyan: "#0891b2"
+  darkcyan: "#155e75"
+
+# A waypoint whose symbol or type is one of these, in a file with a line in
+# it, is that line's turn cue ("Left", "Slight Right") as route planners write
+# them, not a place: imported, a 40 km route would scatter forty pins saying
+# "Left". Tracks works out its own turns from the line (turn-by-turn). In a
+# file with no line, a waypoint is a place whatever it is called.
+cues:
+  - left
+  - right
+  - straight
+  - slight left
+  - slight right
+  - sharp left
+  - sharp right
+  - keep left
+  - keep right
+  - turn left
+  - turn right
+  - u turn
+  - uturn
+
+# Bounds on one file. Every phone keeps a copy of every track and place, so a
+# file of a hundred thousand waypoints is not a library anyone wants synced;
+# what is past these is left out, and the import says so.
+limits:
+  tracks: 200
+  places: 2000
+  name: 80
+  notes: 4000

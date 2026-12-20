@@ -17,6 +17,9 @@ from app.models.waypoint import Waypoint
 router = APIRouter(prefix="/maps/waypoints", tags=["maps"])
 
 _MAX_NAME = 80
+#: What somebody writes about a place: a paragraph or two, not a document.
+#: Bounded because every phone holds a copy of every place.
+MAX_NOTES = 4000
 
 
 class WaypointIn(BaseModel):
@@ -28,7 +31,7 @@ class WaypointIn(BaseModel):
     # unstyled place should be ink rather than highlighted.
     color: str = "#0f172a"
     icon: str = "marker"
-    notes: str | None = None
+    notes: str | None = Field(default=None, max_length=MAX_NOTES)
     load_to_device: bool = False
     # The collection to file it in; omitted is the default collection.
     folder_id: int | None = None
@@ -43,7 +46,8 @@ class WaypointUpdate(BaseModel):
     ele_m: float | None = None
     color: str | None = None
     icon: str | None = None
-    notes: str | None = None
+    # "" clears them; null leaves them alone, as for every field here.
+    notes: str | None = Field(default=None, max_length=MAX_NOTES)
     load_to_device: bool | None = None
     folder_id: int | None = None
     # Explicitly back to the default collection: a null folder_id already
@@ -118,7 +122,7 @@ def create_waypoint(
         ele_m=body.ele_m,
         color=body.color,
         icon=body.icon,
-        notes=body.notes,
+        notes=(body.notes or "").strip() or None,
         load_to_device=body.load_to_device,
     )
     if body.folder_id is not None:
@@ -152,7 +156,7 @@ def update_waypoint(
     if body.icon is not None:
         w.icon = body.icon
     if body.notes is not None:
-        w.notes = body.notes
+        w.notes = body.notes.strip() or None
     if body.load_to_device is not None:
         w.load_to_device = body.load_to_device
     if body.clear_folder:

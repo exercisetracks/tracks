@@ -1,0 +1,735 @@
+{
+ "cases": [
+  {
+   "name": "garmin_course_with_cues",
+   "filename": "Ridge loop.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:gpxx=\"http://www.garmin.com/xmlschemas/GpxExtensions/v3\"><metadata><name>Ridge loop export</name></metadata><wpt lat=\"10.002\" lon=\"-149.998\"><name>Left</name><desc>Turn left onto the fire road</desc><sym>Left</sym><type>Left</type></wpt><wpt lat=\"10.004\" lon=\"-149.996\"><ele>812.5</ele><name>Tank</name><cmt>Usually full</cmt><desc>Water tank by the gate</desc><sym>Drinking Water</sym><link href=\"https://example.org/tank\"><text>Photos</text></link></wpt><trk><name>Ridge loop</name><desc>&lt;p&gt;Fast&lt;/p&gt;&lt;p&gt;Rocky after the saddle&lt;br/&gt;Bring lights&lt;/p&gt;</desc><type>cycling</type><extensions><gpxx:TrackExtension><gpxx:DisplayColor>DarkBlue</gpxx:DisplayColor></gpxx:TrackExtension></extensions><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"><ele>800.0</ele></trkpt><trkpt lat=\"10.001000\" lon=\"-149.998800\"><ele>803.5</ele></trkpt><trkpt lat=\"10.002000\" lon=\"-149.997600\"><ele>807.0</ele></trkpt><trkpt lat=\"10.003000\" lon=\"-149.996400\"><ele>810.5</ele></trkpt></trkseg><trkseg><trkpt lat=\"10.010000\" lon=\"-150.000000\"><ele>815.0</ele></trkpt><trkpt lat=\"10.011000\" lon=\"-149.998800\"><ele>818.5</ele></trkpt><trkpt lat=\"10.012000\" lon=\"-149.997600\"><ele>822.0</ele></trkpt></trkseg></trk></gpx>",
+   "plan": {
+    "collection": "Ridge loop export",
+    "tracks": [
+     {
+      "name": "Ridge loop",
+      "notes": "Fast\nRocky after the saddle\nBring lights",
+      "color": "#1e3a8a",
+      "sport": "cycling",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        800.0
+       ],
+       [
+        -149.9988,
+        10.001,
+        803.5
+       ],
+       [
+        -149.9976,
+        10.002,
+        807.0
+       ],
+       [
+        -149.9964,
+        10.003,
+        810.5
+       ],
+       [
+        -150.0,
+        10.01,
+        815.0
+       ],
+       [
+        -149.9988,
+        10.011,
+        818.5
+       ],
+       [
+        -149.9976,
+        10.012,
+        822.0
+       ]
+      ]
+     }
+    ],
+    "places": [
+     {
+      "name": "Tank",
+      "notes": "Water tank by the gate\n\nUsually full\n\nPhotos: https://example.org/tank",
+      "color": null,
+      "icon": "drinking_water",
+      "lat": 10.004,
+      "lng": -149.996,
+      "ele": 812.5
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "two_tracks_and_places_file_a_collection",
+   "filename": "weekend.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:osmand=\"https://osmand.net\"><metadata><name>Island weekend</name><desc>Two days out</desc></metadata><trk><type>Hike</type><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"><ele>10.0</ele></trkpt><trkpt lat=\"10.001000\" lon=\"-149.998800\"><ele>13.5</ele></trkpt><trkpt lat=\"10.002000\" lon=\"-149.997600\"><ele>17.0</ele></trkpt><trkpt lat=\"10.003000\" lon=\"-149.996400\"><ele>20.5</ele></trkpt><trkpt lat=\"10.004000\" lon=\"-149.995200\"><ele>24.0</ele></trkpt></trkseg></trk><trk><type>trail_running</type><extensions><osmand:color>#FF00AA33</osmand:color></extensions><trkseg><trkpt lat=\"10.200000\" lon=\"-150.000000\"></trkpt><trkpt lat=\"10.201000\" lon=\"-149.998800\"></trkpt><trkpt lat=\"10.202000\" lon=\"-149.997600\"></trkpt><trkpt lat=\"10.203000\" lon=\"-149.996400\"></trkpt><trkpt lat=\"10.204000\" lon=\"-149.995200\"></trkpt></trkseg></trk><wpt lat=\"10.1\" lon=\"-150.1\"><name>Loo</name><extensions><osmand:icon>amenity_toilets</osmand:icon><osmand:color>#a71de1</osmand:color></extensions></wpt><wpt lat=\"10.11\" lon=\"-150.11\"><sym>Campground</sym></wpt><wpt lat=\"10.12\" lon=\"-150.12\"><name>Lookout</name><sym>tourism_viewpoint</sym></wpt></gpx>",
+   "plan": {
+    "collection": "Island weekend",
+    "tracks": [
+     {
+      "name": "Island weekend 1",
+      "notes": null,
+      "color": null,
+      "sport": "hiking",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        10.0
+       ],
+       [
+        -149.9988,
+        10.001,
+        13.5
+       ],
+       [
+        -149.9976,
+        10.002,
+        17.0
+       ],
+       [
+        -149.9964,
+        10.003,
+        20.5
+       ],
+       [
+        -149.9952,
+        10.004,
+        24.0
+       ]
+      ]
+     },
+     {
+      "name": "Island weekend 2",
+      "notes": null,
+      "color": "#00aa33",
+      "sport": "running",
+      "coords": [
+       [
+        -150.0,
+        10.2,
+        null
+       ],
+       [
+        -149.9988,
+        10.201,
+        null
+       ],
+       [
+        -149.9976,
+        10.202,
+        null
+       ],
+       [
+        -149.9964,
+        10.203,
+        null
+       ],
+       [
+        -149.9952,
+        10.204,
+        null
+       ]
+      ]
+     }
+    ],
+    "places": [
+     {
+      "name": "Loo",
+      "notes": null,
+      "color": "#a71de1",
+      "icon": "toilets",
+      "lat": 10.1,
+      "lng": -150.1,
+      "ele": null
+     },
+     {
+      "name": "Island weekend 2",
+      "notes": null,
+      "color": null,
+      "icon": "campground",
+      "lat": 10.11,
+      "lng": -150.11,
+      "ele": null
+     },
+     {
+      "name": "Lookout",
+      "notes": null,
+      "color": null,
+      "icon": "viewpoint",
+      "lat": 10.12,
+      "lng": -150.12,
+      "ele": null
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "routes_when_there_is_no_track",
+   "filename": "plan.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><rte><name>Planned way</name><cmt>Draft</cmt><rtept lat=\"10.000000\" lon=\"-150.000000\"></rtept><rtept lat=\"10.001000\" lon=\"-149.998800\"></rtept><rtept lat=\"10.002000\" lon=\"-149.997600\"></rtept><rtept lat=\"10.003000\" lon=\"-149.996400\"></rtept><rtept lat=\"10.004000\" lon=\"-149.995200\"></rtept><rtept lat=\"10.005000\" lon=\"-149.994000\"></rtept></rte><trk><name>Stray</name><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"></trkpt></trkseg></trk></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [
+     {
+      "name": "Planned way",
+      "notes": "Draft",
+      "color": null,
+      "sport": "hiking",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        null
+       ],
+       [
+        -149.9988,
+        10.001,
+        null
+       ],
+       [
+        -149.9976,
+        10.002,
+        null
+       ],
+       [
+        -149.9964,
+        10.003,
+        null
+       ],
+       [
+        -149.9952,
+        10.004,
+        null
+       ],
+       [
+        -149.994,
+        10.005,
+        null
+       ]
+      ]
+     }
+    ],
+    "places": [],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "a_track_and_a_route_of_one_way_is_the_track",
+   "filename": "both.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><rte><name>Way (route)</name><rtept lat=\"10.000000\" lon=\"-150.000000\"></rtept><rtept lat=\"10.001000\" lon=\"-149.998800\"></rtept><rtept lat=\"10.002000\" lon=\"-149.997600\"></rtept><rtept lat=\"10.003000\" lon=\"-149.996400\"></rtept></rte><trk><name>Way</name><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"><ele>50.0</ele></trkpt><trkpt lat=\"10.001000\" lon=\"-149.998800\"><ele>53.5</ele></trkpt><trkpt lat=\"10.002000\" lon=\"-149.997600\"><ele>57.0</ele></trkpt><trkpt lat=\"10.003000\" lon=\"-149.996400\"><ele>60.5</ele></trkpt><trkpt lat=\"10.004000\" lon=\"-149.995200\"><ele>64.0</ele></trkpt><trkpt lat=\"10.005000\" lon=\"-149.994000\"><ele>67.5</ele></trkpt><trkpt lat=\"10.006000\" lon=\"-149.992800\"><ele>71.0</ele></trkpt><trkpt lat=\"10.007000\" lon=\"-149.991600\"><ele>74.5</ele></trkpt></trkseg></trk></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [
+     {
+      "name": "Way",
+      "notes": null,
+      "color": null,
+      "sport": "hiking",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        50.0
+       ],
+       [
+        -149.9988,
+        10.001,
+        53.5
+       ],
+       [
+        -149.9976,
+        10.002,
+        57.0
+       ],
+       [
+        -149.9964,
+        10.003,
+        60.5
+       ],
+       [
+        -149.9952,
+        10.004,
+        64.0
+       ],
+       [
+        -149.994,
+        10.005,
+        67.5
+       ],
+       [
+        -149.9928,
+        10.006,
+        71.0
+       ],
+       [
+        -149.9916,
+        10.007,
+        74.5
+       ]
+      ]
+     }
+    ],
+    "places": [],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "waypoints_only_are_places_whatever_their_names",
+   "filename": "marks.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/0\" ><name>Marks</name><wpt lat=\"11\" lon=\"-140\"><name>Left</name><sym>Left</sym></wpt><wpt lat=\"11.1\" lon=\"-140.1\"><name>High point</name><sym>Summit</sym><url>https://example.org/high</url><urlname>Trip report</urlname></wpt><wpt lat=\"11.2\" lon=\"-140.2\"><name>Blue flag</name><sym>Flag, Blue</sym></wpt><wpt lat=\"11.3\" lon=\"-140.3\"><name>Hot pool</name><sym>Hot Spring</sym></wpt></gpx>",
+   "plan": {
+    "collection": "Marks",
+    "tracks": [],
+    "places": [
+     {
+      "name": "Left",
+      "notes": null,
+      "color": null,
+      "icon": "marker",
+      "lat": 11.0,
+      "lng": -140.0,
+      "ele": null
+     },
+     {
+      "name": "High point",
+      "notes": "Trip report: https://example.org/high",
+      "color": null,
+      "icon": "peak",
+      "lat": 11.1,
+      "lng": -140.1,
+      "ele": null
+     },
+     {
+      "name": "Blue flag",
+      "notes": null,
+      "color": null,
+      "icon": "marker",
+      "lat": 11.2,
+      "lng": -140.2,
+      "ele": null
+     },
+     {
+      "name": "Hot pool",
+      "notes": null,
+      "color": null,
+      "icon": "spring",
+      "lat": 11.3,
+      "lng": -140.3,
+      "ele": null
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "a_lone_point_is_a_place_named_for_its_track",
+   "filename": "spot.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><trk><name>Meeting point</name><desc>North end</desc><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"><ele>3.0</ele></trkpt></trkseg></trk></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [],
+    "places": [
+     {
+      "name": "Meeting point",
+      "notes": "North end",
+      "color": null,
+      "icon": "marker",
+      "lat": 10.0,
+      "lng": -150.0,
+      "ele": 3.0
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "a_lone_unnamed_waypoint_takes_the_file_name",
+   "filename": "C:\\Users\\someone\\Downloads\\Cove.GPX",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><wpt lat=\"12\" lon=\"-141\"/></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [],
+    "places": [
+     {
+      "name": "Cove",
+      "notes": null,
+      "color": null,
+      "icon": "marker",
+      "lat": 12.0,
+      "lng": -141.0,
+      "ele": null
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "what_tracks_exports_comes_back",
+   "filename": "Loop.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:gpx_style=\"http://www.topografix.com/GPX/gpx_style/0/2\"><trk><name>Loop</name><desc>Ford is deep</desc><type>running</type><extensions><gpx_style:line><gpx_style:color>2563EB</gpx_style:color></gpx_style:line></extensions><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"><ele>1.5</ele></trkpt><trkpt lat=\"10.001000\" lon=\"-149.998800\"><ele>5.0</ele></trkpt><trkpt lat=\"10.002000\" lon=\"-149.997600\"><ele>8.5</ele></trkpt></trkseg></trk></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [
+     {
+      "name": "Loop",
+      "notes": "Ford is deep",
+      "color": "#2563eb",
+      "sport": "running",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        1.5
+       ],
+       [
+        -149.9988,
+        10.001,
+        5.0
+       ],
+       [
+        -149.9976,
+        10.002,
+        8.5
+       ]
+      ]
+     }
+    ],
+    "places": [],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "an_exported_place_comes_back",
+   "filename": "Spring.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:osmand=\"https://osmand.net\"><wpt lat=\"10.5\" lon=\"-150.5\"><ele>99.5</ele><name>Spring</name><desc>Dry by August</desc><sym>drinking_water</sym><extensions><osmand:color>#0f172a</osmand:color></extensions></wpt></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [],
+    "places": [
+     {
+      "name": "Spring",
+      "notes": "Dry by August",
+      "color": "#0f172a",
+      "icon": "drinking_water",
+      "lat": 10.5,
+      "lng": -150.5,
+      "ele": 99.5
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "prefixed_and_unnamespaced",
+   "filename": "p.gpx",
+   "gpx": "<?xml version=\"1.0\"?><g:gpx xmlns:g=\"http://www.topografix.com/GPX/1/1\"><g:trk><g:name>Prefixed</g:name><g:trkseg><g:trkpt lat=\"10\" lon=\"-150\"/><g:trkpt lat=\"10.01\" lon=\"-150.01\"/></g:trkseg></g:trk></g:gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [
+     {
+      "name": "Prefixed",
+      "notes": null,
+      "color": null,
+      "sport": "hiking",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        null
+       ],
+       [
+        -150.01,
+        10.01,
+        null
+       ]
+      ]
+     }
+    ],
+    "places": [],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "no_namespace_at_all",
+   "filename": "n.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\"  ><trk><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"></trkpt><trkpt lat=\"10.001000\" lon=\"-149.998800\"></trkpt></trkseg></trk></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [
+     {
+      "name": "n",
+      "notes": null,
+      "color": null,
+      "sport": "hiking",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        null
+       ],
+       [
+        -149.9988,
+        10.001,
+        null
+       ]
+      ]
+     }
+    ],
+    "places": [],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "unreadable_points_are_skipped",
+   "filename": "bad.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><trk><name>Patchy</name><trkseg><trkpt lat=\"north\" lon=\"-150\"/><trkpt lat=\"95\" lon=\"-150\"/><trkpt lat=\"10\" lon=\"-150\"><ele>abc</ele></trkpt><trkpt lat=\"10.001\" lon=\"-150.001\"><ele>1e2</ele></trkpt><trkpt lat=\"1_0\" lon=\"-150\"/><trkpt lat=\"10.002\" lon=\"-150.002\"><ele> 12.5 </ele></trkpt><trkpt lat=\"NaN\" lon=\"-150\"/></trkseg></trk></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [
+     {
+      "name": "Patchy",
+      "notes": null,
+      "color": null,
+      "sport": "hiking",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        null
+       ],
+       [
+        -150.001,
+        10.001,
+        100.0
+       ],
+       [
+        -150.002,
+        10.002,
+        12.5
+       ]
+      ]
+     }
+    ],
+    "places": [],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "an_unnamed_lone_track_takes_the_file_description",
+   "filename": "Coast.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><metadata><desc>Along the cliffs</desc></metadata><trk><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"></trkpt><trkpt lat=\"10.001000\" lon=\"-149.998800\"></trkpt><trkpt lat=\"10.002000\" lon=\"-149.997600\"></trkpt></trkseg></trk></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [
+     {
+      "name": "Coast",
+      "notes": "Along the cliffs",
+      "color": null,
+      "sport": "hiking",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        null
+       ],
+       [
+        -149.9988,
+        10.001,
+        null
+       ],
+       [
+        -149.9976,
+        10.002,
+        null
+       ]
+      ]
+     }
+    ],
+    "places": [],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "cdata_entities_and_line_breaks",
+   "filename": "c.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><wpt lat=\"10\" lon=\"-150\"><name>  Rock &amp; Roll  </name><desc><![CDATA[Line one<br>Line two\r\n\r\n\r\n\r\nLine &three;]]></desc><cmt>Rock &amp; Roll</cmt></wpt><wpt lat=\"10.1\" lon=\"-150.1\"><name>Quote &#x27;n&#39; dash &#8212;</name></wpt></gpx>",
+   "plan": {
+    "collection": "c",
+    "tracks": [],
+    "places": [
+     {
+      "name": "Rock & Roll",
+      "notes": "Line one\nLine two\n\nLine &three;",
+      "color": null,
+      "icon": "marker",
+      "lat": 10.0,
+      "lng": -150.0,
+      "ele": null
+     },
+     {
+      "name": "Quote 'n' dash —",
+      "notes": null,
+      "color": null,
+      "icon": "marker",
+      "lat": 10.1,
+      "lng": -150.1,
+      "ele": null
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "transparent_falls_through_to_a_hex_colour",
+   "filename": "t.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:gpxx=\"http://www.garmin.com/xmlschemas/GpxExtensions/v3\" xmlns:osmand=\"https://osmand.net\"><trk><extensions><gpxx:TrackExtension><gpxx:DisplayColor>Transparent</gpxx:DisplayColor></gpxx:TrackExtension><osmand:color>#123ABC</osmand:color></extensions><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"></trkpt><trkpt lat=\"10.001000\" lon=\"-149.998800\"></trkpt></trkseg></trk></gpx>",
+   "plan": {
+    "collection": null,
+    "tracks": [
+     {
+      "name": "t",
+      "notes": null,
+      "color": "#123abc",
+      "sport": "hiking",
+      "coords": [
+       [
+        -150.0,
+        10.0,
+        null
+       ],
+       [
+        -149.9988,
+        10.001,
+        null
+       ]
+      ]
+     }
+    ],
+    "places": [],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "a_doctype_is_refused",
+   "filename": "d.gpx",
+   "gpx": "<?xml version=\"1.0\"?><!DOCTYPE gpx [<!ENTITY a \"aaaa\">]><gpx><wpt lat=\"1\" lon=\"1\"><name>&a;</name></wpt></gpx>",
+   "error": true
+  },
+  {
+   "name": "not_gpx_is_refused",
+   "filename": "k.gpx",
+   "gpx": "<?xml version=\"1.0\"?><kml><Placemark/></kml>",
+   "error": true
+  },
+  {
+   "name": "broken_xml_is_refused",
+   "filename": "b.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><trk><trkseg><trkpt lat=\"10.000000\" lon=\"-150.000000\"></trkpt><trkpt lat=\"10.001000\" lon=\"-149.998800\"></trkpt></trk></gpx>",
+   "error": true
+  },
+  {
+   "name": "an_empty_gpx_is_refused",
+   "filename": "e.gpx",
+   "gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"tracks-fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" ><metadata><name>Nothing</name></metadata></gpx>",
+   "error": true
+  },
+  {
+   "name": "latin_1_is_read_as_declared",
+   "filename": "l.gpx",
+   "gpx_b64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iSVNPLTg4NTktMSI/PjxncHggdmVyc2lvbj0iMS4xIiBjcmVhdG9yPSJ4Ij48d3B0IGxhdD0iMTAiIGxvbj0iLTE1MCI+PG5hbWU+Q2Fm6SDgIGxhIHBsYWdlPC9uYW1lPjwvd3B0PjwvZ3B4Pg==",
+   "plan": {
+    "collection": null,
+    "tracks": [],
+    "places": [
+     {
+      "name": "Café à la plage",
+      "notes": null,
+      "color": null,
+      "icon": "marker",
+      "lat": 10.0,
+      "lng": -150.0,
+      "ele": null
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "a_utf_8_byte_order_mark",
+   "filename": "u.gpx",
+   "gpx_b64": "77u/PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPGdweCB2ZXJzaW9uPSIxLjEiIGNyZWF0b3I9InRyYWNrcy1maXh0dXJlIiB4bWxucz0iaHR0cDovL3d3dy50b3BvZ3JhZml4LmNvbS9HUFgvMS8xIiA+PHdwdCBsYXQ9IjEwIiBsb249Ii0xNTAiPjxuYW1lPsOYc3RyZSBib2Qg8J+PlTwvbmFtZT48L3dwdD48L2dweD4=",
+   "plan": {
+    "collection": null,
+    "tracks": [],
+    "places": [
+     {
+      "name": "Østre bod 🏕",
+      "notes": null,
+      "color": null,
+      "icon": "marker",
+      "lat": 10.0,
+      "lng": -150.0,
+      "ele": null
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "utf_16_with_its_mark_is_read",
+   "filename": "w.gpx",
+   "gpx_b64": "//48AD8AeABtAGwAIAB2AGUAcgBzAGkAbwBuAD0AIgAxAC4AMAAiACAAZQBuAGMAbwBkAGkAbgBnAD0AIgBVAFQARgAtADgAIgA/AD4ACgA8AGcAcAB4ACAAdgBlAHIAcwBpAG8AbgA9ACIAMQAuADEAIgAgAGMAcgBlAGEAdABvAHIAPQAiAHQAcgBhAGMAawBzAC0AZgBpAHgAdAB1AHIAZQAiACAAeABtAGwAbgBzAD0AIgBoAHQAdABwADoALwAvAHcAdwB3AC4AdABvAHAAbwBnAHIAYQBmAGkAeAAuAGMAbwBtAC8ARwBQAFgALwAxAC8AMQAiACAAPgA8AHcAcAB0ACAAbABhAHQAPQAiADEAMAAiACAAbABvAG4APQAiAC0AMQA1ADAAIgA+ADwAbgBhAG0AZQA+AEYAagDkAGwAbAAgAGgAdQB0ADwALwBuAGEAbQBlAD4APAAvAHcAcAB0AD4APAAvAGcAcAB4AD4A",
+   "plan": {
+    "collection": null,
+    "tracks": [],
+    "places": [
+     {
+      "name": "Fjäll hut",
+      "notes": null,
+      "color": null,
+      "icon": "marker",
+      "lat": 10.0,
+      "lng": -150.0,
+      "ele": null
+     }
+    ],
+    "dropped": 0
+   }
+  },
+  {
+   "name": "a_doctype_in_utf_16_is_refused",
+   "filename": "x.gpx",
+   "gpx_b64": "/v8APAA/AHgAbQBsACAAdgBlAHIAcwBpAG8AbgA9ACIAMQAuADAAIgA/AD4APAAhAEQATwBDAFQAWQBQAEUAIABnAHAAeAAgAFsAPAAhAEUATgBUAEkAVABZACAAYQAgACIAYQBhAGEAYQAiAD4AXQA+ADwAZwBwAHgAPgA8AHcAcAB0ACAAbABhAHQAPQAiADEAIgAgAGwAbwBuAD0AIgAxACIAPgA8AG4AYQBtAGUAPgAmAGEAOwA8AC8AbgBhAG0AZQA+ADwALwB3AHAAdAA+ADwALwBnAHAAeAA+",
+   "error": true
+  },
+  {
+   "name": "windows_1252_keeps_its_quotes",
+   "filename": "q.gpx",
+   "gpx_b64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0id2luZG93cy0xMjUyIj8+PGdweCB2ZXJzaW9uPSIxLjEiIGNyZWF0b3I9IngiPjx3cHQgbGF0PSIxMCIgbG9uPSItMTUwIj48bmFtZT6TUXVvdGVklCCWIGNvdmU8L25hbWU+PC93cHQ+PC9ncHg+",
+   "plan": {
+    "collection": null,
+    "tracks": [],
+    "places": [
+     {
+      "name": "“Quoted” – cove",
+      "notes": null,
+      "color": null,
+      "icon": "marker",
+      "lat": 10.0,
+      "lng": -150.0,
+      "ele": null
+     }
+    ],
+    "dropped": 0
+   }
+  }
+ ]
+}

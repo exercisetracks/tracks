@@ -26,6 +26,7 @@ from sqlalchemy import text
 from app.database import SessionLocal
 from app.models.poi_search import PoiSearch
 from app.services import osm_source
+from app.services.poi_kinds import spring_detail
 from app.services.trail_builder import POLITE_DELAY_S, _overpass, _split_bbox
 
 logger = logging.getLogger(__name__)
@@ -243,6 +244,8 @@ def collect_feature(tags: dict, geom, rows: dict) -> None:
     except Exception:
         return
     kind, kind_detail = cls
+    # A hot spring tagged as a plain spring, named as what it is (poi_kinds).
+    kind_detail = spring_detail(kind, tags.get("name"), kind_detail)
     rows[(round(lat, 7), round(lng, 7), kind)] = {
         "osm_id": None,
         "name": tags.get("name") or "",

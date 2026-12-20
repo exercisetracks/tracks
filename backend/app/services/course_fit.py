@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import io
 import math
-import xml.etree.ElementTree as ET
 
 import fitdecode
 
@@ -117,36 +116,14 @@ def parse_course_fit(data: bytes) -> dict:
     return _finalize(name, sport, coords)
 
 
-def parse_gpx(text: str) -> dict:
-    """Parse a GPX 1.1 file (track or route) into the standard course dict."""
-    try:
-        root = ET.fromstring(text)
-    except ET.ParseError as exc:
-        raise ValueError(f"invalid GPX: {exc}")
+def parse_gpx(data: bytes | str) -> dict:
+    """The first track of a GPX file (or its first route), as the standard
+    course dict — for the one-track import older phones still call. The file
+    is read by gpx_import, which /maps/import uses to bring in all of it."""
+    from app.services import gpx_import
 
-    def _local(tag: str) -> str:
-        return tag.rsplit("}", 1)[-1]
-
-    name = None
-    coords: list[list[float]] = []
-    for el in root.iter():
-        tag = _local(el.tag)
-        if tag == "name" and name is None and el.text:
-            name = el.text.strip()
-        elif tag in ("trkpt", "rtept"):
-            try:
-                lat = float(el.attrib["lat"])
-                lng = float(el.attrib["lon"])
-            except (KeyError, ValueError):
-                continue
-            ele = None
-            for child in el:
-                if _local(child.tag) == "ele" and child.text:
-                    try:
-                        ele = float(child.text)
-                    except ValueError:
-                        ele = None
-                    break
-            coords.append([lng, lat, ele])
-
-    return _finalize(name, "hiking", coords)
+    raw = data.encode("utf-8") if isinstance(data, str) else data
+    tracks = gpx_import.plan(gpx_import.read(raw))["tracks"]
+    if not tracks:
+        raise ValueError("there is no track in it")
+    return _finalize(tracks[0]["name"], tracks[0]["sport"], tracks[0]["coords"])

@@ -985,6 +985,89 @@ def gen_street_words_kotlin(spec: dict) -> tuple[Path, str]:
     return ROOT / "mobile/core/src/commonMain/kotlin/com/tracks/core/spec/StreetWordsData.kt", src
 
 
+# ── gpx_import.yaml ───────────────────────────────────────────────────────────
+
+def _gpx_word(value: str) -> str:
+    """The normalising rule the importers apply to a file's word before lookup."""
+    import re
+    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+
+
+def _gpx_import_payload(spec: dict) -> dict:
+    icons = spec["icons"]
+    symbols = {}
+    # Every icon is a symbol of itself, so an export comes back as it went out.
+    for icon in icons:
+        symbols[_gpx_word(icon)] = icon
+    for word, icon in spec["symbols"].items():
+        key = _gpx_word(word)
+        if key != word:
+            raise ValueError(f"gpx_import.symbols: {word!r} is not normalised (write {key!r})")
+        if icon not in icons:
+            raise ValueError(f"gpx_import.symbols: {word!r} → {icon!r}, which is not an icon")
+        if key in symbols and symbols[key] != icon:
+            raise ValueError(f"gpx_import.symbols: {word!r} is already the icon {symbols[key]!r}")
+        symbols[key] = icon
+    colors = {}
+    for name, hexv in spec["colors"].items():
+        if _gpx_word(name).replace(" ", "") != name or not (len(hexv) == 7 and hexv.startswith("#")):
+            raise ValueError(f"gpx_import.colors: {name!r}: {hexv!r}")
+        colors[name] = hexv.lower()
+    cues = []
+    for cue in spec["cues"]:
+        if _gpx_word(cue) != cue:
+            raise ValueError(f"gpx_import.cues: {cue!r} is not normalised")
+        cues.append(cue)
+    return {"icons": icons, "symbols": symbols, "colors": colors, "cues": cues, "limits": spec["limits"]}
+
+
+def _gpx_banner(comment: str) -> str:
+    return _banner(comment).replace("spec/sport_taxonomy.yaml", "spec/gpx_import.yaml")
+
+
+def gen_gpx_import_python(spec: dict) -> tuple[Path, str]:
+    data = _gpx_import_payload(spec)
+    banner = "\n".join(BANNER_LINES).replace("spec/sport_taxonomy.yaml", "spec/gpx_import.yaml")
+    src = (
+        '"""\n' + banner + '\n"""\n\n'
+        f"GPX_ICONS = {_pyliteral(data['icons'])}\n\n"
+        f"GPX_SYMBOLS = {_pyliteral(data['symbols'])}\n\n"
+        f"GPX_COLORS = {_pyliteral(data['colors'])}\n\n"
+        f"GPX_CUES = frozenset({_pyliteral(data['cues'])})\n\n"
+        f"GPX_LIMITS = {_pyliteral(data['limits'])}\n"
+    )
+    return ROOT / "backend/app/spec/gpx_import.py", src
+
+
+def gen_gpx_import_kotlin(spec: dict) -> tuple[Path, str]:
+    data = _gpx_import_payload(spec)
+
+    def pairs(m: dict) -> str:
+        return ",\n".join(f"    {_kstr(k)} to {_kstr(v)}" for k, v in m.items())
+
+    lim = data["limits"]
+    src = (
+        _gpx_banner("//") + "\n\n"
+        "package com.tracks.core.spec\n\n"
+        "/** The symbols a place can take (spec/gpx_import.yaml). */\n"
+        f"val GPX_ICONS: List<String> = {_kotlin_str_list(data['icons'])}\n\n"
+        "/** A GPX symbol, normalised → the place icon it is. */\n"
+        f"val GPX_SYMBOLS: Map<String, String> = mapOf(\n{pairs(data['symbols'])},\n)\n\n"
+        "/** A Garmin DisplayColor name, lower case → hex. */\n"
+        f"val GPX_COLORS: Map<String, String> = mapOf(\n{pairs(data['colors'])},\n)\n\n"
+        "/** Normalised symbols or types that make a waypoint a turn cue. */\n"
+        f"val GPX_CUES: Set<String> = setOf({', '.join(_kstr(c) for c in data['cues'])})\n\n"
+        "/** Bounds on one imported file. */\n"
+        "object GpxLimits {\n"
+        f"    const val TRACKS = {int(lim['tracks'])}\n"
+        f"    const val PLACES = {int(lim['places'])}\n"
+        f"    const val NAME = {int(lim['name'])}\n"
+        f"    const val NOTES = {int(lim['notes'])}\n"
+        "}\n"
+    )
+    return ROOT / "mobile/core/src/commonMain/kotlin/com/tracks/core/spec/GpxImportData.kt", src
+
+
 GENERATORS = {
     "sport_taxonomy": [
         gen_sport_taxonomy_python,
@@ -1031,6 +1114,11 @@ GENERATORS = {
     "street_words": [
         gen_street_words_python,
         gen_street_words_kotlin,
+    ],
+    # No JavaScript: the web uploads GPX files to the server, which reads them.
+    "gpx_import": [
+        gen_gpx_import_python,
+        gen_gpx_import_kotlin,
     ],
 }
 

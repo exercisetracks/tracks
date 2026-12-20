@@ -1062,6 +1062,8 @@ data class CourseCreate(
 data class CourseUpdate(
     val name: String? = null,
     val color: String? = null,
+    /** "" clears them; null leaves them alone, as for every field here. */
+    val notes: String? = null,
     val sport: String? = null,
     val hidden: Boolean? = null,
     @SerialName("load_to_device") val loadToDevice: Boolean? = null,

@@ -60,6 +60,32 @@ class TestWaypointCrud:
         assert client.delete(f"/maps/waypoints/{created['id']}").status_code == 204
         assert client.get("/maps/waypoints").json() == []
 
+    def test_notes_are_kept_trimmed_and_cleared_by_an_empty_string(self, client, user):
+        """Notes are what somebody wrote about the place. An empty edit has to
+        clear them (null already means "leave alone"), and whitespace left by a
+        text box is not a note, or the sheet shows a blank paragraph."""
+        place = _make(client, notes="  Spring runs dry by August.\n")
+        assert place["notes"] == "Spring runs dry by August."
+        path = f"/maps/waypoints/{place['id']}"
+        assert client.patch(path, json={"name": "Spring"}).json()["notes"] == "Spring runs dry by August."
+        assert client.patch(path, json={"notes": "   "}).json()["notes"] is None
+
+    def test_notes_past_the_limit_are_refused(self, client, user):
+        """Every phone keeps a copy of every place, so a note is bounded rather
+        than a place to paste a document."""
+        from app.routes.waypoints import MAX_NOTES
+        place = _make(client)
+        resp = client.patch(f"/maps/waypoints/{place['id']}", json={"notes": "x" * (MAX_NOTES + 1)})
+        assert resp.status_code == 422
+
+    def test_editing_notes_leaves_the_watch_copy_alone(self, client, user):
+        """Locations.fit carries no notes, so writing one must not send every
+        place on the watch again."""
+        place = _make(client, load_to_device=True)
+        _push(client)
+        client.patch(f"/maps/waypoints/{place['id']}", json={"notes": "Gate locked at dusk."})
+        assert _uploads(client) == []
+
     def test_another_users_waypoint_is_not_found(self, client, db, user):
         # A real second user, not just an id nobody owns. The waypoints table
         # has a foreign key to users, so an invented id is a row Postgres

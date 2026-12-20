@@ -148,6 +148,18 @@ class TestCategoryQueries:
 
         assert _texts(resp)[0] == "Near"
 
+    def test_hot_springs_are_only_the_hot_ones(self, client, headers, db):
+        """"hot springs" answered with every spring in view: GNIS has one
+        class for all of them, so the category took the whole class."""
+        _poi(db, "Steam Basin", kind="spring", kind_detail="hot_spring", lat=40.0, lng=-150.29)
+        _poi(db, "Cold Spring", kind="spring", kind_detail="Spring", lat=40.0, lng=-150.3)
+        _poi(db, "Bear Spring", kind="spring", lat=40.01, lng=-150.3)
+        db.commit()
+
+        resp = client.get(f"/maps/poi/search?q=hot+springs&{_BBOX}", headers=headers)
+
+        assert _texts(resp) == ["Steam Basin"]
+
     def test_both_importers_answer_one_category(self, client, headers, db):
         """GNIS calls it "Summit", OSM calls it "peak"; "peaks" wants both."""
         _poi(db, "Ridge Mountain", kind="peak", lat=40.0, lng=-150.29)

@@ -277,11 +277,13 @@ export const api = {
   // One day's hours at a point (local dates, YYYY-MM-DD).
   getPointHourly:    (lat, lon, date) =>
     get(`/maps/point/hourly?lat=${lat}&lon=${lon}&date=${date}`, { ttl: 600_000 }),
-  importCourse:      (file)  => {
+  // A .gpx or .fit file, all of it: { collection, tracks, places, dropped }
+  // (backend services/gpx_import.py says what becomes what).
+  importMapFile:     (file)  => {
     const fd = new FormData();
     fd.append("file", file);
     const token = localStorage.getItem(TOKEN_KEY);
-    return fetch(`${BASE_URL}/maps/courses/import`, {
+    return fetch(`${BASE_URL}/maps/import`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
       body: fd,

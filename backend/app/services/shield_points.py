@@ -29,6 +29,15 @@ A route only just inside an area is told by its length there in all
 (`ROUTE_MIN_PX`).
 Interstates are placed first at each zoom, then US routes, then the rest, so
 the more important number wins a crowded spot.
+
+**Whose number.** In the US a shield is drawn only for a route's own network:
+`US:I`, `US:US` or a state's `US:XX` (`_signed`). OSM tags a business loop,
+spur, alternate, historic or future route, and a county's, with the parent
+network and a suffix (`US:I:Business:Loop`) and the same number, so a city's
+main street through a business loop read as the Interstate it loops off. The
+sprite has no shield of those, and the road's own number is the one that
+matters to someone reading the map. Other countries' networks are kept as
+they are, drawn in the plain shield.
 """
 
 from __future__ import annotations
@@ -82,11 +91,21 @@ def _m_to_lonlat(x: float, y: float) -> tuple[float, float]:
             math.degrees(2 * math.atan(math.exp(y / 6378137.0)) - math.pi / 2))
 
 
+def _signed(network: str) -> bool:
+    """Whether a road's network is one a shield stands for (see Whose number
+    above): anything outside the US, and in it only `US:I`, `US:US` and a
+    state's own `US:XX`."""
+    if not network.startswith("US:"):
+        return True
+    rest = network[3:]
+    return rest in ("I", "US") or (len(rest) == 2 and rest.isalpha())
+
+
 def _rank(network: str) -> int:
     """The style's SHIELD_KIND order: Interstates, US routes, state, others."""
-    if network == "US:I" or network.startswith("US:I:"):
+    if network == "US:I":
         return 0
-    if network.startswith("US:US"):
+    if network == "US:US":
         return 1
     if network.startswith("US:"):
         return 2
@@ -162,7 +181,9 @@ def _roads(path: Path, boxes: list) -> list[tuple[str, str, int, LineString]]:
             for feat in decoded.get("features", ()):
                 p = feat["properties"]
                 text = str(p.get("shield_text") or "")
+                network = str(p.get("network") or "")
                 if (p.get("kind") not in KINDS or not text or len(text) > MAX_TEXT
+                        or not _signed(network)
                         or str(p.get("kind_detail") or "").endswith("_link")):
                     continue
                 g = feat["geometry"]
@@ -176,7 +197,7 @@ def _roads(path: Path, boxes: list) -> list[tuple[str, str, int, LineString]]:
                         piece = line.intersection(part)
                         for seg in getattr(piece, "geoms", [piece]):
                             if isinstance(seg, LineString) and seg.length > 0:
-                                out.append((str(p.get("network") or ""), text,
+                                out.append((network, text,
                                             math.ceil(p.get("min_zoom") or 0), seg))
     return out
 

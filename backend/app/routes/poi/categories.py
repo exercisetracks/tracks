@@ -160,8 +160,10 @@ _CATEGORIES: dict[str, tuple[str, ...]] = {
     "waterfall": ("waterfall", "Falls"),
     "waterfalls": ("waterfall", "Falls"),
     "falls": ("waterfall", "Falls"),
-    "hot spring": ("hot_spring", "Spring", "spring"),
-    "hot springs": ("hot_spring", "Spring", "spring"),
+    # Only the hot ones: a spring named hot or warm is stored as hot_spring
+    # whatever its source called it (app.services.poi_kinds).
+    "hot spring": ("hot_spring",),
+    "hot springs": ("hot_spring",),
     "spring": ("spring", "Spring"),
     "glacier": ("glacier", "Glacier"),
     "canyon": ("Valley", "valley"),

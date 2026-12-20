@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.database import SessionLocal
 from app.models.poi_search import PoiSearch
+from app.services.poi_kinds import spring_detail
 
 logger = logging.getLogger(__name__)
 
@@ -274,7 +275,8 @@ def import_gnis_to_db(data: bytes, batch_size: int = 2000) -> int:
                         "gnis_id": int(gnis_id) if gnis_id else None,
                         "name": name,
                         "kind": kind,
-                        "kind_detail": feature_class,
+                        # GNIS has one class for hot and cold springs (poi_kinds).
+                        "kind_detail": spring_detail(kind, name, feature_class),
                         "lat": lat,
                         "lng": lng,
                         "source": "gnis",
