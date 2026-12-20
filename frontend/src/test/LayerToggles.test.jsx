@@ -75,6 +75,13 @@ describe('the saved layer choices on a fresh map', () => {
     expect(badge).toMatchObject({ minzoom: 5, maxzoom: 24 });
   });
 
+  // With Long Trails off, the emblems still marked whole ranges from z9.
+  it('holds the long-trail badges back to z13 with Long Trails off', () => {
+    localStorage.setItem('tracks.map.layers', JSON.stringify({ long_trails: false }));
+    const badge = firstStyle('http://localhost').layers.find((l) => l.id === 'osm_trails_route_icons');
+    expect(badge).toMatchObject({ minzoom: 13, maxzoom: 24 });
+  });
+
   it('writes nothing on start when the style already says it', () => {
     const groups = LAYER_GROUPS.filter((g) => g.layers.length);
     localStorage.setItem('tracks.map.layers', JSON.stringify(

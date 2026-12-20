@@ -244,10 +244,12 @@ export const LAYER_GROUPS = [
 // The long-trail emblem badges are under Icons, not Long Trails, but their
 // minimum zoom follows the Long Trails toggle: with the coloured
 // route line ON badges may fade in from z5 (they sit on a visible line); with
-// it OFF they wait for the real trail network at z9, so a shield never floats
-// over terrain with no rendered trail under it.
+// it OFF they wait until z13, where the trail itself is drawn plainly enough
+// to carry a badge: from z9 they still marked whole ranges with emblems for
+// someone who had turned the long trails off. The phone does the same
+// (badgeMinZoom in LayerGroups.kt).
 const BADGE_LAYER = "osm_trails_route_icons";
-const badgeZoom = (longTrailsOn) => ({ minzoom: longTrailsOn ? 5 : 9, maxzoom: 24 });
+const badgeZoom = (longTrailsOn) => ({ minzoom: longTrailsOn ? 5 : 13, maxzoom: 24 });
 function setBadgeZoom(m, longTrailsOn) {
   const { minzoom, maxzoom } = badgeZoom(longTrailsOn);
   try {

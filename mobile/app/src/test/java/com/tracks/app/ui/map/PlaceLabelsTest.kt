@@ -82,6 +82,16 @@ class PlaceLabelsTest {
     }
 
     /**
+     * With Long Trails off the badges still marked whole ranges with emblems,
+     * from the style's own floor; as on the web, they now wait for z13.
+     */
+    @Test
+    fun `the long-trail badges wait for z13 with Long Trails off`() {
+        assertEquals(13f, badgeMinZoom(LayerChoices.hidden(emptySet())), 0f)
+        assertEquals(5f, badgeMinZoom(LayerChoices.hidden(setOf("long_trails=1"))), 0f)
+    }
+
+    /**
      * The phone had the group but no switch for it, so the names could not
      * be turned off to see the land under them, as they can on the web.
      */

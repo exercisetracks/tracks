@@ -339,7 +339,21 @@ internal fun visibilityOf(id: String, hidden: Set<String>): String =
     if (layerVisibility(hidden)[id] == false) org.maplibre.android.style.layers.Property.NONE
     else org.maplibre.android.style.layers.Property.VISIBLE
 
+/** The long-trail emblem badges: under Icons, but drawn from a zoom Long Trails sets. */
+internal const val BADGE_LAYER = "osm_trails_route_icons"
+
+/**
+ * The zoom the long-trail badges start at: z5 over the coloured route line
+ * with Long Trails on, z13 with it off, where the trail itself is drawn
+ * plainly enough to carry one. Off, from the style's own floor, they marked
+ * whole ranges with emblems for someone who had turned the long trails off.
+ * The web does the same (`badgeZoom` in useLayerToggles.js).
+ */
+internal fun badgeMinZoom(hidden: Set<String>): Float = if ("long_trails" in hidden) 13f else 5f
+
 internal fun applyLayerVisibility(style: org.maplibre.android.maps.Style, hidden: Set<String>) {
+    runCatching { style.getLayer(BADGE_LAYER)?.minZoom = badgeMinZoom(hidden) }
+        .onFailure { android.util.Log.w("TracksMapLayers", "could not set the badges' zoom", it) }
     layerVisibility(hidden).forEach { (id, shown) ->
         val value = if (shown) {
             org.maplibre.android.style.layers.Property.VISIBLE
