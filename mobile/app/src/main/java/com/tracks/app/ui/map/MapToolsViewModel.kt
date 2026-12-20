@@ -1334,10 +1334,12 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
     /** A track as GPX 1.1, for sharing or another app. */
     suspend fun gpx(course: CourseSummary): String? {
         val line = container.mapItems.courseLine(course.id) ?: return null
-        return Gpx.track(course.name, line, container.mapItems.courseNotes(course.id))
+        return Gpx.track(course.name, line, container.mapItems.courseNotes(course.id), course.sport, course.color)
     }
 
-    fun gpx(waypoint: Waypoint): String = Gpx.place(waypoint.name, waypoint.lat, waypoint.lng, waypoint.elevationMetres, waypoint.notes)
+    fun gpx(waypoint: Waypoint): String = Gpx.place(
+        waypoint.name, waypoint.lat, waypoint.lng, waypoint.elevationMetres, waypoint.notes, waypoint.icon, waypoint.color,
+    )
 
     /** Say how an export went. */
     fun exported(name: String, ok: Boolean) =
@@ -1456,42 +1458,29 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
     fun importTrack(filename: String, bytes: ByteArray) {
         viewModelScope.launch {
             _state.update { it.copy(notice = "Reading $filename…") }
-            // A GPX is read here, with or without signal, and opens in the
-            // editor to be refined or re-drawn before it is used.
-            Gpx.parse(bytes)?.let { (name, coords) ->
-                val created = container.mapItems.createCourse(
-                    CourseCreate(
-                        name = name ?: filename.substringBeforeLast('.'),
-                        color = TRACK_COLORS.random(),
-                        coords = coords,
-                        source = "gpx",
-                    ),
-                )
-                if (created == null) {
-                    _state.update { it.copy(notice = "Could not import $filename: it has no track") }
+            // A GPX is read here, with or without signal, all of it: every
+            // track and place, filed as the web's import files it
+            // (core gpx/GpxImport, docs/gpx-import.md).
+            if (filename.endsWith(".gpx", ignoreCase = true) || looksLikeGpx(bytes)) {
+                val plan = try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        com.tracks.core.gpx.GpxImport.plan(com.tracks.core.gpx.GpxImport.read(bytes), filename)
+                    }
+                } catch (e: com.tracks.core.gpx.GpxImport.GpxException) {
+                    _state.update { it.copy(notice = "Could not import $filename: ${e.message}") }
                     return@launch
                 }
+                val done = container.mapItems.importPlan(plan, trackColor = { TRACK_COLORS.random() }, placeColor = DEFAULT_WAYPOINT_COLOR)
                 loadLibrary()
-                _state.update { it.copy(notice = "Imported “${created.name}”") }
-                editCourseLine(created)
+                _state.update { it.copy(notice = importedNotice(done, plan.collection, plan.dropped)) }
+                // One track opens in the editor to be refined, as a drawn one does.
+                if (done.tracks.size == 1 && done.places.isEmpty()) editCourseLine(done.tracks.single())
                 return@launch
             }
-            // No line: a waypoint file, or a single point — places, not a
-            // track for the server to refuse.
-            val places = Gpx.places(bytes, filename.substringBeforeLast('.').ifBlank { "Place" })
-            if (places.isNotEmpty()) {
-                val made = places.mapNotNull { p ->
-                    container.mapItems.createWaypoint(
-                        WaypointIn(
-                            name = p.name.take(80), lat = p.lat, lng = p.lng, elevationMetres = p.ele,
-                            color = DEFAULT_WAYPOINT_COLOR, icon = "marker", loadToDevice = false,
-                        ),
-                    )
-                }
-                loadLibrary()
-                _state.update {
-                    it.copy(notice = if (made.size == 1) "Imported “${made.first().name}” as a place" else "Imported ${made.size} places")
-                }
+            // Only a FIT course goes to the server: a file another app shared
+            // that is neither is not sent anywhere (MainActivity.takeFiles).
+            if (!filename.endsWith(".fit", ignoreCase = true)) {
+                _state.update { it.copy(notice = "Could not import $filename: not a GPX or FIT file") }
                 return@launch
             }
             val imported = runCatching { container.client().importCourse(filename, bytes) }
@@ -1499,14 +1488,36 @@ class MapToolsViewModel(internal val container: AppContainer) : ViewModel() {
                     _state.update { it.copy(notice = "Could not import $filename: ${e.message}") }
                     return@launch
                 }
-            // Parsed by the server (GPX and course-FIT reading is not ported
-            // yet), so the new row reaches this phone the way every row does —
+            // Parsed by the server (course-FIT reading is not ported), so
+            // the new row reaches this phone the way every row does —
             // by pull — before it can be shown.
             runCatching { container.syncWithServer(withHistory = false) }
             _state.update { it.copy(notice = "Imported “${imported.name}”") }
             loadLibrary()
             container.mapItems.courses().firstOrNull { it.name == imported.name }?.let(::editCourseLine)
         }
+    }
+
+    /** A shared file often arrives with no name worth trusting; GPX says what it is in its first bytes. */
+    private fun looksLikeGpx(bytes: ByteArray): Boolean =
+        bytes.copyOfRange(0, minOf(bytes.size, 1024)).decodeToString().contains("<gpx", ignoreCase = true)
+
+    private fun importedNotice(done: com.tracks.core.local.LocalMapItems.Imported, collection: String?, dropped: Int): String {
+        val t = done.tracks.size
+        val p = done.places.size
+        val what = when {
+            t == 1 && p == 0 -> "Imported “${done.tracks.single().name}”"
+            t == 0 && p == 1 -> "Imported “${done.places.single().name}” as a place"
+            else -> buildString {
+                append("Imported ")
+                append(listOfNotNull(
+                    t.takeIf { it > 0 }?.let { if (it == 1) "1 track" else "$it tracks" },
+                    p.takeIf { it > 0 }?.let { if (it == 1) "1 place" else "$it places" },
+                ).joinToString(" and "))
+                collection?.let { append(" into “$it”") }
+            }
+        }
+        return if (dropped > 0) "$what — $dropped more left out" else what
     }
 
     /**

@@ -18,7 +18,8 @@ from app.auth import require_auth
 from app.database import get_db
 from app.models.activity import Activity, User
 from app.models.custom_track import CustomTrack, CustomTrackFolder
-from app.services import brouter_client, brouter_downloader, course_fit
+from app.models.waypoint import Waypoint
+from app.services import brouter_client, brouter_downloader, course_fit, gpx_import
 from app.services.course_turns import is_turn_compatible
 from app.services.crypto_context import require_crypto_session
 
@@ -127,7 +128,7 @@ async def import_course(file: UploadFile = File(...),
     fname = (file.filename or "").lower()
     try:
         if fname.endswith(".gpx"):
-            parsed = course_fit.parse_gpx(raw.decode("utf-8", errors="replace"))
+            parsed = course_fit.parse_gpx(raw)
             source = "gpx"
         elif fname.endswith(".fit"):
             parsed = course_fit.parse_course_fit(raw)
@@ -149,6 +150,74 @@ async def import_course(file: UploadFile = File(...),
     db.commit()
     db.refresh(t)
     return _detail(t)
+
+
+@router.post("/import", status_code=201)
+async def import_file(file: UploadFile = File(...),
+                      user: User = Depends(require_auth), db: Session = Depends(get_db)):
+    """A .gpx or .fit file, all of it: every track, every place, filed in a
+    collection of their own when there is more than one (gpx_import.plan says
+    what becomes what). The web's import; the phone reads files itself."""
+    from app.routes.waypoints import _out as place_out
+
+    from .folders import _folder_dict
+
+    raw = await file.read()
+    fname = (file.filename or "").lower()
+    if fname.endswith(".gpx"):
+        try:
+            p = gpx_import.plan(gpx_import.read(raw), file.filename)
+        except gpx_import.GpxError as exc:
+            raise HTTPException(400, f"Could not import it: {exc}")
+        source = "gpx"
+    elif fname.endswith(".fit"):
+        try:
+            parsed = course_fit.parse_course_fit(raw)
+        except Exception as exc:
+            raise HTTPException(400, f"Could not import it: {exc}")
+        p = {"collection": None, "dropped": 0, "places": [], "tracks": [{
+            "name": parsed["name"],
+            "notes": None, "color": None, "sport": parsed["sport"], "coords": parsed["coords"],
+        }]}
+        source = "fit"
+    else:
+        raise HTTPException(400, "Upload a .gpx or .fit file")
+
+    folder = None
+    if p["collection"]:
+        folder = CustomTrackFolder(user_id=user.id, name=p["collection"][:_MAX_NAME], color="#64748b")
+        db.add(folder)
+        db.flush()
+    tracks = []
+    for t in p["tracks"]:
+        row = CustomTrack(user_id=user.id, name=t["name"][:_MAX_NAME], color=t["color"] or _random_color(),
+                          sport=t["sport"], source=source, notes=t["notes"],
+                          folder_id=folder.id if folder else None)
+        try:
+            _apply_stats(row, t["coords"])
+        except ValueError:
+            continue
+        db.add(row)
+        tracks.append(row)
+    places = []
+    for w in p["places"]:
+        row = Waypoint(user_id=user.id, name=w["name"][:_MAX_NAME], lat=w["lat"], lng=w["lng"], ele_m=w["ele"],
+                       color=w["color"] or "#0f172a", icon=w["icon"], notes=w["notes"],
+                       folder_id=folder.id if folder else None)
+        db.add(row)
+        places.append(row)
+    if not tracks and not places:
+        db.rollback()
+        raise HTTPException(400, "Could not import it: there are no tracks or places in it")
+    db.commit()
+    for row in (*tracks, *places):
+        db.refresh(row)
+    return {
+        "collection": _folder_dict(folder, len(tracks), len(places)) if folder else None,
+        "tracks": [_summary(t) for t in tracks],
+        "places": [place_out(w) for w in places],
+        "dropped": p["dropped"],
+    }
 
 
 @router.post("/courses/from-activity/{activity_id}", status_code=201)

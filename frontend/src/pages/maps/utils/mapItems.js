@@ -3,6 +3,7 @@
 // Tracks, places and collections: the rules the library, the editor and the
 // detail panels share. Ports of the phone's (TrackLibrarySheet.kt,
 // TrackHandles.kt, MapChrome.kt), so the same item reads the same on both.
+import { GPX_NAMESPACES, hex6 } from "./gpx";
 
 /** The collection everything is in until it is filed elsewhere. */
 export const DEFAULT_COLLECTION = "Tracks";
@@ -330,11 +331,15 @@ const esc = (s) => String(s ?? "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">
 /** One saved place as a GPX waypoint file. */
 export function placeGpx(w) {
   const ele = w.ele_m != null ? `<ele>${w.ele_m}</ele>` : "";
-  // The notes ride along as GPX's description, so an export keeps what was written.
+  // What Tracks knows goes out in the forms the importer reads back (see
+  // formatGpx): notes as <desc>, the symbol as <sym>, the colour as OsmAnd's.
   const desc = w.notes ? `<desc>${esc(w.notes)}</desc>` : "";
+  const sym = w.icon && w.icon !== "marker" ? `<sym>${esc(w.icon)}</sym>` : "";
+  const hex = hex6(w.color);
+  const color = hex ? `<extensions><osmand:color>#${hex}</osmand:color></extensions>` : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Tracks" xmlns="http://www.topografix.com/GPX/1/1">
-  <wpt lat="${w.lat}" lon="${w.lng}">${ele}<name>${esc(w.name)}</name>${desc}</wpt>
+<gpx version="1.1" creator="Tracks" ${GPX_NAMESPACES}>
+  <wpt lat="${w.lat}" lon="${w.lng}">${ele}<name>${esc(w.name)}</name>${desc}${sym}${color}</wpt>
 </gpx>
 `;
 }

@@ -109,7 +109,7 @@ export default function ItemDetail({
   const exportGpx = () => {
     if (kind === "place") { downloadText(placeGpx(place), fileSafe(place.name)); return; }
     const gj = { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: track.geometry || [] } }] };
-    downloadText(formatGpx(gj, track.name, track.notes), fileSafe(track.name));
+    downloadText(formatGpx(gj, track.name, track), fileSafe(track.name));
   };
 
   const km = (m) => (m == null ? "—" : imperial ? `${(m / 1609.34).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`);

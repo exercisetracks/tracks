@@ -471,13 +471,50 @@
               finds apps by this filter and delivers the geo: link to the car
               session (car/TracksCarSession, car/GeoRequest), where it is
               acted on. Opened on the phone, the link only opens the app:
-              MainActivity reads no intent data, so another app on the phone
+              MainActivity reads no geo: data, so another app on the phone
               cannot start a trip through it.
             -->
             <intent-filter>
                 <action android:name="androidx.car.app.action.NAVIGATE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="geo" />
+            </intent-filter>
+            <!--
+              "Open with" and "Share" for GPX files, read and imported by
+              MainActivity.takeFiles (which says why that is safe from any
+              app). GPX has no one MIME type: apps send its registered
+              application/gpx+xml, older names for it, or XML; and a file
+              manager or mail app that does not know the extension sends
+              application/octet-stream, so without that Tracks would be
+              missing from "Open with" for the files most people have. A file
+              that is not GPX is refused by the importer with a message.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/gpx" />
+                <data android:mimeType="application/x-gpx+xml" />
+                <data android:mimeType="application/x-gpx" />
+                <data android:mimeType="text/gpx" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/gpx" />
+                <data android:mimeType="application/x-gpx+xml" />
+                <data android:mimeType="application/x-gpx" />
+                <data android:mimeType="text/gpx" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
     </application>

@@ -239,6 +239,11 @@ worth more than the code they explain:
   and the logos (whose they are and how both clients draw them). Read it
   before touching the long-trails build. To add a trail, follow
   `backend/app/services/long_trails/README.md`.
+- [docs/gpx-import.md](docs/gpx-import.md) — what a GPX file becomes
+  (tracks, places, a collection), which fields are kept and which are left,
+  and why the server's and the phone's readers refuse the same files. Both
+  are held to `spec/fixtures/gpx_import.json`; read it before touching
+  either importer.
 - [docs/map-screenshot-testing.md](docs/map-screenshot-testing.md) — driving
   the map headlessly, which is the only way to see what a tile change did.
 - [mobile/README.md](mobile/README.md) — module layout and what is verified on

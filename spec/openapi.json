@@ -13375,6 +13375,51 @@
         ]
       }
     },
+    "/maps/import": {
+      "post": {
+        "tags": [
+          "courses"
+        ],
+        "summary": "Import File",
+        "description": "A .gpx or .fit file, all of it: every track, every place, filed in a\ncollection of their own when there is more than one (gpx_import.plan says\nwhat becomes what). The web's import; the phone reads files itself.",
+        "operationId": "import_file_maps_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_file_maps_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/maps/courses/from-activity/{activity_id}": {
       "post": {
         "tags": [
@@ -15682,6 +15727,20 @@
           "file"
         ],
         "title": "Body_import_course_maps_courses_import_post"
+      },
+      "Body_import_file_maps_import_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_file_maps_import_post"
       },
       "Body_upload_course_gpx_coaching_goals__goal_id__race_plan_course_post": {
         "properties": {

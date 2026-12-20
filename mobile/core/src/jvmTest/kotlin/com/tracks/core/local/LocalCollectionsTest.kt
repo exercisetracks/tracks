@@ -63,4 +63,26 @@ class LocalCollectionsTest {
         assertTrue(m.collections().isEmpty())
         assertNull(m.waypoints().single().folderId, "kept, in the default")
     }
+
+    @Test
+    fun a_gpx_file_of_a_track_and_places_comes_in_as_one_collection() = runBlocking {
+        // The phone's offline import files a file as the web's does: one
+        // collection named for it, with the notes and icons the file gave.
+        val m = items()
+        val gpx = """<gpx><metadata><name>Atoll days</name></metadata>
+            <wpt lat="10.1" lon="-150.1"><name>Tank</name><desc>Full in spring</desc><sym>Drinking Water</sym></wpt>
+            <trk><name>Reef walk</name><desc>Low tide only</desc><trkseg>
+            <trkpt lat="10" lon="-150"><ele>2</ele></trkpt><trkpt lat="10.01" lon="-150.01"/></trkseg></trk></gpx>"""
+        val plan = com.tracks.core.gpx.GpxImport.plan(com.tracks.core.gpx.GpxImport.read(gpx.encodeToByteArray()), "atoll.gpx")
+        val done = m.importPlan(plan, trackColor = { "#2563eb" }, placeColor = "#0f172a")
+        val folder = m.collections().single()
+        assertEquals("Atoll days", folder.name)
+        assertEquals(folder.id, done.collectionId)
+        assertEquals(folder.id, m.courses().single().folderId)
+        assertEquals("Low tide only", m.course(m.courses().single().id)!!.notes)
+        val place = m.waypoints().single()
+        assertEquals(folder.id, place.folderId)
+        assertEquals("drinking_water", place.icon)
+        assertEquals("Full in spring", place.notes)
+    }
 }

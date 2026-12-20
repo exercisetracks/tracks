@@ -1,0 +1,122 @@
+"""
+SPDX-FileCopyrightText: 2026 Hawk Fugagli
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+GENERATED FILE — DO NOT EDIT.
+
+Source: spec/gpx_import.yaml
+Regenerate: python3 spec/codegen.py
+
+Edits here are silently discarded on the next codegen run. The tables are
+shared across the Python backend, the JS frontend, and the Kotlin mobile
+core precisely so they cannot drift apart — change the spec, not this.
+"""
+
+GPX_ICONS = [   'marker',
+    'peak',
+    'viewpoint',
+    'campground',
+    'shelter',
+    'alpine_hut',
+    'drinking_water',
+    'spring',
+    'trailhead',
+    'parking',
+    'picnic',
+    'toilets',
+    'fuel',
+    'restaurant',
+    'cafe',
+    'information',
+    'park',
+    'beach']
+
+GPX_SYMBOLS = {   'marker': 'marker',
+    'peak': 'peak',
+    'viewpoint': 'viewpoint',
+    'campground': 'campground',
+    'shelter': 'shelter',
+    'alpine hut': 'alpine_hut',
+    'drinking water': 'drinking_water',
+    'spring': 'spring',
+    'trailhead': 'trailhead',
+    'parking': 'parking',
+    'picnic': 'picnic',
+    'toilets': 'toilets',
+    'fuel': 'fuel',
+    'restaurant': 'restaurant',
+    'cafe': 'cafe',
+    'information': 'information',
+    'park': 'park',
+    'beach': 'beach',
+    'summit': 'peak',
+    'mountain': 'peak',
+    'mountain summit': 'peak',
+    'scenic area': 'viewpoint',
+    'scenic view': 'viewpoint',
+    'overlook': 'viewpoint',
+    'vista': 'viewpoint',
+    'camping': 'campground',
+    'camp': 'campground',
+    'camp site': 'campground',
+    'campsite': 'campground',
+    'tent': 'campground',
+    'lodging': 'shelter',
+    'lean to': 'shelter',
+    'hut': 'alpine_hut',
+    'cabin': 'alpine_hut',
+    'mountain hut': 'alpine_hut',
+    'water': 'drinking_water',
+    'water source': 'drinking_water',
+    'water tap': 'drinking_water',
+    'trail head': 'trailhead',
+    'parking area': 'parking',
+    'car': 'parking',
+    'picnic area': 'picnic',
+    'picnic site': 'picnic',
+    'restroom': 'toilets',
+    'restrooms': 'toilets',
+    'toilet': 'toilets',
+    'wc': 'toilets',
+    'gas station': 'fuel',
+    'petrol station': 'fuel',
+    'food': 'restaurant',
+    'dining': 'restaurant',
+    'coffee': 'cafe',
+    'coffee shop': 'cafe',
+    'info': 'information',
+    'visitor center': 'information',
+    'swimming area': 'beach'}
+
+GPX_COLORS = {   'black': '#0f172a',
+    'white': '#f8fafc',
+    'lightgray': '#cbd5e1',
+    'darkgray': '#64748b',
+    'red': '#dc2626',
+    'darkred': '#991b1b',
+    'green': '#16a34a',
+    'darkgreen': '#166534',
+    'blue': '#2563eb',
+    'darkblue': '#1e3a8a',
+    'yellow': '#ca8a04',
+    'darkyellow': '#a16207',
+    'magenta': '#c026d3',
+    'darkmagenta': '#86198f',
+    'cyan': '#0891b2',
+    'darkcyan': '#155e75'}
+
+GPX_CUES = frozenset([   'left',
+    'right',
+    'straight',
+    'slight left',
+    'slight right',
+    'sharp left',
+    'sharp right',
+    'keep left',
+    'keep right',
+    'turn left',
+    'turn right',
+    'u turn',
+    'uturn'])
+
+GPX_LIMITS = {'tracks': 200, 'places': 2000, 'name': 80, 'notes': 4000}

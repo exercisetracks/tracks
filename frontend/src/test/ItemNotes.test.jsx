@@ -73,7 +73,22 @@ describe("notes in a GPX export", () => {
 
   it("carry a track's notes as its description", () => {
     const gj = { features: [{ geometry: { coordinates: [[-150, 10], [-150.01, 10.01]] } }] };
-    expect(formatGpx(gj, "Loop", "Ford is deep")).toContain("<desc>Ford is deep</desc>");
+    expect(formatGpx(gj, "Loop", { notes: "Ford is deep" })).toContain("<desc>Ford is deep</desc>");
     expect(formatGpx(gj, "Loop")).not.toContain("<desc>");
+  });
+
+  it("carry a track's sport and colour, and a place's symbol and colour, as the importer reads them back", () => {
+    // backend services/gpx_import.py reads <type>, gpx_style's line colour,
+    // <sym> and OsmAnd's colour; an export that left them out would come back
+    // as a bare line and a plain pin.
+    const gj = { features: [{ geometry: { coordinates: [[-150, 10], [-150.01, 10.01]] } }] };
+    const track = formatGpx(gj, "Loop", { sport: "running", color: "#2563EB" });
+    expect(track).toContain("<type>running</type>");
+    expect(track).toContain("<gpx_style:color>2563eb</gpx_style:color>");
+    expect(track).toContain('xmlns:gpx_style="http://www.topografix.com/GPX/gpx_style/0/2"');
+    const place = placeGpx({ ...PLACE, icon: "drinking_water", color: "#0f172a" });
+    expect(place).toContain("<sym>drinking_water</sym>");
+    expect(place).toContain("<osmand:color>#0f172a</osmand:color>");
+    expect(placeGpx({ ...PLACE, icon: "marker" })).not.toContain("<sym>");
   });
 });

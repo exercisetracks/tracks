@@ -60,6 +60,67 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         routeFrom(intent)
+        takeFiles(intent)
+    }
+
+    /**
+     * A GPX file opened with Tracks, or shared to it, from a file manager,
+     * an email or another map app: read here, where the permission to read
+     * it was granted, and handed to the map to import (MapScreen,
+     * MapToolsViewModel.importTrack), as if picked with Import.
+     *
+     * Safe to accept from any app. The worst another app can do is file a
+     * track or places in the library — which the import notice reports and
+     * which can be deleted — since the file is only parsed, by the strict
+     * reader that refuses a DOCTYPE (core gpx/Xml). Only content: links are
+     * read: a file: link would have Tracks open a path of the sender's
+     * choosing with Tracks' own access, its private files included. And a
+     * file is read only up to [MAX_INCOMING] — a GPX of a long trail is a few
+     * megabytes; a stream that never ends must not fill the phone's memory.
+     */
+    private fun takeFiles(intent: android.content.Intent?) {
+        intent ?: return
+        val uris: List<android.net.Uri> = when (intent.action) {
+            android.content.Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            android.content.Intent.ACTION_SEND ->
+                listOfNotNull(androidx.core.content.IntentCompat.getParcelableExtra(
+                    intent, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java))
+            android.content.Intent.ACTION_SEND_MULTIPLE ->
+                androidx.core.content.IntentCompat.getParcelableArrayListExtra(
+                    intent, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()
+            else -> emptyList()
+        }.filter { it.scheme == android.content.ContentResolver.SCHEME_CONTENT }
+        if (uris.isEmpty()) return
+        // Taken once: a rotation re-creates the activity with the same intent.
+        intent.action = null
+        val container = (application as TracksApplication).container
+        lifecycleScope.launch {
+            val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                uris.mapNotNull { uri -> runCatching { readIncoming(uri) }.getOrNull() }
+            }
+            if (files.isEmpty()) return@launch
+            container.incomingFiles.value = container.incomingFiles.value + files
+            container.pendingRoute.value = com.tracks.app.ui.Destination.Map.route
+        }
+    }
+
+    private fun readIncoming(uri: android.net.Uri): IncomingFile? {
+        val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "track.gpx"
+        val bytes = contentResolver.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (out.size() + n > MAX_INCOMING) return null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        } ?: return null
+        return IncomingFile(name, bytes)
     }
 
     /** A notification asked for a particular page; the nav host picks it up. */
@@ -70,6 +131,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** The largest file another app may hand over (see takeFiles). */
+        const val MAX_INCOMING = 64 * 1024 * 1024
         const val EXTRA_OPEN = "open"
         /** Settings, where the backup section is. */
         const val OPEN_BACKUP = "backup"
@@ -91,6 +154,7 @@ class MainActivity : ComponentActivity() {
         feedPermissions = FeedPermissions(this)
         val container = (application as TracksApplication).container
         routeFrom(intent)
+        if (savedInstanceState == null) takeFiles(intent)
         setContent {
             // Collected here rather than inside the theme so a change repaints
             // the whole app, chrome included, in one recomposition.

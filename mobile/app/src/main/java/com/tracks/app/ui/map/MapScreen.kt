@@ -135,6 +135,14 @@ fun MapScreen(
             dirVm.takeOffer()
         }
     }
+    // Files opened with or shared to Tracks (MainActivity.takeFiles), taken
+    // as if picked with Import.
+    val incoming by toolsVm.container.incomingFiles.collectAsStateWithLifecycle()
+    LaunchedEffect(incoming) {
+        if (incoming.isEmpty()) return@LaunchedEffect
+        toolsVm.container.incomingFiles.value = emptyList()
+        for (file in incoming) toolsVm.importTrack(file.name, file.bytes)
+    }
     val navigator = toolsVm.container.navigator
     val nav by navigator.state.collectAsStateWithLifecycle()
 
