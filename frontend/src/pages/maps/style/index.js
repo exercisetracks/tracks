@@ -74,8 +74,13 @@ export function buildStyle(version = "", { includeDem = false, merged = false } 
     ...buildBackground(),
     // Nature reserves under the water, so a reserve's lakes stay blue (landuse.js).
     ...buildReserves(),
-    ...buildWater(),
+    // The regional land cover under the water too. Above z7 it is the z7
+    // tiles overzoomed (landcover.js), whose edges are a kilometre or so off
+    // the shore, and over the water it tinted whole bays and sounds green.
+    // The water polygons are opaque and drawn from the full-zoom tiles, so
+    // under them the cover stops at the real shoreline.
     ...buildLandcover(),
+    ...buildWater(),
     ...buildLanduse(),
     // OSM vegetation/wetland cover (USGS pattern fills) above the basemap
     // landcover/landuse, below roads.

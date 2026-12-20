@@ -320,6 +320,20 @@ describe('the style the browser loads', () => {
 });
 
 // A city park used to read only as a place with no roads.
+describe('land cover', () => {
+  // Overzoomed from z7, its edges sit well off the shore, and drawn over the
+  // water it tinted whole sounds green.
+  it('lies under the water, which stops it at the shore', () => {
+    const ids = buildStyle('').layers.map((l) => l.id);
+    const water = ids.indexOf('water_polygons');
+    expect(water).toBeGreaterThan(0);
+    for (const id of ['landcover', 'landcover_overview']) {
+      expect(ids.indexOf(id)).toBeGreaterThanOrEqual(0);
+      expect(ids.indexOf(id)).toBeLessThan(water);
+    }
+  });
+});
+
 describe('green spaces', () => {
   it('fills parks green above the ground washes, and names them', () => {
     const layers = buildStyle().layers;
