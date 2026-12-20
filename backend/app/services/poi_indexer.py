@@ -31,6 +31,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.database import SessionLocal
 from app.models.poi_search import PoiSearch
+from app.services.poi_kinds import spring_detail
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +122,7 @@ def _extract_features(z: int, x: int, y: int, tile_data: bytes) -> Generator[dic
                 "osm_id": feat.id if feat.HasField("id") else None,
                 "name": name,
                 "kind": kind,
-                "kind_detail": props.get("kind_detail"),
+                "kind_detail": spring_detail(kind, name, props.get("kind_detail")),
                 "lat": lat,
                 "lng": lng,
                 "source": layer_name,

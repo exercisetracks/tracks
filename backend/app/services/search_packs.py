@@ -71,7 +71,7 @@ FORMAT = 1
 # Bump when the rows change but a phone reading FORMAT still reads them (a
 # table added, a fix to what is written): every cell's version moves, and
 # phones fetch them again.
-REVISION = 1
+REVISION = 2
 
 # Each table's rows in bytes on disk, with their share of the streets and
 # indexes, and an empty pack's tables: enough to budget a phone's storage
