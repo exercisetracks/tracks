@@ -6,7 +6,8 @@
 // that re-fetches the shared settings object so other sections stay in sync.
 //
 // The section components live in ../components/settings/ — see primitives.jsx
-// for the shared Section/FieldRow/useSaveStatus building blocks.
+// for the shared building blocks (Section, Rows, SettingRow, FieldRow,
+// ModeSetting, useSaveStatus) every section is drawn with.
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -14,20 +15,17 @@ import { useAuth } from "../auth/AuthContext";
 import ProfileSection from "../components/settings/ProfileSection";
 import AppearanceSection from "../components/settings/AppearanceSection";
 import TutorialSection from "../components/settings/TutorialSection";
-import BodySection from "../components/settings/BodySection";
-import HRSection from "../components/settings/HRSection";
+import ZonesSection from "../components/settings/ZonesSection";
 import GoalsSection from "../components/settings/GoalsSection";
-import PowerSection from "../components/settings/PowerSection";
-import ChartResolutionSection from "../components/settings/ChartResolutionSection";
-import DevicesSection from "../components/settings/DevicesSection";
-import GarminCoachingSection from "../components/settings/GarminCoachingSection";
+import TrainingSection from "../components/settings/TrainingSection";
+import StrengthSection from "../components/settings/StrengthSection";
+import WatchSection from "../components/settings/WatchSection";
 import PrivacySummarySection from "../components/settings/PrivacySummarySection";
-import EquipmentSection from "../components/settings/EquipmentSection";
-import UserManagementSection from "../components/settings/UserManagementSection";
-import DangerZoneSection from "../components/settings/DangerZoneSection";
-import VersionSection from "../components/settings/VersionSection";
-import BackupSection from "../components/settings/BackupSection";
 import FitFilesSection from "../components/settings/FitFilesSection";
+import BackupSection from "../components/settings/BackupSection";
+import UserManagementSection from "../components/settings/UserManagementSection";
+import VersionSection from "../components/settings/VersionSection";
+import DangerZoneSection from "../components/settings/DangerZoneSection";
 import DonateSection from "../components/settings/DonateSection";
 import PageHeader from "../components/ui/PageHeader";
 
@@ -68,18 +66,19 @@ export default function Settings() {
     <div className="p-5 max-w-2xl mx-auto space-y-6">
       <PageHeader title="Settings" subtitle="Manage your profile, training zones, and preferences." />
 
-      <ProfileSection  user={user}     settings={settings} onSaved={handleSaved} />
+      {/* The phone's order, card for card (SettingsScreen.kt), so a setting
+          is found in the same place on both. Where the phone has a card the
+          web has no use for (offline maps, its server sign-in), the web has
+          its own in that place (activity files, user management). */}
+      <ProfileSection user={user} settings={settings} onSaved={handleSaved} />
       <AppearanceSection />
       <TutorialSection />
-      <BodySection                     settings={settings} onSaved={handleSaved} />
-      <HRSection                       settings={settings} onSaved={handleSaved} />
-      <PowerSection                    settings={settings} onSaved={handleSaved} />
-      <GoalsSection                    settings={settings} onSaved={handleSaved} />
-      <ChartResolutionSection          settings={settings} onSaved={handleSaved} />
-      <DevicesSection />
-      <GarminCoachingSection           settings={settings} onSaved={handleSaved} />
-      <PrivacySummarySection          settings={settings} onSaved={handleSaved} />
-      <EquipmentSection                settings={settings} onSaved={handleSaved} />
+      <ZonesSection settings={settings} onSaved={handleSaved} />
+      <GoalsSection settings={settings} onSaved={handleSaved} />
+      <TrainingSection settings={settings} onSaved={handleSaved} />
+      <StrengthSection settings={settings} onSaved={handleSaved} />
+      <WatchSection settings={settings} onSaved={handleSaved} />
+      <PrivacySummarySection settings={settings} onSaved={handleSaved} />
       <FitFilesSection />
       <BackupSection />
       <UserManagementSection />

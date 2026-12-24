@@ -42,14 +42,14 @@ describe("setup's data step", () => {
 describe("the settings' map row", () => {
   it("is a switch for an admin", () => {
     render(<PrivacySummarySection settings={{ map_enabled: true, maps_on: true }} />);
-    expect(screen.getByRole("switch", { name: "Toggle Map Tiles" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Map tiles" })).toBeTruthy();
   });
 
   it("is what the server has for a member, maps on", () => {
     auth.user = { is_admin: false };
     // A member's own switch is off and stays off; the admin's turned them on.
     render(<PrivacySummarySection settings={{ map_enabled: false, maps_on: true }} />);
-    expect(screen.queryByRole("switch", { name: "Toggle Map Tiles" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Map tiles" })).toBeNull();
     expect(screen.getByText(/turned on by its admin/)).toBeTruthy();
     expect(screen.getByText("On")).toBeTruthy();
   });
@@ -57,7 +57,7 @@ describe("the settings' map row", () => {
   it("is what the server has for a member, maps off", () => {
     auth.user = { is_admin: false };
     render(<PrivacySummarySection settings={{ map_enabled: false, maps_on: false }} />);
-    expect(screen.queryByRole("switch", { name: "Toggle Map Tiles" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Map tiles" })).toBeNull();
     expect(screen.getByText(/admin turns them on for every account/)).toBeTruthy();
   });
 });

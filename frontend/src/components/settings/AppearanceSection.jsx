@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Appearance section: color scheme (system/light/dark) + accent color.
-// State lives in ThemeContext, so this section takes no props.
+// Appearance: colour scheme (system/light/dark) and accent colour, named as
+// the phone's LookForm names them. Both are account settings, shared with the
+// phone. State lives in ThemeContext, so this section takes no props.
 import { useTheme } from "../../context/ThemeContext";
 import ColorPicker from "../ColorPicker";
-import { Section } from "./primitives";
+import { Section, FieldRow } from "./primitives";
 import Tabs from "../ui/Tabs";
 
 const THEME_OPTIONS = [
@@ -29,17 +30,11 @@ export default function AppearanceSection() {
 
   return (
     <Section title="Appearance">
-      <div>
-        <label className="field-label">
-          Color scheme
-        </label>
-        <Tabs tabs={THEME_OPTIONS.map(([key, label]) => ({ key, label }))} value={colorScheme} onChange={setColorScheme} />
-      </div>
+      <FieldRow label="Colour scheme" info="Shared with the Tracks app on your phone. System follows each device's own setting.">
+        <Tabs stretch label="Colour scheme" tabs={THEME_OPTIONS.map(([key, label]) => ({ key, label }))} value={colorScheme} onChange={setColorScheme} />
+      </FieldRow>
 
-      <div>
-        <label className="field-label">
-          Accent color
-        </label>
+      <FieldRow label="Accent colour">
         <div className="flex flex-wrap items-center gap-2">
           {ACCENT_OPTIONS.map(([key, name, swatch]) => (
             <button
@@ -63,7 +58,7 @@ export default function AppearanceSection() {
           <ColorPicker value={isCustomAccent ? accent : "#10b981"} onChange={setAccent}
                        size="w-8 h-8" placement="bottom" title="Custom accent color" />
         </div>
-      </div>
+      </FieldRow>
     </Section>
   );
 }

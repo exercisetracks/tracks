@@ -54,7 +54,7 @@ export default function AiConfigPanel({ settings, onSaved }) {
   }
 
   return (
-    <div className="px-2.5 py-2.5 space-y-3 bg-slate-50/70 dark:bg-slate-800/30">
+    <div className="space-y-3">
       <FieldRow label="Provider">
         <select className={SELECT} value={provider}
           onChange={e => handleProviderChange(e.target.value)}>

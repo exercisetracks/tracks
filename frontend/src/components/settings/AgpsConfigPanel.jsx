@@ -52,7 +52,7 @@ export default function AgpsConfigPanel({ settings, onSaved }) {
   const inputCls = "field";
 
   return (
-    <div className="px-2.5 py-2.5 space-y-3 bg-slate-50/70 dark:bg-slate-800/30">
+    <div className="space-y-3">
       <div>
         <label className="field-label inline-flex items-center gap-1.5">
           Data source

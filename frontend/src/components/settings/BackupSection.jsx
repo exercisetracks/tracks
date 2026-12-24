@@ -6,7 +6,7 @@
 import { useRef, useState } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import ConfirmDialog from "../ConfirmDialog";
-import { Section } from "./primitives";
+import { Section, SettingRow } from "./primitives";
 import { todayIso } from "../../lib/today";
 import {
   checkRestore, chooseBackupTarget, lastBackupAt, runBackup, runRestore, useBackupJob,
@@ -50,15 +50,10 @@ export default function BackupSection() {
 
   return (
     <Section title="Backup" dataTour="settings-backup">
-      <div className="space-y-1">
-        <p className="text-sm text-slate-700 dark:text-slate-300">
-          {last ? `Last backup from this browser: ${new Date(last).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}` : "No backup from this browser yet"}
-        </p>
-        <p className="field-hint">
-          An encrypted file of everything in your account — the same file the phone makes,
-          so either can restore the other's.
-        </p>
-      </div>
+      {/* Laid out as the phone's Backup card: when, then the two actions. */}
+      <SettingRow title="Last backup from this browser"
+        info="An encrypted file of everything in your account — the same file the phone makes, so either can restore the other's."
+        detail={last ? new Date(last).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "None yet"} />
       <div className="flex gap-2">
         <button type="button" className="btn btn-primary btn-sm" disabled={!!running}
           onClick={() => setAsking({ restoring: false })}>

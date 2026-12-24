@@ -55,6 +55,13 @@ class UserSettingsOut(BaseModel):
     ftp_manual: int | None = None
     ftp_auto: int | None = None
 
+    # Critical swim speed, seconds per 100 m. The phone has synced mode and
+    # manual value all along; the web shows it beside the others. Nothing
+    # derives css_auto yet, so Auto reads "from your swims" on both.
+    css_mode: str = "auto"
+    css_manual: float | None = None
+    css_auto: float | None = None
+
     updated_at: datetime | None = None
 
     # Chart resolution for activity detail graphs
@@ -231,6 +238,10 @@ class UserSettingsUpdate(BaseModel):
     threshold_hr_manual: int | None = Field(None, ge=80, le=250)
     ftp_mode: Literal["auto", "manual"] | None = None
     ftp_manual: int | None = Field(None, ge=1, le=2000)
+    css_mode: Literal["auto", "manual"] | None = None
+    # Seconds per 100 m: under 40 is faster than any world record, over 600
+    # is ten minutes — a typo either way, not a swimmer.
+    css_manual: float | None = Field(None, ge=40, le=600)
     chart_resolution: Literal["low", "medium", "high", "raw"] | None = None
     pace_coaching: bool | None = None
     # AGPS settings

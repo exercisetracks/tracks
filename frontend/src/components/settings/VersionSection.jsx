@@ -17,32 +17,19 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { isNewer, versionOf } from "../../lib/versions";
-import { Section } from "./primitives";
+import { Section, Rows, SettingRow, SettingTitle, Badge } from "./primitives";
 import UpdateCommand from "./UpdateCommand";
 import ConfirmDialog from "../ConfirmDialog";
 
-function Status({ tone, children }) {
-  const tones = {
-    ok:   "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-    new:  "bg-accent-50 text-accent-700 dark:bg-accent-900/20 dark:text-accent-400",
-    warn: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
-  };
-  return <span className={`badge ${tones[tone]}`}>{children}</span>;
-}
-
+// A version beside its status, in the row's control column: the badge says
+// what the number means, so it never needs reading to know.
 function Row({ label, sub, version, status, action }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0">
-        <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">{label}</div>
-        {sub && <div className="truncate text-xs text-slate-400 dark:text-slate-500">{sub}</div>}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {status}
-        <span className="font-mono text-sm text-slate-700 dark:text-slate-200">{version ?? "—"}</span>
-        {action}
-      </div>
-    </div>
+    <SettingRow title={label} detail={sub}>
+      {status}
+      <span className="text-sm tabular-nums text-slate-600 dark:text-slate-300">{version ?? "—"}</span>
+      {action}
+    </SettingRow>
   );
 }
 
@@ -99,13 +86,14 @@ export default function VersionSection() {
 
   return (
     <Section title="Version">
+      <Rows>
       <Row
         label="Server"
         sub="Also this web app"
         version={server}
         status={status && (status.server_update_available
-          ? <Status tone="new">{latest} available</Status>
-          : latest && <Status tone="ok">Up to date</Status>)}
+          ? <Badge tone="new">{latest} available</Badge>
+          : latest && <Badge tone="ok">Up to date</Badge>)}
       />
       <Row
         label="Latest release"
@@ -118,10 +106,12 @@ export default function VersionSection() {
           </a>
         )}
       />
+      </Rows>
 
       {phones.length > 0 && (
         <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <div className="field-label">Your phones</div>
+          <SettingTitle title="Your phones" />
+          <Rows>
           {phones.map(p => {
             const app = versionOf(p.client_version);
             const s = deviceStatus(app, server, latest);
@@ -131,7 +121,7 @@ export default function VersionSection() {
                 label={p.device_label || "Phone"}
                 sub={p.last_used_at ? `Last seen ${new Date(p.last_used_at).toLocaleDateString()}` : null}
                 version={app}
-                status={s && <Status tone={s.tone}>{s.text}</Status>}
+                status={s && <Badge tone={s.tone}>{s.text}</Badge>}
                 action={
                   <button type="button" onClick={() => setSigningOut(p)}
                     className="btn btn-neutral btn-sm" title="Sign this phone out">
@@ -141,6 +131,7 @@ export default function VersionSection() {
               />
             );
           })}
+          </Rows>
           {error && <p className="alert-error text-xs">{error}</p>}
           {signingOut && (
             <ConfirmDialog
@@ -152,7 +143,7 @@ export default function VersionSection() {
               onCancel={() => setSigningOut(null)}
             />
           )}
-          <p className="text-xs text-slate-400 dark:text-slate-500">
+          <p className="field-hint">
             As each phone last reported on sync. Get the app from the{" "}
             <a href={status?.releases_url ?? "https://github.com/exercisetracks/tracks/releases"}
               target="_blank" rel="noreferrer" className="text-accent-600 hover:underline dark:text-accent-400">

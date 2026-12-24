@@ -4,7 +4,7 @@
 // replay the whole tour. State lives in TourContext (synced to the account), so
 // this section takes no props. Also the anchor for the Settings page's own tip.
 import { useNavigate } from "react-router-dom";
-import { Section } from "./primitives";
+import { Section, Rows, SettingRow } from "./primitives";
 import Switch from "../ui/Switch";
 import { useTour } from "../tour/TourContext";
 
@@ -19,32 +19,15 @@ export default function TutorialSection() {
 
   return (
     <Section title="Tutorial">
-      <div data-tour="settings-tutorial" className="space-y-4">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Show tutorial tips</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-              Guided tips appear the first time you open each section.
-            </p>
-          </div>
-          <Switch checked={enabled} onChange={setToursEnabled} label="Show tutorial tips" />
-        </div>
-
-        <div className="flex items-center justify-between gap-4 pt-1 border-t border-slate-100 dark:border-slate-800">
-          <div className="min-w-0 pt-2.5">
-            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Replay the tutorial</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-              Start over from the Dashboard and see every section's tips again.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleRestart}
-            className="btn btn-primary btn-sm shrink-0 mt-3"
-          >
-            Restart tutorial
-          </button>
-        </div>
+      <div data-tour="settings-tutorial">
+        <Rows>
+          <SettingRow title="Show tutorial tips" detail="Guided tips appear the first time you open each page.">
+            <Switch checked={enabled} onChange={setToursEnabled} label="Show tutorial tips" />
+          </SettingRow>
+          <SettingRow title="Replay the tutorial" detail="Start over from the Dashboard and see every page's tips again.">
+            <button type="button" onClick={handleRestart} className="btn btn-primary btn-sm">Restart</button>
+          </SettingRow>
+        </Rows>
       </div>
     </Section>
   );

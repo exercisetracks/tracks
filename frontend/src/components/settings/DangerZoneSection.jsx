@@ -14,18 +14,15 @@ import { api, TOKEN_KEY } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { Section as SharedSection } from "../ui/Section";
 import DangerConfirmDialog from "./DangerConfirmDialog";
+import { SettingRow } from "./primitives";
 
 const KEPT_ACCOUNT = "Accounts, settings and devices are kept.";
 
 function DangerRow({ title, body, button, onClick }) {
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-slate-800 dark:text-slate-200">{title}</p>
-        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{body}</p>
-      </div>
-      <button type="button" onClick={onClick} className="btn btn-danger btn-sm shrink-0">{button}</button>
-    </div>
+    <SettingRow title={title} detail={body}>
+      <button type="button" onClick={onClick} className="btn btn-danger btn-sm">{button}</button>
+    </SettingRow>
   );
 }
 

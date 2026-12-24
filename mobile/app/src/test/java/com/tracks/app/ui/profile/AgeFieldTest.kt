@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -60,7 +61,7 @@ class AgeFieldTest {
         }
     }
 
-    private fun ageField() = compose.onNode(hasSetTextAction() and hasText("Age"))
+    private fun ageField() = compose.onNode(hasSetTextAction() and hasContentDescription("Age"))
 
     @Test
     fun an_age_and_its_birth_year_round_trip_and_age_a_year_later_on_their_own() {

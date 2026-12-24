@@ -98,5 +98,8 @@ SERVER_VERSION = "1.10.0"
 # Nor for /maps/import (the whole-file GPX import): only the web calls it,
 # served by the server it asks; the phone reads GPX itself. The notes it
 # files ride the notes fields tracks and places already synced.
+#
+# Nor for the swim speed in /users/me/settings (css_mode, css_manual,
+# css_auto): additive fields the web reads; the phone syncs them already.
 API_VERSION = 2
 MIN_CLIENT_API_VERSION = 2
