@@ -52,6 +52,7 @@ import androidx.compose.ui.composed
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -154,6 +155,12 @@ fun MapScreen(
     var highlightedArea by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(showDownloads) { if (showDownloads) highlightedArea = null }
     var showLibrary by remember { mutableStateOf(false) }
+    // Where the turn banner ends, in root pixels; 0 with none. The buttons
+    // down the right start below it: the banner spans the width and was
+    // drawn over them, which hid the search and library buttons for a whole
+    // trip.
+    var bannerBottomPx by remember { mutableStateOf(0f) }
+    var controlsParentTopPx by remember { mutableStateOf(0f) }
     // The map's symbols, for the editor's symbol picker.
     var editorSprite by remember { mutableStateOf<SpriteSheet?>(null) }
     LaunchedEffect(Unit) { editorSprite = SpriteSheet.load(toolsVm.container) }
@@ -965,7 +972,13 @@ fun MapScreen(
                     },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .padding(top = with(LocalDensity.current) {
+                            (bannerBottomPx - controlsParentTopPx).coerceAtLeast(0f).toDp()
+                        })
                         .padding(12.dp)
+                        .onGloballyPositioned { c ->
+                            c.parentLayoutCoordinates?.let { controlsParentTopPx = it.positionInRoot().y }
+                        }
                         .reportBoundsTo(chrome),
                 )
 
@@ -1043,7 +1056,15 @@ fun MapScreen(
             Modifier.align(Alignment.TopCenter).belowStatusBar().padding(top = pillHeight),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            nav?.let { NavigationBanner(it, Modifier.padding(top = 6.dp, start = 12.dp, end = 12.dp)) }
+            nav?.let {
+                NavigationBanner(
+                    it,
+                    Modifier
+                        .padding(top = 6.dp, start = 12.dp, end = 12.dp)
+                        .onGloballyPositioned { c -> bannerBottomPx = c.positionInRoot().y + c.size.height },
+                )
+            }
+            if (nav == null && bannerBottomPx != 0f) SideEffect { bannerBottomPx = 0f }
             // A route sent from the web, offered once.
             directions.offer?.takeIf { !directions.open && nav == null }?.let { offer ->
                 PhoneRouteOffer(

@@ -57,7 +57,7 @@ fun VersionCard(container: AppContainer, serverVersion: String?, signedIn: Boole
                 "The app and the server should run the same version: they share one sync protocol.",
         ),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
             VersionRow(
                 "This app",
                 app,
@@ -86,7 +86,7 @@ fun VersionCard(container: AppContainer, serverVersion: String?, signedIn: Boole
                     status == null -> null
                     status?.updateCheck == false -> "Not checked: turned off on the server"
                     status?.checkError != null -> "Could not reach GitHub"
-                    else -> latest?.publishedAt?.take(10)
+                    else -> latest?.publishedAt?.take(10)?.let { "Published $it" }
                 },
             )
             Mismatch(app, server)
@@ -115,28 +115,16 @@ private sealed interface Verdict {
 
 @Composable
 private fun VersionRow(label: String, version: String, verdict: Verdict? = null, note: String? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            note?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(version, style = MaterialTheme.typography.bodyMedium)
+    // The web's Version rows: name and note at the left, the status as a
+    // badge beside the number at the right.
+    com.tracks.app.ui.profile.SettingRow(label, detail = note) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
             when (verdict) {
-                Verdict.Current -> Text(
-                    "Up to date",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                is Verdict.Behind -> Text(
-                    verdict.text,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Verdict.Current -> com.tracks.app.ui.profile.SettingBadge("Up to date")
+                is Verdict.Behind -> com.tracks.app.ui.profile.SettingBadge(verdict.text, accent = true)
                 null -> Unit
             }
+            Text(version, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

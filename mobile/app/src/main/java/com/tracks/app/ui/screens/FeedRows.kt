@@ -63,7 +63,8 @@ private fun FeedRow(feed: FeedStatus) {
             ) {}
             Text(
                 feed.name,
-                style = MaterialTheme.typography.bodyLarge,
+                // A setting's name, the same size as every row's in Settings.
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -73,7 +74,7 @@ private fun FeedRow(feed: FeedStatus) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (!feed.enabled && feed.actionLabel != null && feed.onAction != null) {
-            TonalButton(feed.actionLabel, onClick = feed.onAction)
+            TonalButton(feed.actionLabel, onClick = feed.onAction, small = true)
         }
     }
 }

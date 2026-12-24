@@ -2,17 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Health goals: daily steps, weekly intensity minutes, daily floors — each
 // Auto (your own last four weeks, inside a sensible band; see
-// components/health/goals.js) or Manual. The phone has the same three.
+// components/health/goals.js) or Manual. The phone's GoalsForm has the same
+// three, with the same notes.
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
-import { INPUT, Section, ModeToggle, InlineError, useSaveStatus } from "./primitives";
+import { Section, Rows, ModeSetting, UnitInput, InlineError, useSaveStatus } from "./primitives";
 import { autoGoals, goalWindow } from "../health/goals";
 import { todayIso } from "../../lib/today";
 
 const GOALS = [
-  { key: "step_goal", label: "Steps", unit: "a day", auto: "steps", min: 500, max: 100000 },
-  { key: "intensity_goal", label: "Intensity minutes", unit: "a week", auto: "intensityWeekly", min: 10, max: 2000 },
-  { key: "floors_goal", label: "Floors climbed", unit: "a day", auto: "floors", min: 1, max: 500 },
+  { key: "step_goal", label: "Steps", unit: "a day", auto: "steps", min: 500, max: 100000,
+    info: "Auto: your usual day plus a little, between 5,000 and 12,000." },
+  { key: "intensity_goal", label: "Intensity minutes", unit: "a week", auto: "intensityWeekly", min: 10, max: 2000,
+    info: "Auto: at least the WHO's 150 a week, rising with what you do, up to 300." },
+  { key: "floors_goal", label: "Floors climbed", unit: "a day", auto: "floors", min: 1, max: 500,
+    info: "Auto: your usual day plus a little, between 5 and 20." },
 ];
 
 export default function GoalsSection({ settings, onSaved }) {
@@ -41,34 +45,22 @@ export default function GoalsSection({ settings, onSaved }) {
 
   return (
     <Section title="Health goals" status={status}>
-      {GOALS.map((g) => {
-        const mode = values[`${g.key}_mode`] ?? "auto";
-        const manual = values[`${g.key}_manual`] ?? "";
-        return (
-          <div key={g.key}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{g.label}</span>
-              <ModeToggle value={mode} onChange={(v) => {
-                setValues((s) => ({ ...s, [`${g.key}_mode`]: v }));
-                save({ [`${g.key}_mode`]: v });
-              }} />
-            </div>
-            {mode === "manual" ? (
-              <input className={INPUT} type="number" min={g.min} max={g.max}
-                placeholder={`e.g. ${auto[g.auto].toLocaleString()} ${g.unit}`}
-                value={manual}
-                onChange={(e) => setValues((s) => ({ ...s, [`${g.key}_manual`]: e.target.value }))}
-                onBlur={() => { if (manual) save({ [`${g.key}_manual`]: parseInt(manual) }); }} />
-            ) : (
-              <p className="text-xs text-slate-400 dark:text-slate-500">
-                Auto: <strong className="text-slate-600 dark:text-slate-300">
-                  {auto[g.auto].toLocaleString()} {g.unit}
-                </strong>
-              </p>
-            )}
-          </div>
-        );
-      })}
+      <Rows>
+        {GOALS.map((g) => {
+          const manual = values[`${g.key}_manual`] ?? "";
+          return (
+            <ModeSetting key={g.key} title={g.label} info={g.info} unit={g.unit}
+              mode={values[`${g.key}_mode`] ?? "auto"} auto={auto[g.auto].toLocaleString()}
+              onMode={(v) => { setValues((s) => ({ ...s, [`${g.key}_mode`]: v })); save({ [`${g.key}_mode`]: v }); }}
+              input={
+                <UnitInput unit={g.unit} type="number" min={g.min} max={g.max} aria-label={g.label}
+                  placeholder={String(auto[g.auto])} value={manual}
+                  onChange={(e) => setValues((s) => ({ ...s, [`${g.key}_manual`]: e.target.value }))}
+                  onBlur={() => { if (manual) save({ [`${g.key}_manual`]: parseInt(manual) }); }} />
+              } />
+          );
+        })}
+      </Rows>
       <InlineError msg={error} />
     </Section>
   );

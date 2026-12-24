@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -45,7 +46,7 @@ class UnitSwitchTest {
         }
     }
 
-    private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label))
+    private fun field(label: String) = compose.onNode(hasSetTextAction() and hasContentDescription(label))
 
     @Test
     fun a_height_typed_in_centimetres_is_converted_when_switching_to_imperial() {

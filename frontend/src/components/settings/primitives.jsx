@@ -68,16 +68,112 @@ export function Section({ title, status, children, dataTour, info }) {
   );
 }
 
-// Labelled field row with an optional dimmed hint after the label.
-export function FieldRow({ label, hint, children }) {
+// ── The anatomy of a setting ────────────────────────────────────────────────
+// Every setting on the page is one of two shapes, the same two the phone's
+// Settings uses (SettingRow and Labelled, profile/ProfileForms.kt):
+//
+// - a row: its name (with a "?" for the why), an optional muted line under
+//   it, and its control at the right — a switch, Auto/Manual, a small button,
+//   a value. Rows in a card are separated by hairlines (<Rows>).
+// - a field: its name above, the input under it (<FieldRow>).
+//
+// Both name the setting with .setting-title. The page had grown three label
+// styles, a fourth inside Privacy, and an "On" pill where everything else had
+// a switch; this is what keeps it from growing them again.
+
+// How far a setting's data travels, coloured on its line: green for nowhere
+// new, blue for a location, amber for a third party (Privacy & connectivity).
+export const TONES = {
+  ok:   "text-emerald-600 dark:text-emerald-400",
+  info: "text-sky-600 dark:text-sky-400",
+  warn: "text-amber-600 dark:text-amber-400",
+  off:  "text-slate-500 dark:text-slate-400",
+};
+
+export function SettingTitle({ title, info, as: Tag = "p", className = "" }) {
+  return (
+    <Tag className={`setting-title inline-flex items-center gap-1.5 ${className}`}>
+      {title}
+      {info && <InfoTooltip label={`About ${typeof title === "string" ? title.toLowerCase() : "this"}`}>{info}</InfoTooltip>}
+    </Tag>
+  );
+}
+
+// One setting as a row. `children` is the control at the right; `below` is
+// what opens under the row (a manual value's field, a panel).
+export function SettingRow({ title, info, detail, tone, children, below }) {
   return (
     <div>
-      <label className="field-label">
-        {label}
-        {hint && <span className="ml-1.5 text-slate-400 font-normal text-xs">{hint}</span>}
-      </label>
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <SettingTitle title={title} info={info} />
+          {detail && <p className={`text-xs mt-0.5 ${TONES[tone ?? "off"]}`}>{detail}</p>}
+        </div>
+        {children && <div className="flex items-center gap-2 shrink-0">{children}</div>}
+      </div>
+      {below && <div className="mt-2.5">{below}</div>}
+    </div>
+  );
+}
+
+// A status — Primary, admin, Up to date — never shaped like a button, so it
+// is not mistaken for one. `new` is the accent; `warn` asks for attention.
+const BADGE_TONES = {
+  ok:   "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+  new:  "bg-accent-50 text-accent-700 dark:bg-accent-900/20 dark:text-accent-400",
+  warn: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
+};
+export function Badge({ tone = "ok", children }) {
+  return <span className={`badge ${BADGE_TONES[tone]}`}>{children}</span>;
+}
+
+// Rows of one card, hairlines between them.
+export function Rows({ children }) {
+  return (
+    <div className="divide-y divide-slate-100 dark:divide-slate-800 [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
       {children}
     </div>
+  );
+}
+
+// One setting as a field: its name above, the input under it, and an
+// optional line under that.
+export function FieldRow({ label, info, hint, children }) {
+  return (
+    <div>
+      <SettingTitle title={label} info={info} as="div" className="mb-1.5" />
+      {children}
+      {hint && <p className="field-hint">{hint}</p>}
+    </div>
+  );
+}
+
+// A number with its unit inside the field at the right, as the phone's
+// NumberSettingField shows its suffix.
+export function UnitInput({ unit, className = "", ...props }) {
+  return (
+    <div className="relative">
+      <input className={`field ${unit ? "pr-16" : ""} ${className}`} {...props} />
+      {unit && (
+        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-sm text-slate-400 dark:text-slate-500">
+          {unit}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// A setting worked out from history unless set by hand: Auto/Manual at the
+// right, and under it what Auto found or the field for your own — as the
+// phone's ZoneSetting. `auto` is the value Auto has, or null; `noAuto` is
+// what to say when it has none.
+export function ModeSetting({ title, info, mode, onMode, auto, unit, input, noAuto = "not enough data yet" }) {
+  return (
+    <SettingRow title={title} info={info}
+      detail={mode === "manual" ? null : `Auto · ${auto != null ? `${auto} ${unit}` : noAuto}`}
+      below={mode === "manual" ? input : null}>
+      <ModeToggle value={mode} onChange={onMode} />
+    </SettingRow>
   );
 }
 

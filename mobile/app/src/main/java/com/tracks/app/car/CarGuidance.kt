@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
  */
 internal class CarGuidance(private val imperial: () -> Boolean) {
 
-    private val icons = HashMap<Pair<String, Boolean?>, CarIcon>()
+    private val icons = HashMap<com.tracks.core.nav.Maneuver, CarIcon>()
 
     /**
      * Everything the car shows for [state], reduced to what a driver would
@@ -71,7 +71,7 @@ internal class CarGuidance(private val imperial: () -> Boolean) {
         return when {
             state.arrived -> MessageInfo.Builder("You have arrived").apply {
                 if (state.destination.isNotEmpty()) setText(state.destination)
-                setImage(icon("arrive", null))
+                setImage(icon(com.tracks.core.nav.Maneuver("arrive")))
             }.build()
             // A new route is on its way: the host's own loading card.
             state.rerouting -> RoutingInfo.Builder().setLoading(true).build()
@@ -162,12 +162,13 @@ internal class CarGuidance(private val imperial: () -> Boolean) {
         val type = maneuverType(m.type, m.exit, m.clockwise)
         return Maneuver.Builder(type)
             .apply { if (needsExit(type)) setRoundaboutExitNumber(m.exit!!.coerceAtLeast(1)) }
-            .setIcon(icon(m.type, m.clockwise))
+            .setIcon(icon(m))
             .build()
     }
 
-    private fun icon(type: String, clockwise: Boolean?): CarIcon = icons.getOrPut(type to clockwise) {
-        CarIcon.Builder(IconCompat.createWithBitmap(ManeuverGlyph.bitmap(type, clockwise, ICON_PX, Color.WHITE))).build()
+    // Keyed by the whole maneuver: a roundabout's drawing changes with its exit and angle.
+    private fun icon(m: com.tracks.core.nav.Maneuver): CarIcon = icons.getOrPut(m) {
+        CarIcon.Builder(IconCompat.createWithBitmap(ManeuverGlyph.bitmap(m, ICON_PX, Color.WHITE))).build()
     }
 
     fun distance(metres: Double): Distance = shown(metres, imperial()).let { Distance.create(it.value, it.unit) }

@@ -750,14 +750,15 @@ reported Connected, so nothing rebuilt it until the process was killed.
   `GarminIntegration` drops the link, and `WatchLink` builds a new one. This
   happens at most once every five minutes, so a watch that always restarts
   cannot cause a reconnect loop.
-- The first failed Explore session in a row rebuilds the link once and lets
-  the new connection's own session retry. The person is told only if that
-  session fails too. This also keeps link failures from counting towards
-  `RETIRE_AFTER_FAILURES`, which replaces the collection.
+- A failed Explore session is asked again once the watch sync is over: the
+  first on the same link, the second on a link rebuilt from nothing, whose
+  own session is the retry. The person is told only when a third fails
+  (`ExploreRetries`). The common case is the first session of a connection,
+  which shares the watch with bonding and the opening sync's file listing.
 - The battery level is cleared when the link goes down, so a stale value is
   no longer shown as current.
 
 **To confirm it:** the sync trace (Settings > Watch > Share sync log) shows
 `watch restarted its session on a live link` when the first case fires, and
-`explore failed; rebuilding the link` for the second. If failures keep coming
+`explore failed; trying again after the watch sync` for the second. If failures keep coming
 with neither line in the trace, the cause is somewhere else.

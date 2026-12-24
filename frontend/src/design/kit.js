@@ -290,6 +290,16 @@ export default function kit({ addComponents, theme }) {
       marginBottom: sp["1"],
     },
     ".dark .field-label": { color: s(400) },
+    // The name of a setting, in Settings: a row's title and the label over a
+    // field alike, so every setting is named one way — the phone's titleSmall
+    // (SettingRow, Labelled in ProfileForms.kt). Larger than .field-label,
+    // which labels the fields of a dialog's form.
+    ".setting-title": {
+      ...type("sm"),
+      fontWeight: w("medium"),
+      color: s(700),
+    },
+    ".dark .setting-title": { color: s(200) },
     // The line under a field that says what it is for, or what is wrong.
     ".field-hint": { ...type("xs"), color: s(500), marginTop: sp["1"] },
     ".dark .field-hint": { color: s(400) },

@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
-import { Section } from "./primitives";
+import { Section, Rows, SettingRow, Badge } from "./primitives";
 import Modal from "../ui/Modal";
 import ConfirmDialog from "../ConfirmDialog";
 import { AdminSetPasswordDialog, ChangeOwnPasswordDialog } from "./PasswordDialogs";
@@ -118,17 +118,12 @@ export default function UserManagementSection() {
       {users === null ? (
         <div className="flex justify-center py-3.5"><div className="spinner" /></div>
       ) : (
-        <div className="space-y-2">
+        <Rows>
           {users.map((u) => {
             const self = u.id === me?.id;
             return (
-              <div key={u.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5">
-                <div className="min-w-0 flex-1">
-                  <span className="text-sm font-medium text-slate-800 dark:text-slate-200">{u.username}</span>
-                  <span className="ml-2 text-xs text-slate-400">{u.name}</span>
-                  {u.is_admin && <span className="ml-2 badge">admin</span>}
-                  {self && <span className="ml-2 text-xs text-slate-400">(you)</span>}
-                </div>
+              <SettingRow key={u.id} detail={self ? `${u.name} · you` : u.name}
+                title={<>{u.username}{u.is_admin && <Badge>admin</Badge>}</>}>
                 {self ? (
                   <button type="button" className="btn btn-tonal btn-sm" onClick={() => setDialog({ kind: "own" })}>
                     Change password
@@ -146,10 +141,10 @@ export default function UserManagementSection() {
                     </button>
                   </>
                 )}
-              </div>
+              </SettingRow>
             );
           })}
-        </div>
+        </Rows>
       )}
       {error && <p className="alert-error">{error}</p>}
       {admin && (

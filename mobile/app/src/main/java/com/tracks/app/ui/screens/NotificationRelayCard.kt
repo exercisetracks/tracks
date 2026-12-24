@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.tracks.app.ui.screens
 
+import com.tracks.app.ui.profile.RowDivider
+import com.tracks.app.ui.profile.SettingRow
+import com.tracks.app.ui.profile.ToggleRow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,105 +102,46 @@ fun NotificationRelayCard(modifier: Modifier = Modifier) {
     ) { callsOn = com.tracks.app.feeds.IncomingCalls.allGranted(context) }
 
     Column(modifier) {
+        // Rows as every other card draws them (profile.SettingRow), so the
+        // four read as settings rather than as four differently set blocks.
         SettingsCard("Notifications on the watch") {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "Skip silent notifications",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    com.tracks.app.ui.components.InfoTip(
-                        com.tracks.app.ui.components.MetricInfo("Skip silent notifications", "Silenced notifications stay on the phone."),
-                    )
-                }
-                TracksSwitch(
-                    checked = skipSilent,
-                    onCheckedChange = {
-                        skipSilent = it
-                        NotificationRelayPreferences.setSkipSilent(context, it)
-                    },
-                )
+            ToggleRow("Skip silent notifications", "Silenced notifications stay on the phone.", skipSilent) {
+                skipSilent = it
+                NotificationRelayPreferences.setSkipSilent(context, it)
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            RowDivider()
 
             // Calls ring on the watch with answer, decline and a reply; the
             // reply declines and texts the caller one of the quick replies.
             // A partial grant reads as off, so the switch asks again for the rest.
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Calls on the watch",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        "Ring the watch as the phone rings, with the caller's name. Replying from it declines the call and texts the caller.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TracksSwitch(
-                    checked = callsOn,
-                    onCheckedChange = { on ->
-                        if (on) askForCalls.launch(com.tracks.app.feeds.IncomingCalls.PERMISSIONS)
-                        else context.startActivity(
-                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                .setData(android.net.Uri.fromParts("package", context.packageName, null))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    },
+            ToggleRow(
+                "Calls on the watch",
+                "Replying from the watch declines the call and texts the caller.",
+                callsOn,
+                detail = "Ring the watch as the phone rings, with the caller's name.",
+            ) { on ->
+                if (on) askForCalls.launch(com.tracks.app.feeds.IncomingCalls.PERMISSIONS)
+                else context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(android.net.Uri.fromParts("package", context.packageName, null))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            RowDivider()
 
-            Text(
-                "Blocked apps",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                blockedSummary(blocked),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TonalButton("Choose apps", onClick = { picking = true })
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Quick replies",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                com.tracks.app.ui.components.InfoTip(
-                    com.tracks.app.ui.components.MetricInfo(
-                        "Quick replies",
-                        "Offered on the watch when you reply to a message. Clear, mute and the app's own buttons are there too.",
-                    ),
-                )
+            SettingRow("Blocked apps", detail = blockedSummary(blocked)) {
+                TonalButton("Choose", onClick = { picking = true }, small = true)
             }
-            Text(
-                repliesSummary(replies),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TonalButton("Edit replies", onClick = { editingReplies = true })
+
+            RowDivider()
+
+            SettingRow(
+                "Quick replies",
+                info = "Offered on the watch when you reply to a message. Clear, mute and the app's own buttons are there too.",
+                detail = repliesSummary(replies),
+            ) { TonalButton("Edit", onClick = { editingReplies = true }, small = true) }
         }
     }
 

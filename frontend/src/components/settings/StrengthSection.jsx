@@ -1,20 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Hawk Fugagli
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Strength equipment section: checkbox list of equipment the user has access to;
-// drives which exercises appear in generated strength plans. Bodyweight is always
-// required and can't be unchecked.
-//
-// Note: this section manages its save status inline (shorter timers) rather than
-// via the shared useSaveStatus hook — kept as-is to preserve exact behavior.
+// Strength: the equipment you have, which decides the exercises a strength
+// session may use — the phone's Strength card (StrengthForm). Bodyweight is
+// always available and can't be unticked.
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { EQUIPMENT_OPTIONS } from "../../lib/equipment";
-import { Section } from "./primitives";
+import { Section, FieldRow, useSaveStatus } from "./primitives";
 
-export default function EquipmentSection({ settings, onSaved }) {
+export default function StrengthSection({ settings, onSaved }) {
   const initial = settings?.equipment_available ?? ["bodyweight", "dumbbell"];
   const [selected, setSelected] = useState(initial);
-  const [status,   setStatus]   = useState(null); // null | "saving" | "saved" | "error"
+  const { status, startSave, markSaved, markError } = useSaveStatus();
 
   useEffect(() => {
     setSelected(settings?.equipment_available ?? ["bodyweight", "dumbbell"]);
@@ -26,21 +23,17 @@ export default function EquipmentSection({ settings, onSaved }) {
       ? selected.filter(v => v !== value)
       : [...selected, value];
     setSelected(next);
-    setStatus("saving");
+    startSave();
     try {
       await api.updateSettings({ equipment_available: next });
       await onSaved();
-      setStatus("saved");
-      setTimeout(() => setStatus(null), 1500);
-    } catch {
-      setStatus("error");
-      setTimeout(() => setStatus(null), 3000);
-    }
+      markSaved();
+    } catch { markError(); }
   }
 
   return (
-    <Section title="Strength Equipment" status={status}
-      info="Select all equipment you have access to. This determines which exercises appear in your generated strength plans.">
+    <Section title="Strength" status={status}>
+      <FieldRow label="Equipment you have" info="Sessions only use what is ticked here.">
       <div className="grid sm:grid-cols-2 gap-2">
         {EQUIPMENT_OPTIONS.map(({ value, label, description }) => {
           const checked  = selected.includes(value);
@@ -67,6 +60,7 @@ export default function EquipmentSection({ settings, onSaved }) {
           );
         })}
       </div>
+      </FieldRow>
     </Section>
   );
 }

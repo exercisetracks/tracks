@@ -49,6 +49,7 @@ import com.tracks.app.ui.profile.PrivacyForm
 import com.tracks.app.ui.profile.ProfileState
 import com.tracks.app.ui.profile.rememberServerMaps
 import com.tracks.app.ui.profile.SetField
+import com.tracks.app.ui.profile.SettingRow
 import com.tracks.app.ui.profile.StrengthForm
 import com.tracks.app.ui.profile.ToggleRow
 import com.tracks.app.ui.profile.TrainingPrefsForm
@@ -136,7 +137,7 @@ fun SettingsScreen(
         // over an empty map would show every field as unset for a frame, and
         // a tap in that frame would write a default over the real value.
         if (profile.loaded) {
-            SettingsCard("Profile") { BodyForm(profile, onSet) }
+            SettingsCard("Profile", MetricInfo("Profile", com.tracks.app.ui.profile.PROFILE_NOTE)) { BodyForm(profile, onSet) }
             SettingsCard("Appearance") { LookForm(profile, onSet) }
             TourAnchor("settings-tutorial") {
                 SettingsCard("Tutorial") {
@@ -187,12 +188,23 @@ fun SettingsScreen(
 
         val serverMaps = rememberServerMaps(container, linked)
         if (profile.loaded) {
-            SettingsCard("Privacy & connectivity") {
+            SettingsCard("Privacy & connectivity", MetricInfo("Privacy & connectivity", com.tracks.app.ui.profile.PRIVACY_NOTE)) {
                 PrivacyForm(profile, onSet, hasDevice, serverMaps) { AiCoachingRow(container, linked) }
             }
         }
 
         SettingsCard("Offline maps") { OfflineMapsSettings(container) }
+
+        TourAnchor("settings-backup") {
+        SettingsCard(
+            "Backup",
+            MetricInfo(
+                "Backup",
+                if (linked) "Your server keeps a copy, so a file backup is optional."
+                else "This phone holds the only copy. Keep an encrypted backup somewhere else.",
+            ),
+        ) { BackupSection(container, linked, onRestored) }
+        }
 
         TourAnchor("settings-server") {
         ServerSection(
@@ -213,17 +225,6 @@ fun SettingsScreen(
             // Vault-locked still counts: /version needs a token, not the vault.
             signedIn = linked && state.session !is SessionState.LoggedOut,
         )
-
-        TourAnchor("settings-backup") {
-        SettingsCard(
-            "Backup",
-            MetricInfo(
-                "Backup",
-                if (linked) "Your server keeps a copy, so a file backup is optional."
-                else "This phone holds the only copy. Keep an encrypted backup somewhere else.",
-            ),
-        ) { BackupSection(container, linked, onRestored) }
-        }
 
         DangerZone(busy = state.busy, linked = linked, onErase = onErase)
 
@@ -266,7 +267,7 @@ internal fun WatchSection(
         MetricInfo("Watch", "Syncs about hourly while in range — no signal needed."),
     ) {
         if (!paired) {
-            ToggleRow("I have a Garmin watch", null, hasDevice, onHasDeviceChange)
+            ToggleRow("I have a Garmin watch", null, hasDevice, onChange = onHasDeviceChange)
             if (!hasDevice) return@SettingsCard
             SectionDivider()
         }
@@ -298,7 +299,9 @@ internal fun WatchSection(
 @Composable
 private fun UnpairRow(name: String, busy: Boolean, onForget: () -> Unit) {
     var confirming by remember { mutableStateOf(false) }
-    DangerButton("Unpair watch", onClick = { confirming = true }, enabled = !busy)
+    SettingRow("Unpair watch", detail = "Stops syncing with $name until it is paired again.") {
+        DangerButton("Unpair", onClick = { confirming = true }, enabled = !busy, small = true)
+    }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
@@ -326,12 +329,10 @@ private fun UnpairRow(name: String, busy: Boolean, onForget: () -> Unit) {
 @Composable
 private fun SyncTraceRow() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    Text(
-        "If syncing keeps failing, this shares a log of recent syncs: what each step did, no data.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    NeutralButton("Share sync log", onClick = {
+    SettingRow(
+        "Sync log",
+        info = "If syncing keeps failing, this shares a log of recent syncs: what each step did, no data.",
+    ) { NeutralButton("Share", small = true, onClick = {
         val file = com.tracks.app.device.SyncTrace.file(context)
         val text = if (file.exists()) file.readText() else "No syncs recorded yet."
         val send = android.content.Intent(android.content.Intent.ACTION_SEND)
@@ -339,7 +340,7 @@ private fun SyncTraceRow() {
             .putExtra(android.content.Intent.EXTRA_SUBJECT, "Tracks watch sync log")
             .putExtra(android.content.Intent.EXTRA_TEXT, text)
         context.startActivity(android.content.Intent.createChooser(send, "Share sync log"))
-    })
+    }) }
 }
 
 /**
@@ -437,19 +438,13 @@ private fun TutorialForm(enabled: Boolean, onEnabled: (Boolean) -> Unit, onResta
     Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
         ToggleRow(
             "Show tutorial tips",
-            "Guided tips appear the first time you open each page.",
+            null,
             enabled,
-            onEnabled,
+            detail = "Guided tips appear the first time you open each page.",
+            onChange = onEnabled,
         )
         SectionDivider()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).padding(end = Tokens.Space.s3)) {
-                com.tracks.app.ui.profile.LabelWithTip(
-                    "Replay the tutorial",
-                    "Start over from the Dashboard and see every page's tips again.",
-                    MaterialTheme.typography.bodyLarge,
-                )
-            }
+        SettingRow("Replay the tutorial", detail = "Start over from the Dashboard and see every page's tips again.") {
             PrimaryButton("Restart", onClick = onRestart, small = true)
         }
     }
@@ -458,8 +453,12 @@ private fun TutorialForm(enabled: Boolean, onEnabled: (Boolean) -> Unit, onResta
 @Composable
 private fun DangerZone(busy: Boolean, linked: Boolean, onErase: () -> Unit) {
     var confirming by remember { mutableStateOf(false) }
-    SettingsCard("Danger zone") {
-        DangerButton("Erase this phone's data", onClick = { confirming = true }, enabled = !busy)
+    SettingsCard("Danger zone", titleColor = MaterialTheme.colorScheme.error) {
+        SettingRow(
+            "Erase this phone's data",
+            detail = "Everything on this phone. " +
+                if (linked) "Your server's copy is kept." else "Without a backup, it cannot be undone.",
+        ) { DangerButton("Erase", onClick = { confirming = true }, enabled = !busy, small = true) }
     }
     if (confirming) {
         // What is lost is said here, at the moment it matters, rather than
@@ -603,7 +602,7 @@ private const val MIN_PASSWORD_LENGTH = 8
 
 /** The rule between subjects inside one card. */
 @Composable
-private fun SectionDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+private fun SectionDivider() = com.tracks.app.ui.profile.RowDivider()
 
 /** A heading for a group of rows inside a card, a step below the card's own title. */
 @Composable
@@ -622,13 +621,18 @@ private fun SubHeading(title: String, info: MetricInfo? = null) {
  * in the card, and the why for anyone who asks.
  */
 @Composable
-internal fun SettingsCard(title: String, info: MetricInfo? = null, content: @Composable () -> Unit) {
+internal fun SettingsCard(
+    title: String,
+    info: MetricInfo? = null,
+    titleColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
+    content: @Composable () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
             Text(
                 title.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = titleColor,
             )
             info?.let { InfoTip(it) }
         }
@@ -651,22 +655,13 @@ internal fun SettingsCard(title: String, info: MetricInfo? = null, content: @Com
 @Composable
 private fun OfflineMapsSettings(container: AppContainer) {
     val packs by container.packs.state.collectAsStateWithLifecycle()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Download on Wi-Fi only", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Saved map areas can be gigabytes. Off, they also download over mobile data.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        com.tracks.app.ui.components.TracksSwitch(
-            checked = packs.settings.wifiOnly,
-            onCheckedChange = { on ->
-                container.packs.setSettings { it.copy(wifiOnly = on) }
-                // Rescheduled under the new network rule.
-                com.tracks.app.map.packs.PackJobs.schedule(container.appContext)
-            },
-        )
+    ToggleRow(
+        "Download on Wi-Fi only",
+        "Saved map areas can be gigabytes. Off, they also download over mobile data.",
+        packs.settings.wifiOnly,
+    ) { on ->
+        container.packs.setSettings { it.copy(wifiOnly = on) }
+        // Rescheduled under the new network rule.
+        com.tracks.app.map.packs.PackJobs.schedule(container.appContext)
     }
 }

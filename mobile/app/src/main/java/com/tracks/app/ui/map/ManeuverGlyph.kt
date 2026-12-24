@@ -27,8 +27,11 @@ object ManeuverGlyph {
      * Draw [type] into the square from (0, 0) to ([size], [size]), its ink
      * centred in the square ([centring]).
      */
-    fun draw(canvas: Canvas, type: String, clockwise: Boolean?, size: Float, color: Int) {
-        val marks = marks(type, clockwise)
+    fun draw(
+        canvas: Canvas, type: String, clockwise: Boolean?, size: Float, color: Int,
+        exit: Int? = null, angle: Int? = null,
+    ) {
+        val marks = marks(type, clockwise, exit, angle)
         val shift = centring(marks)
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
@@ -38,45 +41,62 @@ object ManeuverGlyph {
             strokeJoin = Paint.Join.ROUND
         }
         val fill = Paint(stroke).apply { style = Paint.Style.FILL }
+        // The roads not taken: the same colour, faded, and thinner, so the
+        // way to drive stands out from them however the host tints the icon.
+        val faint = Paint(stroke).apply {
+            alpha = (android.graphics.Color.alpha(color) * FAINT_ALPHA).toInt()
+            strokeWidth = size * FAINT_STROKE
+        }
         fun x(p: Pt) = (p.x + shift.x) * size
         fun y(p: Pt) = (p.y + shift.y) * size
-        for (m in marks) when (m) {
+        // Faint first, so the way taken is drawn over the ring it crosses.
+        for (m in marks.sortedBy { !it.faint }) when (m) {
             is Line -> canvas.drawPath(
                 Path().apply {
                     moveTo(x(m.points[0]), y(m.points[0]))
                     for (p in m.points.drop(1)) lineTo(x(p), y(p))
                 },
-                stroke,
+                if (m.faint) faint else stroke,
             )
-            is Ring -> canvas.drawCircle(x(m.c), y(m.c), m.r * size, if (m.filled) fill else stroke)
+            is Ring -> canvas.drawCircle(x(m.c), y(m.c), m.r * size, if (m.filled) fill else if (m.faint) faint else stroke)
         }
     }
 
     /** [type] on a transparent square bitmap [px] wide, for the car's turn card. */
-    fun bitmap(type: String, clockwise: Boolean?, px: Int, color: Int): Bitmap =
+    fun bitmap(type: String, clockwise: Boolean?, px: Int, color: Int, exit: Int? = null, angle: Int? = null): Bitmap =
         Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also {
-            draw(Canvas(it), type, clockwise, px.toFloat(), color)
+            draw(Canvas(it), type, clockwise, px.toFloat(), color, exit, angle)
         }
+
+    /** [m] as [bitmap] draws it: what keys a cache of drawn arrows. */
+    fun bitmap(m: com.tracks.core.nav.Maneuver, px: Int, color: Int): Bitmap =
+        bitmap(m.type, m.clockwise, px, color, m.exit, m.angle)
 
     /** The stroke's width, as a share of the square. */
     internal const val STROKE = 0.12f
 
+    /** The faded strokes' opacity and width, against the way taken. */
+    private const val FAINT_ALPHA = 0.4f
+    internal const val FAINT_STROKE = 0.07f
+
     internal data class Pt(val x: Float, val y: Float)
 
-    /** One stroke of a glyph, in the unit square: a line through its points, or a circle. */
-    internal sealed interface Mark
-    internal data class Line(val points: List<Pt>) : Mark
-    internal data class Ring(val c: Pt, val r: Float, val filled: Boolean = false) : Mark
+    /**
+     * One stroke of a glyph, in the unit square: a line through its points,
+     * or a circle. A [faint] one is a road not taken.
+     */
+    internal sealed interface Mark { val faint: Boolean }
+    internal data class Line(val points: List<Pt>, override val faint: Boolean = false) : Mark
+    internal data class Ring(val c: Pt, val r: Float, val filled: Boolean = false, override val faint: Boolean = false) : Mark
 
     /**
      * [type] as strokes in the unit square, before centring. Described
      * rather than drawn straight onto the canvas so that [ink] measures the
      * very strokes [draw] makes.
      */
-    internal fun marks(type: String, clockwise: Boolean?): List<Mark> = when {
+    internal fun marks(type: String, clockwise: Boolean?, exit: Int? = null, angle: Int? = null): List<Mark> = when {
         type == "arrive" -> listOf(Ring(Pt(0.5f, 0.5f), 0.3f), Ring(Pt(0.5f, 0.5f), 0.1f, filled = true))
-        type == "roundabout" ->
-            listOf(Ring(Pt(0.5f, 0.55f), 0.2f)) + arrow(if (clockwise == true) -40f else 40f, stemFrom = 0.75f)
+        type == "roundabout" -> roundabout(clockwise == true, exit, angle)
         type.startsWith("u_turn") -> {
             val left = type.endsWith("left")
             val x0 = if (left) 0.7f else 0.3f
@@ -98,6 +118,67 @@ object ManeuverGlyph {
         }
         else -> arrow(angleOf(type))
     }
+
+    /**
+     * A roundabout as the car's own navigation draws one: the ring faint,
+     * the way in from the bottom, round the ring the way traffic goes, and
+     * out at the exit taken, in full; a faint stub for each exit passed on
+     * the way, so "third exit" shows as two stubs and then the road out.
+     *
+     * The exit taken sits at its real angle (BRouter's turn angle, the way
+     * out against the way in). BRouter says only which exit and that angle,
+     * not where the exits passed leave the ring, so those are spaced evenly
+     * between the way in and the way out; and it says nothing of the exits
+     * after the one taken, so none are drawn rather than some invented.
+     * Without an angle the exit is placed by its number, a quarter turn
+     * each, as at a four-way roundabout.
+     *
+     * Positions are in degrees clockwise from the top of the square. Driving
+     * on the right the ring is driven anticlockwise, so from the way in at
+     * the bottom the first exits come on the right; on the left, mirrored.
+     */
+    private fun roundabout(clockwise: Boolean, exit: Int?, angle: Int?): List<Mark> {
+        // Below centre, so an exit straight on keeps its head inside the box.
+        val c = Pt(0.5f, 0.56f)
+        val r = RING
+        val n = (exit ?: 1).coerceIn(1, MAX_EXITS)
+        // How far round the ring the exit is from the way in, 0..360.
+        val turn = angle?.let { if (clockwise) 180f + it else 180f - it }
+            ?: (90f * n).coerceAtMost(315f)
+        // Never at the way in itself: a way back out beside the way in is
+        // drawn at 315, far enough round that the two legs stay apart.
+        val travel = turn.coerceIn(30f, 315f)
+        fun pos(t: Float) = if (clockwise) t - 180f else 180f - t
+        fun at(deg: Float, radius: Float) = Pt(
+            (c.x + radius * sin(Math.toRadians(deg.toDouble()))).toFloat(),
+            (c.y - radius * cos(Math.toRadians(deg.toDouble()))).toFloat(),
+        )
+        val marks = mutableListOf<Mark>(Ring(c, r, faint = true))
+        for (k in 1 until n) {
+            val d = pos(travel * k / n)
+            marks += Line(listOf(at(d, r), at(d, r + STUB)), faint = true)
+        }
+        val out = pos(travel)
+        val arc = (0..ARC_STEPS).map { i -> at(pos(travel * i / ARC_STEPS), r) }
+        marks += Line(listOf(Pt(0.5f, 0.95f)) + arc + at(out, r + EXIT))
+        // The head, turned to point out along the exit.
+        val tip = at(out, r + EXIT + 0.02f)
+        marks += Line(listOf(head(tip, out, -1f), tip, head(tip, out, 1f)))
+        return marks
+    }
+
+    /** One side of an arrowhead at [tip], pointing [deg] clockwise from up. */
+    private fun head(tip: Pt, deg: Float, side: Float): Pt {
+        val a = Math.toRadians((deg + 180f + side * 40f).toDouble())
+        return Pt((tip.x + HEAD * sin(a)).toFloat(), (tip.y - HEAD * cos(a)).toFloat())
+    }
+
+    private const val RING = 0.15f
+    private const val STUB = 0.13f
+    private const val EXIT = 0.21f
+    private const val HEAD = 0.12f
+    private const val ARC_STEPS = 24
+    private const val MAX_EXITS = 8
 
     internal fun angleOf(type: String): Float = when (type) {
         "turn_left" -> -90f
@@ -152,8 +233,8 @@ object ManeuverGlyph {
             l = minOf(l, x - by); t = minOf(t, y - by); r = maxOf(r, x + by); b = maxOf(b, y + by)
         }
         for (m in marks) when (m) {
-            is Line -> m.points.forEach { grow(it.x, it.y, STROKE / 2) }
-            is Ring -> grow(m.c.x, m.c.y, m.r + if (m.filled) 0f else STROKE / 2)
+            is Line -> m.points.forEach { grow(it.x, it.y, (if (m.faint) FAINT_STROKE else STROKE) / 2) }
+            is Ring -> grow(m.c.x, m.c.y, m.r + if (m.filled) 0f else (if (m.faint) FAINT_STROKE else STROKE) / 2)
         }
         return floatArrayOf(l, t, r, b)
     }

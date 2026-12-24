@@ -7,10 +7,12 @@
   MapLibre turns it to the car's bearing. Darker than the route's blue, with
   a white edge and a soft shadow, so it stands out on the line it drives
   along, by day and by night. The point it marks is the drawable's centre.
+  120dp, three times its first size: at 40dp it was too small to find at a
+  glance from the driver's seat.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="40dp"
-    android:height="40dp"
+    android:width="120dp"
+    android:height="120dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
     <path

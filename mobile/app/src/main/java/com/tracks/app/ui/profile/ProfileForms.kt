@@ -40,6 +40,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -146,7 +149,16 @@ fun BodyForm(state: ProfileState, set: SetField) {
     }
 }
 
-/** What biological sex is used for — the web's BodySection says the same. */
+/** What the Privacy & connectivity card is for, behind its "?" as on the web. */
+internal const val PRIVACY_NOTE =
+    "Nothing leaves your hardware unless it is turned on here. Tracks sends no telemetry or analytics."
+
+/** What the Profile card's numbers do, behind its "?" — the web's says the same. */
+internal const val PROFILE_NOTE =
+    "Until you have runs recorded, your weight, height, age and sex set the paces a running plan " +
+        "starts from. After that, your runs do."
+
+/** What biological sex is used for — the web's ProfileSection says the same. */
 internal const val SEX_NOTE =
     "Chooses which anatomy model the muscle diagrams draw, and sets starting run paces. " +
         "Sorry — there are only male and female models for now; a more androgynous one " +
@@ -186,16 +198,15 @@ private fun AgeField(state: ProfileState, set: SetField, modifier: Modifier) {
         val year = birthYearFromAge(text, thisYear)
         if (year != null) set("birth_year", year) else text = shown
     }
-    OutlinedTextField(
+    FieldLabel("Age", true, modifier) { mod -> OutlinedTextField(
         value = text,
         onValueChange = { text = it },
-        label = { Text("Age") },
         singleLine = true,
         isError = text.isNotBlank() && birthYearFromAge(text, thisYear) == null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-        modifier = modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
-    )
+        modifier = mod.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
+    ) }
 }
 
 /**
@@ -207,13 +218,16 @@ private fun AgeField(state: ProfileState, set: SetField, modifier: Modifier) {
  */
 @Composable
 fun ZonesForm(state: ProfileState, set: SetField) {
-    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s4)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
         ZoneSetting(state, set, "max_hr", "Max heart rate", "bpm",
             "Auto uses the highest you have recorded.")
+        RowDivider()
         ZoneSetting(state, set, "threshold_hr", "Threshold heart rate", "bpm",
             "Auto estimates it from your hardest sustained efforts.")
+        RowDivider()
         ZoneSetting(state, set, "ftp", "FTP", "W",
             "Auto estimates it from your best 20-minute power.")
+        RowDivider()
         ZoneSetting(state, set, "css", "Critical swim speed", "s / 100 m",
             "Auto estimates it from your swims.")
     }
@@ -226,11 +240,13 @@ fun ZonesForm(state: ProfileState, set: SetField) {
  */
 @Composable
 fun GoalsForm(state: ProfileState, set: SetField) {
-    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s4)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
         ZoneSetting(state, set, "step_goal", "Steps", "a day",
             "Auto: your usual day plus a little, between 5,000 and 12,000.")
+        RowDivider()
         ZoneSetting(state, set, "intensity_goal", "Intensity minutes", "a week",
             "Auto: at least the WHO's 150 a week, rising with what you do, up to 300.")
+        RowDivider()
         ZoneSetting(state, set, "floors_goal", "Floors climbed", "a day",
             "Auto: your usual day plus a little, between 5 and 20.")
     }
@@ -253,7 +269,7 @@ private fun ZoneSetting(
             )
         }
         if (manual) {
-            NumberSettingField(label, unit, state.num("${key}_manual")) { set("${key}_manual", it) }
+            NumberSettingField(label, unit, state.num("${key}_manual"), showLabel = false) { set("${key}_manual", it) }
         } else {
             // CSS has no local estimate yet (only the server's), so it says
             // where the value comes from rather than "not enough data".
@@ -437,14 +453,11 @@ fun PrivacyForm(
     serverMaps: ServerMaps? = null,
     aiRow: @Composable () -> Unit,
 ) {
+    // The card's "?" says what this card is for (PRIVACY_NOTE), as the web's does.
     Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
-        Text(
-            "Nothing leaves your hardware unless it is turned on here. Tracks sends no telemetry or analytics.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         aiRow()
         if (hasDevice) {
+            RowDivider()
             val agps = state.bool("agps_enabled", false)
             ConnectivityRow(
                 "Satellite pre-fetch",
@@ -455,6 +468,7 @@ fun PrivacyForm(
                 panel = if (agps) ({ AgpsOptions(state, set) }) else null,
             )
         }
+        RowDivider()
         val map = state.bool("map_enabled", false)
         if (serverMaps != null) {
             // A member's: the server's maps are its admin's to turn on, and the
@@ -490,6 +504,7 @@ fun PrivacyForm(
                 )
             },
         )
+        RowDivider()
         // Off until chosen, as the gate reads it (WeatherLocationSync.enabled).
         val weather = state.bool("weather_enabled", false)
         ConnectivityRow(
@@ -508,6 +523,7 @@ fun PrivacyForm(
                 )
             },
         )
+        RowDivider()
         val fire = state.bool("wildfire_enabled", false)
         ConnectivityRow(
             "Live wildfire & smoke",
@@ -622,7 +638,7 @@ fun ConnectivityRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = Tokens.Space.s2)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium)
+                Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = toneColor(tone))
             }
             if (checked != null) TracksSwitch(checked = checked, onCheckedChange = onChange)
@@ -655,7 +671,12 @@ fun Labelled(label: String, note: String? = null, modifier: Modifier = Modifier,
     }
 }
 
-/** The web's segmented button row: one bordered strip, the chosen option filled. */
+/**
+ * The web's segmented control (kit.js `.segmented`): a tinted track, the
+ * chosen option lifted out of it in the accent container — the same fill a
+ * picked BarPill or chip has. It was a bordered strip with the choice in solid
+ * primary, which read as a row of buttons and looked like no other control.
+ */
 @Composable
 fun SegmentedChoice(
     options: List<Pair<String, String>>,
@@ -663,49 +684,93 @@ fun SegmentedChoice(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(Tokens.Radius.lg)
     Row(
         modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape),
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(Tokens.Radius.xl))
+            .padding(Tokens.Space.s1),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s1),
     ) {
-        options.forEachIndexed { i, (value, label) ->
+        options.forEach { (value, label) ->
             val on = value == selected
             Box(
                 Modifier
                     .weight(1f)
                     .background(
-                        if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        when (i) {
-                            0 -> RoundedCornerShape(topStart = Tokens.Radius.lg, bottomStart = Tokens.Radius.lg)
-                            options.lastIndex -> RoundedCornerShape(topEnd = Tokens.Radius.lg, bottomEnd = Tokens.Radius.lg)
-                            else -> RoundedCornerShape(0.dp)
-                        },
+                        if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        RoundedCornerShape(Tokens.Radius.lg),
                     )
                     .clickable { onSelect(value) }
-                    .padding(vertical = Tokens.Space.s2),
+                    .padding(vertical = Tokens.Space.s1_5),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
-                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
     }
 }
 
+/**
+ * One setting as a row, the web's SettingRow (components/settings/
+ * primitives.jsx): its name with a "?" for the why, an optional line under it
+ * tinted by [tone], and its control at the right. Every row in Settings is
+ * drawn by this, so a name is always the same size and weight.
+ */
 @Composable
-fun ToggleRow(title: String, body: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SettingRow(
+    title: String,
+    info: String? = null,
+    detail: String? = null,
+    tone: Tone = Tone.Off,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) },
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f).padding(end = Tokens.Space.s3)) {
-            LabelWithTip(title, body, MaterialTheme.typography.bodyLarge)
+        Column(Modifier.weight(1f).padding(end = Tokens.Space.s3)) {
+            LabelWithTip(title, info, MaterialTheme.typography.titleSmall)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = toneColor(tone)) }
         }
+        trailing?.invoke()
+    }
+}
+
+/**
+ * A status — Up to date, 1.12.0 available — as the web's Badge draws it: a
+ * small tinted pill, never shaped like a button, so it is not taken for one.
+ * [accent] is the accent container; otherwise a neutral tint.
+ */
+@Composable
+fun SettingBadge(text: String, accent: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Medium,
+        color = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .background(
+                if (accent) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                RoundedCornerShape(Tokens.Radius.full),
+            )
+            .padding(horizontal = Tokens.Space.s2, vertical = Tokens.Space.s0_5),
+    )
+}
+
+/** The hairline between the rows of one card — the web's `Rows`. */
+@Composable
+fun RowDivider() = androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+@Composable
+fun ToggleRow(title: String, body: String?, checked: Boolean, detail: String? = null, onChange: (Boolean) -> Unit) {
+    SettingRow(title, info = body, detail = detail, onClick = { onChange(!checked) }) {
         TracksSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
@@ -744,21 +809,42 @@ fun ChoiceCard(title: String, body: String, selected: Boolean, onClick: () -> Un
     }
 }
 
+/**
+ * A setting's field, its name above it as the web's FieldRow has it. The
+ * name was Material's floating label, which sat inside the box until the
+ * field was used and then shrank into its border — the one control on the
+ * screen whose name moved, and unlike the segmented choices beside it.
+ * [showLabel] false is for a field under a row that already names it.
+ */
+@Composable
+private fun FieldLabel(label: String, showLabel: Boolean, modifier: Modifier, field: @Composable (Modifier) -> Unit) {
+    // The field carries its name for accessibility, as the floating label
+    // did, and the name above is hidden from it so it is not read twice.
+    val named = Modifier.semantics { contentDescription = label }
+    if (!showLabel) {
+        field(modifier.then(named))
+        return
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.Space.s1_5)) {
+        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.clearAndSetSemantics {})
+        field(named)
+    }
+}
+
 /** A text setting that writes when focus leaves or Done is pressed — not per keystroke. */
 @Composable
-fun TextSettingField(label: String, value: String?, onCommit: (String?) -> Unit) {
+fun TextSettingField(label: String, value: String?, showLabel: Boolean = true, onCommit: (String?) -> Unit) {
     var text by remember(value) { mutableStateOf(value.orEmpty()) }
     val focus = LocalFocusManager.current
     fun commit() { if (text != value.orEmpty()) onCommit(text.trim().ifEmpty { null }) }
-    OutlinedTextField(
+    FieldLabel(label, showLabel, Modifier) { mod -> OutlinedTextField(
         value = text,
         onValueChange = { text = it },
-        label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
-    )
+        modifier = mod.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
+    ) }
 }
 
 /** A number setting; blank means "not set". Written on commit, like [TextSettingField]. */
@@ -768,6 +854,7 @@ fun NumberSettingField(
     suffix: String,
     value: Double?,
     modifier: Modifier = Modifier,
+    showLabel: Boolean = true,
     onCommit: (Double?) -> Unit,
 ) {
     val shown = value?.let { formatNumber(it) }.orEmpty()
@@ -778,17 +865,16 @@ fun NumberSettingField(
         val parsed = text.trim().replace(',', '.').toDoubleOrNull()
         if (text.isBlank() || parsed != null) onCommit(parsed)
     }
-    OutlinedTextField(
+    FieldLabel(label, showLabel, modifier) { mod -> OutlinedTextField(
         value = text,
         onValueChange = { text = it },
-        label = { Text(label) },
         suffix = { Text(suffix) },
         singleLine = true,
         isError = text.isNotBlank() && text.trim().replace(',', '.').toDoubleOrNull() == null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-        modifier = modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
-    )
+        modifier = mod.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
+    ) }
 }
 
 internal fun formatNumber(v: Double): String =

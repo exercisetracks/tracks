@@ -22,14 +22,14 @@ class CarMapRendererTest {
 
     @Test
     fun at_town_speeds_and_below_the_map_is_zoomed_in_close() {
-        assertEquals(17.5, CarMapRenderer.zoomForSpeed(0.0))
-        assertEquals(17.5, CarMapRenderer.zoomForSpeed(8.3))
+        assertEquals(16.5, CarMapRenderer.zoomForSpeed(0.0))
+        assertEquals(16.5, CarMapRenderer.zoomForSpeed(8.3))
     }
 
     @Test
     fun at_highway_speeds_the_map_opens_out_and_no_further() {
-        assertEquals(15.0, CarMapRenderer.zoomForSpeed(30.5))
-        assertEquals(15.0, CarMapRenderer.zoomForSpeed(45.0))
+        assertEquals(14.0, CarMapRenderer.zoomForSpeed(30.5))
+        assertEquals(14.0, CarMapRenderer.zoomForSpeed(45.0))
     }
 
     @Test

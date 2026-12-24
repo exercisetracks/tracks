@@ -221,6 +221,19 @@ class TestUpdateSettings:
         resp = client.patch("/users/me/settings", json={"ftp_manual": 0})
         assert resp.status_code == 422
 
+    def test_a_manual_swim_speed_is_saved_and_read_back(self, client, user):
+        """The web's Critical swim speed row writes these, as the phone's
+        sync always has; before, the REST schema dropped them silently."""
+        resp = client.patch("/users/me/settings", json={"css_mode": "manual", "css_manual": 95.0})
+        assert resp.status_code == 200
+        assert resp.json()["css_mode"] == "manual"
+        assert resp.json()["css_manual"] == 95.0
+
+    def test_a_swim_speed_faster_than_any_record_is_refused(self, client, user):
+        """Seconds per 100 m: 10 is a typo, not a swimmer."""
+        resp = client.patch("/users/me/settings", json={"css_manual": 10})
+        assert resp.status_code == 422
+
     def test_invalid_max_hr_mode_rejected(self, client, user):
         resp = client.patch("/users/me/settings", json={"max_hr_mode": "guess"})
         assert resp.status_code == 422

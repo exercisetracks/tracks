@@ -5,6 +5,9 @@ package com.tracks.app.ui.screens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -60,8 +63,11 @@ class WatchSectionTest {
     fun a_paired_watch_shows_unpair_instead_of_the_switch() {
         show(pairedName = "fenix 6X Pro")
         compose.onAllNodesWithText("I have a Garmin watch").assertCountEquals(0)
-        compose.onNodeWithText("Unpair watch").performClick()
+        compose.onNodeWithText("Unpair watch").assertExists()
+        // The row's button, then the dialog's: the same word, so the second
+        // is told apart by the dialog it sits in.
         compose.onNodeWithText("Unpair").performClick()
+        compose.onNode(hasText("Unpair") and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
         assertEquals(1, forgotten)
     }
