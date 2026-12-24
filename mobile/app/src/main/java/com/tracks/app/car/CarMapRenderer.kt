@@ -170,6 +170,7 @@ internal class CarMapRenderer(
     private var presentation: Presentation? = null
     private var root: FrameLayout? = null
     private var attribution: TextView? = null
+    private var recentre: TextView? = null
     private var mapView: MapView? = null
     private var map: MapLibreMap? = null
     private var style: Style? = null
@@ -256,9 +257,11 @@ internal class CarMapRenderer(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, ATTRIBUTION_SP)
             setPadding(dp(ctx, 4), dp(ctx, 1), dp(ctx, 4), dp(ctx, 1))
         }
+        val back = if (tapsReachMap) recentreButton(ctx) else null
         val frame = FrameLayout(ctx).apply {
             addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(label, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+            back?.let { addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)) }
         }
         val shown = runCatching { show(vd, frame) }.onFailure { Log.w(TAG, "could not show the map on the car's display", it) }.isSuccess
         if (!shown) {
@@ -271,6 +274,8 @@ internal class CarMapRenderer(
         v.onResume()
         root = frame
         attribution = label
+        recentre = back
+        placeRecentre()
         mapView = v
         placeAttribution()
         v.getMapAsync { m ->
@@ -308,6 +313,70 @@ internal class CarMapRenderer(
     override fun onVisibleAreaChanged(visibleArea: Rect) {
         visible = Rect(visibleArea)
         placeAttribution()
+        placeRecentre()
+    }
+
+    // ── Re-centre, on the map ────────────────────────────────────────────────
+
+    /**
+     * Whether a tap on the map reaches the app (SurfaceCallback.onClick,
+     * car API 5). Where it does, re-centring is a button drawn at the foot
+     * of the map that is there only while the map has been moved away from
+     * the car, as in the phone's own navigation: the driver who never pans
+     * never sees it, and the column of buttons stays the three that are
+     * always wanted. Where taps do not arrive, it stays in that column.
+     * Before the host's handshake has set a level, the library throws
+     * rather than answer; that counts as no taps, so the button stays in
+     * the column, where it always works.
+     */
+    val tapsReachMap: Boolean =
+        runCatching { carContext.carAppApiLevel >= 5 }.getOrDefault(false)
+
+    private fun recentreButton(ctx: android.content.Context) = TextView(ctx).apply {
+        text = "Re-centre"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, RECENTRE_SP)
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setTextColor(android.graphics.Color.WHITE)
+        val target = androidx.core.content.ContextCompat.getDrawable(ctx, com.tracks.app.R.drawable.ic_car_recenter)
+        target?.setBounds(0, 0, dp(ctx, 22), dp(ctx, 22))
+        setCompoundDrawables(target, null, null, null)
+        compoundDrawablePadding = dp(ctx, 8)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(ctx, 18), dp(ctx, 10), dp(ctx, 20), dp(ctx, 10))
+        // The route's dark blue, as the arrow: one colour for "this is you".
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(ctx, 28).toFloat()
+            setColor(0xFF1E3A8A.toInt())
+        }
+        elevation = dp(ctx, 4).toFloat()
+        visibility = android.view.View.GONE
+    }
+
+    /** Above the bottom of what the host leaves visible, in the middle of it, shown only once panned. */
+    private fun placeRecentre() {
+        val b = recentre ?: return
+        b.visibility = if (following) android.view.View.GONE else android.view.View.VISIBLE
+        val area = visible ?: return
+        val lp = b.layoutParams as? FrameLayout.LayoutParams ?: return
+        val inset = dp(b.context, 16)
+        val bottom = (surfaceH - area.bottom).coerceAtLeast(0) + inset
+        // Centred in the visible area, which a turn card may push to one side.
+        val w = root?.width ?: 0
+        val shift = if (w > 0) (area.left + area.right) / 2 - w / 2 else 0
+        if (lp.bottomMargin == bottom && lp.leftMargin == maxOf(0, shift * 2) && lp.rightMargin == maxOf(0, -shift * 2)) return
+        lp.bottomMargin = bottom
+        lp.leftMargin = maxOf(0, shift * 2)
+        lp.rightMargin = maxOf(0, -shift * 2)
+        b.layoutParams = lp
+    }
+
+    /** A tap on the map (car API 5): the re-centre button, if it is up and under the tap. */
+    override fun onClick(x: Float, y: Float) {
+        val b = recentre ?: return
+        if (b.visibility != android.view.View.VISIBLE) return
+        // A finger is wider than the button's edge; a little slack round it.
+        val slack = dp(b.context, 12)
+        if (x >= b.left - slack && x <= b.right + slack && y >= b.top - slack && y <= b.bottom + slack) recenter()
     }
 
     override fun onStableAreaChanged(stableArea: Rect) {
@@ -513,6 +582,7 @@ internal class CarMapRenderer(
         view = next(shownView, route = navigator.state.value != null)
         prefs.edit().putString(KEY_VIEW, view.name).apply()
         following = true
+        placeRecentre()
         applyCamera(animate = true)
         onCameraChanged()
     }
@@ -520,6 +590,7 @@ internal class CarMapRenderer(
     /** Back to the view, at the zoom kept for it. */
     fun recenter() {
         following = true
+        placeRecentre()
         applyCamera(animate = true)
         onCameraChanged()
     }
@@ -533,6 +604,7 @@ internal class CarMapRenderer(
         if (!following) return
         following = false
         map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.cameraMode = CameraMode.NONE
+        placeRecentre()
         onCameraChanged()
     }
 
@@ -868,6 +940,7 @@ internal class CarMapRenderer(
         private const val KEY_VIEW = "view"
         /** Each view's zoom offset, by the view's name. */
         private const val KEY_ZOOM = "zoom_"
+        private const val RECENTRE_SP = 16f
         private const val MIN_ZOOM = 3.0
         /** The overview never closes in further than this, however short the route left. */
         private const val OVERVIEW_MAX_ZOOM = 17.0
@@ -964,14 +1037,16 @@ internal class CarMapRenderer(
         }
 
         /**
-         * The following zoom for a speed: 17.5 up to town speeds
-         * (30 km/h), 15 from highway speeds (110 km/h), straight between.
+         * The following zoom for a speed: 16.5 up to town speeds
+         * (30 km/h), 14 from highway speeds (110 km/h), straight between.
+         * A level further out than it was (17.5 and 15), which showed too
+         * little of the road ahead; the zoom buttons still move it either way.
          */
         fun zoomForSpeed(mps: Double): Double {
             val slow = 8.3
             val fast = 30.5
             val t = ((mps - slow) / (fast - slow)).coerceIn(0.0, 1.0)
-            return 17.5 - t * 2.5
+            return 16.5 - t * 2.5
         }
 
         /**

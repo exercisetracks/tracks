@@ -68,12 +68,12 @@ internal class CarMapScreen(
     override fun onGetTemplate(): Template {
         val st = navigator.state.value
         val builder = NavigationTemplate.Builder()
-            .setActionStrip(actionStrip(st))
             .setMapActionStrip(mapActionStrip())
-            // The host draws its own pan controls and sends the drags to the
-            // renderer; entering pan mode means the driver wants to look
-            // around, so the map stops following at once.
+            // A host that enters its own pan mode (by a gesture, without a
+            // pan button) says so: the driver wants to look around, so the
+            // map stops following at once.
             .setPanModeListener { on -> renderer.onPanMode(on) }
+        builder.setActionStrip(actionStrip(st))
         if (st != null) {
             builder.setNavigationInfo(guidance.navigationInfo(st))
             if (!st.arrived) guidance.destinationEstimate(st)?.let(builder::setDestinationTravelEstimate)
@@ -116,32 +116,54 @@ internal class CarMapScreen(
         }
     }
 
-    /** The view button, and End while there is a trip ("Done" once arrived). */
-    private fun actionStrip(st: Navigator.State?): ActionStrip = ActionStrip.Builder().apply {
-        if (st == null && !renderer.permitted()) {
-            addAction(Action.Builder().setTitle("Allow").setOnClickListener { askForLocation() }.build())
+    /**
+     * End while there is a trip ("Done" once arrived), and Allow while
+     * location is not. Often neither: the view button that used to fill
+     * the strip now stands with the zoom buttons. NavigationTemplate will
+     * not build without a strip, and the library refuses an empty one, so
+     * then it holds only the app's icon, which does nothing when tapped.
+     */
+    private fun actionStrip(st: Navigator.State?): ActionStrip {
+        val actions = buildList {
+            if (st == null && !renderer.permitted()) {
+                add(Action.Builder().setTitle("Allow").setOnClickListener { askForLocation() }.build())
+            }
+            if (st != null) {
+                add(
+                    Action.Builder()
+                        .setTitle(if (st.arrived) "Done" else "End")
+                        .setOnClickListener { navigator.end() }
+                        .build(),
+                )
+            }
         }
-        // The button shows the view a tap turns to, as the phone's map
-        // button does: heading up, north up, the whole route while there is
-        // one, and round again (CarMapRenderer.cycleView).
-        val next = CarMapRenderer.next(renderer.shownView, route = st != null)
-        addAction(iconAction(viewIcon(next)) { renderer.cycleView() })
-        if (st != null) {
-            addAction(
-                Action.Builder()
-                    .setTitle(if (st.arrived) "Done" else "End")
-                    .setOnClickListener { navigator.end() }
-                    .build(),
-            )
-        }
-    }.build()
+        if (actions.isEmpty()) return ActionStrip.Builder().addAction(Action.APP_ICON).build()
+        return ActionStrip.Builder().apply { actions.forEach(::addAction) }.build()
+    }
 
-    /** Along the map's edge: recentre once panned away, the zoom pair, and the host's pan. */
+    /**
+     * The column at the map's edge: zoom in, zoom out, and the view. Three,
+     * so it stands as one column on a short screen too: with four (re-centre
+     * and the host's pan button as well) a short screen split it into two
+     * columns, one of them the pan button, which looks like a menu.
+     *
+     * There is no pan button: on a touch screen the map is dragged, and the
+     * drags arrive by themselves (CarMapRenderer.onScroll). A car worked
+     * only by a rotary knob cannot pan, and so never needs re-centring.
+     * Re-centring is a button at the foot of the map while it is panned
+     * (CarMapRenderer.tapsReachMap); a host too old to pass taps on keeps it
+     * here instead, first, where the eye finds it.
+     *
+     * The view button shows the view a tap turns to, as the phone's map
+     * button does: heading up, north up, the whole route while there is one,
+     * and round again (CarMapRenderer.cycleView).
+     */
     private fun mapActionStrip(): ActionStrip = ActionStrip.Builder().apply {
-        if (!renderer.following) addAction(iconAction(R.drawable.ic_car_recenter) { renderer.recenter() })
+        if (!renderer.following && !renderer.tapsReachMap) addAction(iconAction(R.drawable.ic_car_recenter) { renderer.recenter() })
         addAction(iconAction(R.drawable.ic_car_zoom_in) { renderer.zoomBy(1.0) })
         addAction(iconAction(R.drawable.ic_car_zoom_out) { renderer.zoomBy(-1.0) })
-        addAction(Action.PAN)
+        val next = CarMapRenderer.next(renderer.shownView, route = navigator.state.value != null)
+        addAction(iconAction(viewIcon(next)) { renderer.cycleView() })
     }.build()
 
     @DrawableRes
