@@ -76,9 +76,9 @@ class NavigationService : Service() {
     private var cues: RunCues? = null
     private var listening = false
     private var foreground = false
-    private val arrows = HashMap<Pair<String, Boolean?>, android.graphics.Bitmap>()
-    private fun arrow(type: String, clockwise: Boolean?) = arrows.getOrPut(type to clockwise) {
-        ManeuverGlyph.bitmap(type, clockwise, CAR_ICON_PX, android.graphics.Color.WHITE)
+    private val arrows = HashMap<com.tracks.core.nav.Maneuver, android.graphics.Bitmap>()
+    private fun arrow(m: com.tracks.core.nav.Maneuver) = arrows.getOrPut(m) {
+        ManeuverGlyph.bitmap(m, CAR_ICON_PX, android.graphics.Color.WHITE)
     }
 
     /** What the notification last showed; a fix that changes none of it posts nothing. */
@@ -268,7 +268,7 @@ class NavigationService : Service() {
                 if (st != null && g != null && step != null && !st.arrived && !g.offRoute) {
                     setContentTitle(DirectionsWords.stepText(step, st.destination))
                     setContentText(DirectionsWords.leg(g.toStepM))
-                    setLargeIcon(arrow(step.maneuver.type, step.maneuver.clockwise))
+                    setLargeIcon(arrow(step.maneuver))
                 } else {
                     setContentTitle(title)
                     text?.let(::setContentText)

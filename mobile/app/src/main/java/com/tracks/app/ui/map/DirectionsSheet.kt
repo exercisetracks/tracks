@@ -517,7 +517,7 @@ fun ManeuverIcon(step: RouteStep, size: Dp, color: Color, modifier: Modifier = M
     val argb = color.toArgb()
     Canvas(modifier.size(size)) {
         drawIntoCanvas {
-            ManeuverGlyph.draw(it.nativeCanvas, step.maneuver.type, step.maneuver.clockwise, this.size.width, argb)
+            step.maneuver.let { m -> ManeuverGlyph.draw(it.nativeCanvas, m.type, m.clockwise, this.size.width, argb, m.exit, m.angle) }
         }
     }
 }
