@@ -15,7 +15,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,11 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.tracks.app.MainViewModel
 import com.tracks.app.MusicUiState
-import com.tracks.app.ui.components.ButtonRow
 import com.tracks.app.ui.components.DangerButton
 import com.tracks.app.ui.components.MetricInfo
 import com.tracks.app.ui.components.NeutralButton
-import com.tracks.app.ui.components.PasswordField
 import com.tracks.app.ui.components.PrimaryButton
 import com.tracks.app.ui.components.TonalButton
 import com.tracks.app.ui.screens.SettingsCard
@@ -87,15 +84,26 @@ fun MusicSettings(vm: MainViewModel, music: MusicUiState) {
 
 /**
  * The account, or the way to one. Shared with onboarding's music step, so the
- * two sign in the same way.
+ * two sign in the same way. Settings keeps a "Connect server" button that
+ * opens the form in a window, because the card stays short; onboarding,
+ * whose whole screen is this question, shows the form [inline].
  */
 @Composable
-internal fun MusicServerRow(music: MusicUiState, vm: MainViewModel) {
+internal fun MusicServerRow(music: MusicUiState, vm: MainViewModel, inline: Boolean = false) {
     var connecting by rememberSaveable { mutableStateOf(false) }
-    if (music.server?.configured == true) {
-        MusicAccountRow(music.server?.username.orEmpty(), music.server?.url, music.busy) { vm.disconnectMusicServer() }
-    } else {
-        PrimaryButton("Connect server", onClick = { connecting = true }, modifier = Modifier.fillMaxWidth())
+    when {
+        music.server?.configured == true ->
+            MusicAccountRow(music.server?.username.orEmpty(), music.server?.url, music.busy) { vm.disconnectMusicServer() }
+        inline -> MusicServerConnectSteps(
+            music,
+            onSearch = vm::searchLanForMusicServer,
+            onFind = vm::findMusicServer,
+            onLogIn = vm::logInMusicServer,
+            onDone = {},
+            showTitle = false,
+            onCancel = null,
+        )
+        else -> PrimaryButton("Connect server", onClick = { connecting = true }, modifier = Modifier.fillMaxWidth())
     }
     if (connecting) {
         MusicServerConnectDialog(
@@ -134,15 +142,16 @@ internal fun hostOf(url: String?): String =
     url.orEmpty().substringAfter("://").substringBefore('/').ifBlank { url.orEmpty() }
 
 /**
- * Connecting a music server, one question at a time: where is it, then — once
- * something there has answered as a music server — who are you.
+ * Connecting a music server, the way the Tracks server connects
+ * ([com.tracks.app.ui.screens.ServerConnectForm]): the address, and once
+ * something there has answered as a music server, the login appears beneath it.
  *
  * It replaced a form that asked for the address, username and password at
- * once, with a network search wedged between them. Credentials typed for an
- * address nothing was listening on were the commonest dead end; here the login
- * is not asked for until there is something to log in to. A server the
- * network search turns up has already answered, so it goes straight to the
- * login.
+ * once, with a network search wedged between them, and then a two-page
+ * dialog. Credentials typed for an address nothing was listening on were the
+ * commonest dead end; here the login is not asked for until there is
+ * something to log in to. A server the network search turns up has already
+ * answered, so its login appears at once.
  */
 @Composable
 internal fun MusicServerConnectDialog(
@@ -166,8 +175,9 @@ internal fun MusicServerConnectDialog(
 }
 
 /**
- * The dialog's contents, apart from its window — so they can be tested: a text
- * field inside a dialog window never settles under Robolectric.
+ * The form, apart from its window — so onboarding can show it inline, and so
+ * it can be tested: a text field inside a dialog window never settles under
+ * Robolectric. [onCancel] null leaves out the Cancel a window needs.
  */
 @Composable
 internal fun MusicServerConnectSteps(
@@ -177,80 +187,58 @@ internal fun MusicServerConnectSteps(
     onLogIn: (String, String, String, (String?) -> Unit) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
+    onCancel: (() -> Unit)? = onDone,
 ) {
     var url by rememberSaveable { mutableStateOf("") }
     var found by rememberSaveable { mutableStateOf<String?>(null) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    // A search result from before this dialog opened is not an answer to it.
+    var findError by remember { mutableStateOf<String?>(null) }
+    var loginError by remember { mutableStateOf<String?>(null) }
+    // A search result from before this form opened is not an answer to it.
     val foundBefore = remember { music.foundServer }
     LaunchedEffect(music.foundServer) {
         val hit = music.foundServer
-        if (hit != null && hit != foundBefore) { url = hit; found = hit; error = null }
+        if (hit != null && hit != foundBefore) { url = hit; found = hit; findError = null }
     }
     val busy = music.busy
     val server = found
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
-        Text(
-            if (server == null) "Connect music server" else "Sign in",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.Space.s4)) {
+        if (showTitle) {
+            Text("Connect music server", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+        }
+        com.tracks.app.ui.screens.ServerAddressField(
+            value = url,
+            // A new address has not answered: its login goes until it does.
+            onValueChange = { url = it; found = null; findError = null; loginError = null },
+            placeholder = "music.example.com or 10.0.0.5",
+            hint = "http/https and the usual ports are tried for you.",
+            checking = busy && server == null,
+            found = server?.let { "Found a music server at ${hostOf(it)}" },
+            error = findError,
+            scan = music.scan,
+            enabled = !busy,
+            onSubmit = { onFind(url) { hit, why -> found = hit; findError = why } },
+            onSearch = onSearch,
         )
-        if (server == null) {
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it; error = null },
-                label = { Text("Server address") },
-                placeholder = { Text("music.example.com or 10.0.0.5") },
-                supportingText = { Text("http/https and the usual ports are tried for you") },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            TonalButton(
-                if (music.scan != null) "Stop searching" else "Find it on my network",
-                onClick = onSearch,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !busy,
-            )
-            music.scan?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else {
-            Text(
-                "Found a music server at ${hostOf(server)}. Sign in with your account on it.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it; error = null },
-                label = { Text("Username") },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            PasswordField(value = password, onValueChange = { password = it; error = null }, modifier = Modifier.fillMaxWidth())
-        }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        ButtonRow {
-            if (server == null) {
-                NeutralButton("Cancel", onClick = onDone, enabled = !busy)
-                PrimaryButton(
-                    if (busy) "Looking…" else "Next",
-                    onClick = { onFind(url) { hit, why -> found = hit; error = why } },
-                    enabled = !busy && url.isNotBlank(),
-                )
-            } else {
-                // Back to the address, keeping what was typed there.
-                NeutralButton("Back", onClick = { found = null; error = null }, enabled = !busy)
-                PrimaryButton(
-                    if (busy) "Signing in…" else "Log in",
-                    onClick = { onLogIn(server, username, password) { why -> if (why == null) onDone() else error = why } },
-                    enabled = !busy && username.isNotBlank() && password.isNotBlank(),
-                )
-            }
-        }
+        com.tracks.app.ui.screens.SignInFields(
+            visible = server != null,
+            username = username,
+            onUsername = { username = it; loginError = null },
+            password = password,
+            onPassword = { password = it; loginError = null },
+            note = "Sign in with your account on it.",
+            action = if (busy) "Signing in…" else "Log in",
+            busy = busy,
+            error = loginError,
+            onSubmit = {
+                val at = server ?: return@SignInFields
+                onLogIn(at, username, password) { why -> if (why == null) onDone() else loginError = why }
+            },
+        )
+        onCancel?.let { NeutralButton("Cancel", onClick = it, enabled = !busy, modifier = Modifier.fillMaxWidth()) }
     }
 }
 
@@ -459,11 +447,10 @@ private fun SingleSongs(music: MusicUiState, vm: MainViewModel) {
                 }
             }
         }
-        OutlinedTextField(
+        com.tracks.app.ui.components.TracksTextField(
             value = query,
             onValueChange = { query = it; vm.searchWatchSongs(it) },
-            label = { Text("Find a song") },
-            singleLine = true,
+            label = "Find a song",
             modifier = Modifier.fillMaxWidth(),
         )
         if (music.searching) CircularProgressIndicator(Modifier.padding(4.dp))

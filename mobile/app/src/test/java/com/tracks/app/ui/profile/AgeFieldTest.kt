@@ -61,7 +61,7 @@ class AgeFieldTest {
         }
     }
 
-    private fun ageField() = compose.onNode(hasSetTextAction() and hasContentDescription("Age"))
+    private fun ageField() = compose.onNode(hasSetTextAction() and hasText("Age"))
 
     @Test
     fun an_age_and_its_birth_year_round_trip_and_age_a_year_later_on_their_own() {

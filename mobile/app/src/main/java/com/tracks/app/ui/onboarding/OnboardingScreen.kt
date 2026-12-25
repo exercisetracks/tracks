@@ -3,11 +3,16 @@
 package com.tracks.app.ui.onboarding
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.tracks.app.ui.profile.RowDivider
+import com.tracks.app.ui.profile.SettingBadge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,8 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -203,16 +205,20 @@ fun OnboardingScreen(
     Surface(Modifier.fillMaxSize()) {
         // Edge-to-edge: without this the progress bar and title sat under the
         // status bar, and the last button under the gesture bar.
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            LinearProgressIndicator(
-                progress = { (path.indexOf(step).coerceAtLeast(0) + 1f) / path.size },
-                modifier = Modifier.fillMaxWidth(),
+        Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            OnboardingHeader(
+                index = path.indexOf(step).coerceAtLeast(0),
+                count = path.size,
+                modifier = Modifier.widthIn(max = ONBOARDING_MAX_WIDTH).padding(
+                    start = Tokens.Space.s6, end = Tokens.Space.s6, top = Tokens.Space.s4,
+                ),
             )
             Column(
                 Modifier
                     .weight(1f)
+                    .widthIn(max = ONBOARDING_MAX_WIDTH)
                     .verticalScroll(rememberScrollState())
-                    .padding(Tokens.Space.s6),
+                    .padding(horizontal = Tokens.Space.s6, vertical = Tokens.Space.s5),
                 verticalArrangement = Arrangement.spacedBy(Tokens.Space.s5),
             ) {
                 when (step) {
@@ -429,7 +435,7 @@ internal fun WelcomeStep(
         selected = false,
         onClick = onServer,
     )
-    TonalButton("Restore from a backup", onClick = onRestore, enabled = !restoring)
+    NeutralButton("Restore from a backup", onClick = onRestore, enabled = !restoring, modifier = Modifier.fillMaxWidth())
     restoreStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 }
 
@@ -456,17 +462,10 @@ internal fun ProfileStep(
     StepHeading(title, body)
     form()
     blocked?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-    Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
-        NeutralButton("Back", onClick = onBack, modifier = Modifier.weight(1f))
-        PrimaryButton(
-            "Continue",
-            onClick = {
-                focus.clearFocus()
-                blocked = missing()
-                if (blocked == null) onNext()
-            },
-            modifier = Modifier.weight(1f),
-        )
+    StepButtons(onBack = onBack) {
+        focus.clearFocus()
+        blocked = missing()
+        if (blocked == null) onNext()
     }
 }
 
@@ -482,10 +481,7 @@ internal fun PrivacyStep(onBack: () -> Unit, onNext: () -> Unit) {
         Bullet("Without one, map basemaps are blank; your tracks and places still draw.")
         Bullet("Back up from Settings: without a server, this phone is the only copy.")
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
-        NeutralButton("Back", onClick = onBack, modifier = Modifier.weight(1f))
-        PrimaryButton("Continue", onClick = onNext, modifier = Modifier.weight(1f))
-    }
+    StepButtons(onBack = onBack, onNext = onNext)
 }
 
 /**
@@ -495,7 +491,7 @@ internal fun PrivacyStep(onBack: () -> Unit, onNext: () -> Unit) {
  * the session goes live (the LaunchedEffect above).
  */
 @Composable
-private fun ServerStep(
+internal fun ServerStep(
     serverUrl: String,
     busy: Boolean,
     scan: String?,
@@ -508,8 +504,7 @@ private fun ServerStep(
 ) {
     StepHeading(
         "Your server",
-        "Tracks is self-hosted. If it is running on this network the app can find it; " +
-            "otherwise enter the address you use in a browser.",
+        "Enter the address of your Tracks server. Once it answers, sign in with your account on it.",
     )
     ServerConnectForm(
         serverUrl = serverUrl,
@@ -521,7 +516,7 @@ private fun ServerStep(
         onSearch = onSearch,
         onLogin = onLogin,
     )
-    NeutralButton("Back", onClick = onBack)
+    NeutralButton("Back", onClick = onBack, modifier = Modifier.fillMaxWidth())
 }
 
 /**
@@ -576,12 +571,15 @@ internal fun PermissionsList(
 
     StepHeading("Permissions", "Each one is for one feature. Change them any time in Settings.")
 
-    grants.forEach { grant ->
-        GrantRow(
-            grant = grant,
-            granted = granted[grant.key] == true,
-            onRequest = { onRequest(grant) },
-        )
+    GroupCard {
+        grants.forEachIndexed { i, grant ->
+            if (i > 0) RowDivider()
+            GrantRow(
+                grant = grant,
+                granted = granted[grant.key] == true,
+                onRequest = { onRequest(grant) },
+            )
+        }
     }
 
     PrimaryButton("Continue", onClick = onNext, modifier = Modifier.fillMaxWidth(), enabled = requiredMet)
@@ -618,9 +616,9 @@ internal fun DeviceStep(onAnswer: (Boolean) -> Unit) {
             "own — the phone can record runs, guide strength and mobility " +
             "sessions, and hold maps for offline use.",
     )
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
         PrimaryButton("Yes, I have a Garmin watch", onClick = { onAnswer(true) }, modifier = Modifier.fillMaxWidth())
-        TonalButton("No — just my phone", onClick = { onAnswer(false) }, modifier = Modifier.fillMaxWidth())
+        NeutralButton("No — just my phone", onClick = { onAnswer(false) }, modifier = Modifier.fillMaxWidth())
     }
     Text(
         // Said plainly, because the honest reason people hesitate on a question
@@ -667,7 +665,7 @@ private fun WatchStep(
         return
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
         Bullet("Wake the watch and take it off the charger")
         Bullet("Keep it within arm's reach of the phone")
         // The one that surprises people, and the one no amount of retrying
@@ -680,10 +678,9 @@ private fun WatchStep(
         Bullet(GARMIN_CONNECT_ONLY)
         Bullet("Unpair it from Garmin Connect first — a watch will only talk to one phone app")
     }
-    Spacer(Modifier.height(4.dp))
     PrimaryButton(if (busy) "Looking…" else "Pair watch", onClick = onPair, modifier = Modifier.fillMaxWidth(), enabled = !busy)
     if (message != null && !busy) StatusCard(good = false, text = message)
-    NeutralButton("Skip — I'll do this later", onClick = onNext)
+    NeutralButton("Skip — I'll do this later", onClick = onNext, modifier = Modifier.fillMaxWidth())
 }
 
 /** What only Garmin Connect can set up, though it keeps working with Tracks. */
@@ -736,21 +733,22 @@ internal fun WatchUploadsStep(
             "activity to Garmin by itself over Wi-Fi — even with Garmin Connect " +
             "uninstalled and the phone switched off.",
     )
-    com.tracks.app.ui.profile.ToggleRow(
-        "Block Wi-Fi uploads to Garmin",
-        "Tracks turns the watch's Auto Upload off, and turns it off again if it " +
-            "finds an activity the watch has already sent.",
-        block,
-    ) { wanted -> if (wanted) block = true else confirmingOff = true }
+    GroupCard {
+        com.tracks.app.ui.profile.ToggleRow(
+            "Block Wi-Fi uploads to Garmin",
+            "Tracks turns the watch's Auto Upload off, and turns it off again if it " +
+                "finds an activity the watch has already sent.",
+            block,
+        ) { wanted -> if (wanted) block = true else confirmingOff = true }
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
         // The half no Bluetooth message can do: the watch keeps its Garmin
         // login until the account forgets the watch.
         Bullet("At connect.garmin.com, remove the watch from your devices, so it no longer holds your Garmin account")
         Bullet("Activities already uploaded stay on Garmin until you delete them there")
     }
     failure?.let { StatusCard(good = false, text = "Could not reach the watch: $it. You can change this later by pairing again.") }
-    Spacer(Modifier.height(4.dp))
     PrimaryButton(
         if (applying) "Telling the watch…" else if (failure != null) "Continue anyway" else "Continue",
         enabled = !applying,
@@ -857,16 +855,15 @@ internal fun WeatherStep(onNext: () -> Unit) {
             }
         }
     }
-    Spacer(Modifier.height(4.dp))
     PrimaryButton(if (status.ok) "Continue" else "Continue without weather", onClick = onNext, modifier = Modifier.fillMaxWidth())
 }
 
 /**
  * Music: the music server, then the watch app that plays from it.
  *
- * Signing in is the same "Connect server" button and two-step dialog as in
- * Settings ([com.tracks.app.ui.music.MusicServerConnectDialog]) — the address
- * first, the login only once a music server has answered there. The USB
+ * Signing in is the same form as Settings' "Connect server" window
+ * ([com.tracks.app.ui.music.MusicServerConnectSteps]), shown in place — the
+ * address, and the login beneath it once a music server has answered there. The USB
  * library is the web app's, and is not mentioned: there is nothing on the
  * phone to do about it.
  *
@@ -893,87 +890,69 @@ private fun MusicStep(
     )
 
     // ── 1. Where the music comes from ────────────────────────────────────────
-    Text(
+    GroupCard(
         "Your music server",
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-    if (!connected) {
-        Text(
-            "Navidrome. The watch signs in to it directly, so the address has to " +
-                "be one the watch can reach over Wi-Fi, with a real certificate.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (connected) null else "Navidrome. The watch signs in to it directly, so the address has to " +
+            "be one the watch can reach over Wi-Fi, with a real certificate.",
+    ) {
+        // The same form as Settings' dialog, shown in place: this screen is
+        // the question, so there is nothing to keep short.
+        com.tracks.app.ui.music.MusicServerRow(music, vm, inline = true)
     }
-    // The same account row, button and two-step dialog as Settings.
-    com.tracks.app.ui.music.MusicServerRow(music, vm)
 
     // ── 2. The player itself ─────────────────────────────────────────────────
-    Text(
+    GroupCard(
         "The watch app",
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-    if (!watchPaired) {
-        Text(
-            "Pair a watch first and this becomes available.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    } else {
-        Text(
-            "Sent straight from this phone over Bluetooth — it never goes near " +
-                "the Connect IQ store. On first run it asks this phone for the " +
-                "music server and signs in by itself.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        PrimaryButton(if (music.busy) "Sending…" else "Send music app to watch", onClick = onInstall, modifier = Modifier.fillMaxWidth(), enabled = !music.busy && connected)
-        if (music.watchAppInstalled) {
-            StatusCard(
-                good = true,
-                text = "Sent. The app may not show in the watch's file list — " +
-                    "media apps are stored hidden, which is normal. Find it under " +
-                    "Music › Music Providers, pick playlists, and sync.",
-            )
+        if (!watchPaired) "Pair a watch first and this becomes available."
+        else "Sent straight from this phone over Bluetooth — it never goes near the Connect IQ " +
+            "store. On first run it asks this phone for the music server and signs in by itself.",
+    ) {
+        if (watchPaired) {
+            PrimaryButton(if (music.busy) "Sending…" else "Send music app to watch", onClick = onInstall, modifier = Modifier.fillMaxWidth(), enabled = !music.busy && connected)
+            if (music.watchAppInstalled) {
+                StatusCard(
+                    good = true,
+                    text = "Sent. The app may not show in the watch's file list — " +
+                        "media apps are stored hidden, which is normal. Find it under " +
+                        "Music › Music Providers, pick playlists, and sync.",
+                )
+            }
         }
     }
 
     // ── 3. What the watch keeps (optional) ───────────────────────────────────
     if (connected && watchPaired && music.watchPlaylists.isNotEmpty()) {
-        Text(
+        GroupCard(
             "Playlists on the watch",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
             "Optional — the watch has the same list on its own screen. " +
                 "\"Liked songs\" and \"Recently played\" follow what you listen to.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (pl in music.watchPlaylists) {
-                TonalButton(if (pl.id in music.watchSelection) "✓ ${pl.name}" else pl.name, onClick = { onPlaylist(pl.id, pl.id !in music.watchSelection) }, modifier = Modifier.fillMaxWidth(), enabled = !music.busy)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
+                for (pl in music.watchPlaylists) {
+                    com.tracks.app.ui.components.OptionCell(
+                        pl.name,
+                        selected = pl.id in music.watchSelection,
+                        onClick = { onPlaylist(pl.id, pl.id !in music.watchSelection) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !music.busy,
+                        multi = true,
+                    )
+                }
             }
-        }
-        PrimaryButton("Send this selection to the watch", onClick = onSendPlaylists, modifier = Modifier.fillMaxWidth(), enabled = !music.busy && music.watchSelection.isNotEmpty())
-        if (music.watchSelectionPending) {
-            StatusCard(
-                good = true,
-                text = "Queued. The watch picks it up when you open Tracks Music on the watch.",
-            )
+            PrimaryButton("Send this selection to the watch", onClick = onSendPlaylists, modifier = Modifier.fillMaxWidth(), enabled = !music.busy && music.watchSelection.isNotEmpty())
+            if (music.watchSelectionPending) {
+                StatusCard(good = true, text = "Queued. The watch picks it up when you open Tracks Music on the watch.")
+            }
         }
     }
 
     if (music.message != null && !music.busy) StatusCard(good = false, text = music.message)
 
-    Spacer(Modifier.height(4.dp))
-    NeutralButton(if (connected || music.watchAppInstalled) "Continue" else "Skip — no music for now", onClick = onNext, modifier = Modifier.fillMaxWidth())
+    if (connected || music.watchAppInstalled) {
+        PrimaryButton("Continue", onClick = onNext, modifier = Modifier.fillMaxWidth())
+    } else {
+        NeutralButton("Skip — no music for now", onClick = onNext, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 @Composable
@@ -1001,19 +980,92 @@ internal fun DoneStep(pairedName: String?, hasDevice: Boolean, standalone: Boole
         else Bullet("Open Maps once while you have signal — it caches the basemap for offline use")
         Bullet("Anything you turned down is listed in Settings, with a way to turn it on")
     }
-    Spacer(Modifier.height(Tokens.Space.s1))
     PrimaryButton("Open Tracks", onClick = onFinish, modifier = Modifier.fillMaxWidth())
 }
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
+//
+// Drawn from the same kit as Settings — the grouped card, the row divider,
+// the badge, the pill buttons — so a step looks like the screen its answers
+// are later changed on. Each step used to compose its own: a card per
+// permission, bold ad-hoc section titles, a Back button sized to its text
+// on one screen and to half the width on the next.
+
+/** Content no wider than the web's Setup card (`max-w-md`), centred on a tablet. */
+private val ONBOARDING_MAX_WIDTH = 480.dp
+
+/**
+ * The top of every step: the name, how far along, and a thin bar — the web
+ * Setup's title and step indicator. The bar was an edge-to-edge strip under
+ * the status bar with nothing to say what it measured.
+ */
+@Composable
+private fun OnboardingHeader(index: Int, count: Int, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Tracks",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "Step ${index + 1} of $count",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { (index + 1f) / count },
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(Tokens.Radius.full)),
+            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+            drawStopIndicator = {},
+            gapSize = 0.dp,
+        )
+    }
+}
+
+/** Back and Continue, side by side and the same width, on every step that has both. */
+@Composable
+private fun StepButtons(onBack: () -> Unit, next: String = "Continue", enabled: Boolean = true, onNext: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
+        NeutralButton("Back", onClick = onBack, modifier = Modifier.weight(1f))
+        PrimaryButton(next, onClick = onNext, modifier = Modifier.weight(1f), enabled = enabled)
+    }
+}
+
+/**
+ * A titled group, as Settings draws a section ([com.tracks.app.ui.screens.SettingsCard]):
+ * the small label above, an optional line of explanation, the tinted card.
+ */
+@Composable
+private fun GroupCard(title: String? = null, note: String? = null, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
+        title?.let {
+            Text(it.uppercase(), style = Tokens.SectionHeader.style, color = MaterialTheme.colorScheme.primary)
+        }
+        note?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Tokens.Card.radius))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(Tokens.Space.s4),
+            verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3),
+        ) { content() }
+    }
+}
 
 @Composable
 private fun StepHeading(title: String, body: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
@@ -1026,14 +1078,13 @@ private fun StepHeading(title: String, body: String) {
 
 @Composable
 private fun Bullet(text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s3)) {
         Box(
             Modifier
                 .padding(top = 7.dp)
-                .size(6.dp),
-        ) {
-            Surface(Modifier.fillMaxSize(), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {}
-        }
+                .size(6.dp)
+                .background(MaterialTheme.colorScheme.primary, CircleShape),
+        )
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium,
@@ -1042,39 +1093,19 @@ private fun Bullet(text: String) {
     }
 }
 
+/**
+ * One permission as a row of the grouped card: its name, why, and Allow on
+ * the right — or an "Allowed" badge once granted, so a finished row says so
+ * in words rather than by a dot changing colour.
+ */
 @Composable
 private fun GrantRow(grant: Grant, granted: Boolean, onRequest: () -> Unit) {
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Surface(
-                    Modifier.size(8.dp),
-                    shape = CircleShape,
-                    color = if (granted) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outline
-                    },
-                ) {}
-                Text(
-                    grant.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = Tokens.Space.s3), verticalArrangement = Arrangement.spacedBy(Tokens.Space.s0_5)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s2)) {
+                Text(grant.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 if (!grant.required) {
-                    Text(
-                        "Optional",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text("Optional", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Text(
@@ -1082,35 +1113,22 @@ private fun GrantRow(grant: Grant, granted: Boolean, onRequest: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!granted) {
-                TonalButton("Allow", onClick = onRequest)
-            }
         }
+        if (granted) SettingBadge("Allowed", accent = true)
+        else TonalButton("Allow", onClick = onRequest, small = true)
     }
 }
 
 @Composable
 private fun StatusCard(good: Boolean, text: String) {
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (good) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-        ),
-    ) {
-        Text(
-            text,
-            Modifier.padding(16.dp),
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Start,
-            color = if (good) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
-    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (good) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Tokens.Card.radius))
+            .background(if (good) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .padding(Tokens.Card.padding),
+    )
 }

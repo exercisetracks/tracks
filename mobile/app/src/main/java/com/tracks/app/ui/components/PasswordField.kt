@@ -8,8 +8,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +41,8 @@ import androidx.compose.ui.unit.dp
  * before submitting it. The keyboard stays in password mode either way: there
  * is never a good reason to autocorrect one.
  *
+ * Drawn as the app's [TracksTextField], like the fields around it.
+ *
  * Every secret the app takes — sign-in, backup passphrase, API key — goes
  * through here; PasswordFieldTest fails when one is masked by hand instead.
  */
@@ -59,17 +59,16 @@ fun PasswordField(
 ) {
     var visible by rememberSaveable { mutableStateOf(false) }
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    OutlinedTextField(
+    TracksTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it) } },
-        singleLine = true,
+        label = label,
+        placeholder = placeholder,
         isError = isError,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
         keyboardActions = keyboardActions,
-        trailingIcon = {
+        trailing = {
             IconButton(
                 onClick = { visible = !visible },
                 // The eye is drawn, not an Icon, so it has no description of its own.

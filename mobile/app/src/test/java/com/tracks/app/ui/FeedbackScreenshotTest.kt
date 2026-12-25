@@ -168,7 +168,7 @@ class FeedbackScreenshotTest {
     fun music_connect_signin_dark() {
         shoot("music_connect_signin_dark", ThemeMode.Dark) { musicConnect() }
         compose.onNodeWithText("Server address").performTextInput("music.example.com")
-        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Continue").performClick()
         compose.mainClock.advanceTimeBy(1_000)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/music_connect_signin_dark.png")
     }

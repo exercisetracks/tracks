@@ -17,7 +17,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -404,9 +403,9 @@ private fun ServerSection(
             ) {
                 Column(
                     Modifier.verticalScroll(rememberScrollState()).padding(Tokens.Space.s5),
-                    verticalArrangement = Arrangement.spacedBy(Tokens.Space.s3),
+                    verticalArrangement = Arrangement.spacedBy(Tokens.Space.s4),
                 ) {
-                    Text("Connect server", style = MaterialTheme.typography.titleLarge)
+                    Text("Connect server", style = MaterialTheme.typography.headlineSmall)
                     ServerConnectForm(
                         serverUrl = state.serverUrl,
                         busy = state.busy,
@@ -417,7 +416,7 @@ private fun ServerSection(
                         onSearch = onSearch,
                         onLogin = onLogin,
                     )
-                    NeutralButton("Cancel", onClick = { connecting = false })
+                    NeutralButton("Cancel", onClick = { connecting = false }, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -491,11 +490,10 @@ private fun SignIn(
     prompt?.let {
         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    OutlinedTextField(
+    com.tracks.app.ui.components.TracksTextField(
         value = username,
         onValueChange = { username = it },
-        label = { Text("Username") },
-        singleLine = true,
+        label = "Username",
         modifier = Modifier.fillMaxWidth(),
     )
     PasswordField(

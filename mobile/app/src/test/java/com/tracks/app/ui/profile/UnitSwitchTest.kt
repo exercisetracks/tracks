@@ -46,7 +46,7 @@ class UnitSwitchTest {
         }
     }
 
-    private fun field(label: String) = compose.onNode(hasSetTextAction() and hasContentDescription(label))
+    private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label))
 
     @Test
     fun a_height_typed_in_centimetres_is_converted_when_switching_to_imperial() {

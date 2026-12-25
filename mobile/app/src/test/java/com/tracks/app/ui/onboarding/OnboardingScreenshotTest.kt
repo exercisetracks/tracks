@@ -134,6 +134,19 @@ class OnboardingScreenshotTest {
         DoneStep(pairedName = null, hasDevice = true, standalone = true, onFinish = {})
     }
 
+    @Test fun server_address_light() = shot("onboarding_server_address_light", ThemeMode.Light) {
+        ServerStep("", busy = false, scan = null, connectedTo = null, message = null, {}, {}, { _, _ -> }, {})
+    }
+
+    @Test fun server_signin_dark() = shot("onboarding_server_signin_dark", ThemeMode.Dark) {
+        ServerStep("https://tracks.example.com", busy = false, scan = null, connectedTo = "Tracks 1.11.0",
+            message = null, {}, {}, { _, _ -> }, {})
+    }
+
+    @Test fun music_connect_light() = shot("onboarding_music_connect_light", ThemeMode.Light) {
+        com.tracks.app.ui.music.MusicServerConnectSteps(com.tracks.app.MusicUiState(), {}, { _, _ -> }, { _, _, _, _ -> }, {})
+    }
+
     @Test fun settings_sections_light() = shot("settings_sections_light", ThemeMode.Light) {
         SettingsCard("Heart rate & power") { ZonesForm(profile) { _, _ -> } }
         SettingsCard("Strength") { StrengthForm(profile) { _, _ -> } }

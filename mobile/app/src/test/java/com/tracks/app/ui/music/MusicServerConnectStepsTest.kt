@@ -19,7 +19,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Connecting a music server, one question at a time. The form it replaced
+ * Connecting a music server: the address, and the login beneath it only once
+ * a server has answered there. The form it replaced
  * asked for the address, username and password at once, and credentials typed
  * for an address nothing was listening on were its commonest dead end.
  */
@@ -57,7 +58,7 @@ class MusicServerConnectStepsTest {
         show()
         compose.onNodeWithText("Username").assertDoesNotExist()
         compose.onNodeWithText("Server address").performTextInput("music.example.com")
-        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Continue").performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText("Found a music server at music.example.com", substring = true).assertExists()
@@ -75,17 +76,17 @@ class MusicServerConnectStepsTest {
         foundAt = null
         show()
         compose.onNodeWithText("Server address").performTextInput("nowhere.example")
-        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Continue").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("No music server answered", substring = true).assertExists()
         compose.onNodeWithText("Username").assertDoesNotExist()
     }
 
-    @Test fun a_refused_login_stays_open_with_the_reason_and_back_returns_to_the_address() {
+    @Test fun a_refused_login_stays_open_with_the_reason_and_editing_the_address_hides_it() {
         loginError = "Wrong username or password"
         show()
         compose.onNodeWithText("Server address").performTextInput("music.example.com")
-        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Continue").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Username").performTextInput("hawk")
         compose.onNodeWithText("Password").performTextInput("nope")
@@ -94,8 +95,21 @@ class MusicServerConnectStepsTest {
         compose.onNodeWithText("Wrong username or password").assertExists()
         assertTrue(!dismissed)
 
-        compose.onNodeWithText("Back").performClick()
+        // A different address has not answered yet, so its login goes, and
+        // the address stays as typed.
+        compose.onNodeWithText("Server address").performTextInput("x")
         compose.waitForIdle()
+        compose.onNodeWithText("Username").assertDoesNotExist()
+        compose.onNodeWithText("Continue").assertExists()
+    }
+
+    @Test fun the_address_stays_on_screen_above_the_login() {
+        show()
+        compose.onNodeWithText("Server address").performTextInput("music.example.com")
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+        // One form that grows, not a second page: the address is still there to check.
         compose.onNodeWithText("Server address").assertExists()
+        compose.onNodeWithText("Username").assertExists()
     }
 }

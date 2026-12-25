@@ -25,7 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.tracks.app.ui.components.TracksTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -198,15 +198,15 @@ private fun AgeField(state: ProfileState, set: SetField, modifier: Modifier) {
         val year = birthYearFromAge(text, thisYear)
         if (year != null) set("birth_year", year) else text = shown
     }
-    FieldLabel("Age", true, modifier) { mod -> OutlinedTextField(
+    TracksTextField(
         value = text,
         onValueChange = { text = it },
-        singleLine = true,
+        label = "Age",
         isError = text.isNotBlank() && birthYearFromAge(text, thisYear) == null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-        modifier = mod.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
-    ) }
+        modifier = modifier.fillMaxWidth().onFocusChanged { if (!it.hasFocus) commit() },
+    )
 }
 
 /**
@@ -809,27 +809,11 @@ fun ChoiceCard(title: String, body: String, selected: Boolean, onClick: () -> Un
     }
 }
 
-/**
- * A setting's field, its name above it as the web's FieldRow has it. The
- * name was Material's floating label, which sat inside the box until the
- * field was used and then shrank into its border — the one control on the
- * screen whose name moved, and unlike the segmented choices beside it.
- * [showLabel] false is for a field under a row that already names it.
- */
-@Composable
-private fun FieldLabel(label: String, showLabel: Boolean, modifier: Modifier, field: @Composable (Modifier) -> Unit) {
-    // The field carries its name for accessibility, as the floating label
-    // did, and the name above is hidden from it so it is not read twice.
-    val named = Modifier.semantics { contentDescription = label }
-    if (!showLabel) {
-        field(modifier.then(named))
-        return
-    }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.Space.s1_5)) {
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.clearAndSetSemantics {})
-        field(named)
-    }
-}
+// A setting's field is [TracksTextField], its name above it as the web's
+// FieldRow has it. The name was Material's floating label, which sat inside
+// the box until the field was used and then shrank into its border — the one
+// control on the screen whose name moved, and unlike the segmented choices
+// beside it. `showLabel` false is for a field under a row that already names it.
 
 /** A text setting that writes when focus leaves or Done is pressed — not per keystroke. */
 @Composable
@@ -837,14 +821,15 @@ fun TextSettingField(label: String, value: String?, showLabel: Boolean = true, o
     var text by remember(value) { mutableStateOf(value.orEmpty()) }
     val focus = LocalFocusManager.current
     fun commit() { if (text != value.orEmpty()) onCommit(text.trim().ifEmpty { null }) }
-    FieldLabel(label, showLabel, Modifier) { mod -> OutlinedTextField(
+    TracksTextField(
         value = text,
         onValueChange = { text = it },
-        singleLine = true,
+        label = label,
+        showLabel = showLabel,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-        modifier = mod.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
-    ) }
+        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.hasFocus) commit() },
+    )
 }
 
 /** A number setting; blank means "not set". Written on commit, like [TextSettingField]. */
@@ -865,16 +850,17 @@ fun NumberSettingField(
         val parsed = text.trim().replace(',', '.').toDoubleOrNull()
         if (text.isBlank() || parsed != null) onCommit(parsed)
     }
-    FieldLabel(label, showLabel, modifier) { mod -> OutlinedTextField(
+    TracksTextField(
         value = text,
         onValueChange = { text = it },
-        suffix = { Text(suffix) },
-        singleLine = true,
+        label = label,
+        showLabel = showLabel,
+        suffix = suffix,
         isError = text.isNotBlank() && text.trim().replace(',', '.').toDoubleOrNull() == null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-        modifier = mod.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
-    ) }
+        modifier = modifier.fillMaxWidth().onFocusChanged { if (!it.hasFocus) commit() },
+    )
 }
 
 internal fun formatNumber(v: Double): String =

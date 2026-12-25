@@ -124,7 +124,7 @@ the reasoning and the mitigation. Keep that up. An undocumented security
 decision reads as an oversight to the next person, and gets "fixed".
 
 **The desktop is styled from a kit, like the phone.** The phone's look lives
-in its shared components (`PillButtons.kt`, `BarPill`, `TracksSwitch`); the
+in its shared components (`PillButtons.kt`, `BarPill`, `TracksSwitch`, `TracksTextField`); the
 web's lives in `frontend/src/design/kit.js` (classes: `card`, `section-title`,
 `bar-pill`, `chip`, `choice`, `segmented`, `switch`, `field`, `field-label`,
 `modal`, `icon-btn`, `badge`, `spinner`, `alert-error`) beside the `.btn`
