@@ -92,9 +92,23 @@ class OnboardingPathTest {
         assertEquals(listOf("location", "post_notifications"), grantsFor(hasDevice = false).map { it.key })
         assertTrue("nothing blocks a phone-only user", grantsFor(hasDevice = false).none { it.required })
         assertEquals(
-            listOf("bluetooth", "location", "post_notifications", "calendar", "notification_access"),
+            listOf("bluetooth", "location", "post_notifications", "calendar", "calls", "notification_access"),
             grantsFor(hasDevice = true).map { it.key },
         )
+    }
+
+    /**
+     * Calls on the watch has no switch but its permissions, and asking only
+     * from Settings left it off for everyone who never went looking. A watch
+     * owner is asked during setup, after the dialogs and before the one grant
+     * that leaves for Android's settings, and never forced.
+     */
+    @Test
+    fun a_watch_owner_is_offered_calls_on_the_watch_during_setup() {
+        val keys = grantsFor(hasDevice = true).map { it.key }
+        assertTrue(keys.indexOf("calls") < keys.indexOf("notification_access"))
+        assertTrue(grantsFor(hasDevice = true).single { it.key == "calls" }.required.not())
+        assertTrue(grantsFor(hasDevice = false).none { it.key == "calls" })
     }
 
     /** The first recorded run used to stop at a location prompt; onboarding asks instead. */

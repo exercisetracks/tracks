@@ -64,6 +64,16 @@ class FeedPermissions(activity: ComponentActivity) {
         return request(arrayOf(Manifest.permission.READ_CALENDAR))
     }
 
+    /**
+     * Calls on the watch: all of [IncomingCalls.PERMISSIONS] in one dialog
+     * series. The feature has no switch of its own; it is on exactly while
+     * these are held, so granting them here is what turns it on.
+     */
+    suspend fun ensureCalls(): Boolean {
+        if (IncomingCalls.allGranted(context)) return true
+        return request(IncomingCalls.PERMISSIONS)
+    }
+
     // ── Notifications the app itself posts ───────────────────────────────────
 
     /**

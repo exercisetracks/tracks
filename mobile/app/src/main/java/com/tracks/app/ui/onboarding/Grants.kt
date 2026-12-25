@@ -118,6 +118,22 @@ val GRANTS: List<Grant> = listOf(
         request = { it.feeds.ensureCalendar() },
     ),
     Grant(
+        key = "calls",
+        title = "Calls on the watch",
+        // On by default for anyone with a watch who grants it: the feature
+        // has no switch but these permissions (Settings' "Calls on the
+        // watch" shows and asks for them), and a call that rings on the wrist
+        // is what someone pairing a watch expects. Asked in onboarding because
+        // a switch buried in Settings was a feature nobody found.
+        rationale = "Rings your watch when the phone rings, with the caller's name, " +
+            "and lets you answer, decline or reply with a text. The caller's name " +
+            "and number go to the watch and nowhere else.",
+        required = false,
+        deviceOnly = true,
+        isGranted = { com.tracks.app.feeds.IncomingCalls.allGranted(it) },
+        request = { it.feeds.ensureCalls() },
+    ),
+    Grant(
         key = "notification_access",
         title = "Notification relay",
         rationale = "Forwards phone notifications to your watch. Android grants " +
