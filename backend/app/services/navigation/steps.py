@@ -20,6 +20,12 @@ BRouter JSON, with no tuning a port could drift from:
   BRouter's data at all; they are added afterwards from the map's tiles.
 - **Times** are BRouter's own (`times`, seconds from the start at each point),
   which the travel-time pass may replace for the modes a person powers.
+- **A roundabout's angle** is measured on the geometry ([roundabout_turn]),
+  not taken from the hint. BRouter's number there is the turning summed
+  round the ring (measured 2026-12-24 on 30 roundabouts: straight-on exits
+  came back as -107 to -207), so an icon drawn from it sent a driver going
+  straight on off to the left. Its exit number is signed as well, negative
+  for a ring driven clockwise; the document keeps it positive.
 """
 
 from __future__ import annotations
@@ -53,6 +59,12 @@ _SKIPPED = {12, 16, 100}
 
 _EARTH_M = 6371000.0
 
+# The tag that marks a ring's ways, and how far along each road its heading
+# is taken: far enough to step off the curve of the entry and the flare of
+# the exit, near enough to be the road the driver is on.
+_RING = {"roundabout", "circular"}
+_APPROACH_M = 20.0
+
 
 def haversine_m(a: list[float], b: list[float]) -> float:
     """Metres between two [lng, lat] points. The phone uses this same formula
@@ -79,6 +91,7 @@ def build_document(brouter: dict, mode: str) -> dict:
     if len(times) != n:
         times = []
     roads = _roads(props.get("messages") or [], coords)
+    tags = tags_per_point(props.get("messages") or [], coords)
 
     marks = [(0, {"type": "depart"})]
     for hint in props.get("voicehints") or []:
@@ -87,9 +100,12 @@ def build_document(brouter: dict, mode: str) -> dict:
             continue
         maneuver = {"type": _MANEUVERS[command]}
         if command in (13, 14):
-            maneuver["exit"] = exit_number
+            maneuver["exit"] = abs(exit_number)
             maneuver["clockwise"] = command in _CLOCKWISE
-        if len(hint) > 4:
+            turn = roundabout_turn(coords, tags, at)
+            if turn is not None:
+                maneuver["angle"] = turn
+        elif len(hint) > 4:
             maneuver["angle"] = round(float(hint[4]))
         marks.append((at, maneuver))
     marks.append((n - 1, {"type": "arrive"}))
@@ -130,6 +146,50 @@ def build_document(brouter: dict, mode: str) -> dict:
         },
         "steps": steps,
     }
+
+
+def roundabout_turn(coords: list[list[float]], tags: list[dict | None], at: int) -> int | None:
+    """The turn a roundabout makes, from the road in to the road out, in
+    degrees (negative is left, 0 straight on); None when the ring cannot be
+    told from the route.
+
+    The hint sits on the ring's first point (every one of the 30 measured).
+    The ring runs on while its ways carry `junction=roundabout`; each road's
+    heading is taken over its last (or first) _APPROACH_M. Without the tags,
+    or with the route starting or ending on the ring, there is no honest
+    number, and the icon spaces the exit by its count instead."""
+    n = len(coords)
+
+    def ring(j: int) -> bool:
+        t = tags[j] if 0 <= j < n - 1 else None
+        return bool(t) and t.get("junction") in _RING
+
+    start = next((j for j in (at, at + 1, at - 1) if ring(j)), None)
+    if start is None:
+        return None
+    while start > 0 and ring(start - 1):
+        start -= 1
+    end = start
+    while end < n - 1 and ring(end):
+        end += 1
+    if start == 0 or end >= n - 1:
+        return None
+    i = start
+    while i > 0 and haversine_m(coords[i], coords[start]) < _APPROACH_M:
+        i -= 1
+    k = end
+    while k < n - 1 and haversine_m(coords[end], coords[k]) < _APPROACH_M:
+        k += 1
+    lat = coords[start][1]
+    turn = _bearing(coords[end], coords[k], lat) - _bearing(coords[i], coords[start], lat)
+    return round((turn + 180.0) % 360.0 - 180.0)
+
+
+def _bearing(a: list[float], b: list[float], lat: float) -> float:
+    """Degrees clockwise from north, on a flat map at [lat]: exact enough
+    over the few metres it is used across."""
+    c = math.cos(math.radians(lat))
+    return math.degrees(math.atan2((b[0] - a[0]) * c, b[1] - a[1]))
 
 
 def tags_per_point(messages: list, coords: list[list[float]]) -> list[dict | None]:

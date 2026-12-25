@@ -142,12 +142,17 @@ object ManeuverGlyph {
         val c = Pt(0.5f, 0.56f)
         val r = RING
         val n = (exit ?: 1).coerceIn(1, MAX_EXITS)
-        // How far round the ring the exit is from the way in, 0..360.
+        // How far round the ring the exit is from the way in, 0..360. [angle]
+        // is the road out against the road in, measured on the route
+        // (DirectionSteps.roundaboutTurn): 0 straight on is half way round.
+        // Without it, the exits are taken as a quarter apart.
         val turn = angle?.let { if (clockwise) 180f + it else 180f - it }
             ?: (90f * n).coerceAtMost(315f)
         // Never at the way in itself: a way back out beside the way in is
-        // drawn at 315, far enough round that the two legs stay apart.
-        val travel = turn.coerceIn(30f, 315f)
+        // drawn at 315, far enough round that the two legs stay apart. And
+        // far enough round for the exits passed to show as exits, on a ring
+        // whose roads leave unevenly.
+        val travel = turn.coerceIn(30f * n, 315f)
         fun pos(t: Float) = if (clockwise) t - 180f else 180f - t
         fun at(deg: Float, radius: Float) = Pt(
             (c.x + radius * sin(Math.toRadians(deg.toDouble()))).toFloat(),

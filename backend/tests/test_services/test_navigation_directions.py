@@ -491,3 +491,29 @@ def test_the_golden_tile_still_reads_as_recorded():
     lines = names._tile_lines(data, "roads", golden["z"], golden["x"], golden["y"])
     assert [{"name": ln["name"], "ref": ln["ref"], "coords": ln["coords"], "bbox": list(ln["bbox"])}
             for ln in lines] == golden["lines"]
+
+
+def _ring_case(name):
+    return next(c for c in FIXTURES["cases"] if c["name"] == name)
+
+
+@pytest.mark.parametrize("name", ["straight on through a roundabout",
+                                  "straight on through a roundabout driven clockwise"])
+def test_a_roundabout_taken_straight_on_reads_straight_on(name):
+    """BRouter's angle for a roundabout is the turning round the ring, about
+    -180 for a road that carries straight on; read as the turn, it drew a
+    driver going straight on as turning off left. The document measures the
+    road out against the road in instead, and keeps the exit positive even
+    where BRouter signs it for a ring driven clockwise."""
+    step = next(s for s in build_document(_ring_case(name)["brouter"], "car")["steps"]
+                if s["maneuver"]["type"] == "roundabout")
+    assert step["maneuver"]["exit"] == 2
+    assert step["maneuver"]["angle"] == 0
+
+
+def test_a_roundabout_whose_ring_is_not_tagged_has_no_angle():
+    """Without the ring's tags there is no honest turn to give, and BRouter's
+    number would mislead; the icon spaces the exit by its count instead."""
+    step = next(s for s in build_document(_ring_case("hand-made edge rules")["brouter"], "car")["steps"]
+                if s["maneuver"]["type"] == "roundabout")
+    assert "angle" not in step["maneuver"]

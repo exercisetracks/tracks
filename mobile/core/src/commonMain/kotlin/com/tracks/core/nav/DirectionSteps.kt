@@ -32,6 +32,9 @@ import kotlin.math.round
  *   afterwards from the map's tiles ([StepNames]).
  * - **Times** are BRouter's own (`times`), which [RoutePace] may replace for
  *   the modes a person powers.
+ * - **A roundabout's angle** is measured on the geometry ([roundaboutTurn]):
+ *   BRouter's is the turning summed round the ring, which drew a straight-on
+ *   exit as a left turn. Its exit number, signed by BRouter, is kept positive.
  */
 object DirectionSteps {
 
@@ -72,6 +75,7 @@ object DirectionSteps {
         var times = (props["times"] as? JsonArray).orEmpty().map { num(it) ?: 0.0 }
         if (times.size != n) times = emptyList()
         val roads = roads(messages(props), coords)
+        val tags = tagsPerPoint(messages(props), coords)
 
         val marks = mutableListOf(0 to Maneuver("depart"))
         for (hint in (props["voicehints"] as? JsonArray).orEmpty()) {
@@ -84,9 +88,13 @@ object DirectionSteps {
             val roundabout = command == 13 || command == 14
             marks += at to Maneuver(
                 type = MANEUVERS.getValue(command),
-                exit = if (roundabout) exitNumber else null,
+                exit = if (roundabout) kotlin.math.abs(exitNumber) else null,
                 clockwise = if (roundabout) command == CLOCKWISE else null,
-                angle = if (h.size > 4) round(num(h[4])!!).toInt() else null,
+                angle = when {
+                    roundabout -> roundaboutTurn(coords, tags, at)
+                    h.size > 4 -> round(num(h[4])!!).toInt()
+                    else -> null
+                },
             )
         }
         marks += (n - 1) to Maneuver("arrive")
@@ -123,6 +131,44 @@ object DirectionSteps {
             ),
             steps = steps,
         )
+    }
+
+    /** The tag that marks a ring's ways; see steps.py's `_RING`. */
+    private val RING = setOf("roundabout", "circular")
+
+    /** How far along each road its heading is taken; steps.py's `_APPROACH_M`. */
+    private const val APPROACH_M = 20.0
+
+    /**
+     * The turn a roundabout makes, from the road in to the road out, in
+     * degrees (negative is left); null when the ring cannot be told from the
+     * route. The port of steps.py's `roundabout_turn`, which says why.
+     */
+    fun roundaboutTurn(coords: List<List<Double>>, tags: List<Map<String, String>?>, at: Int): Int? {
+        val n = coords.size
+        fun ring(j: Int): Boolean {
+            val t = if (j in 0 until n - 1) tags[j] else null
+            return t != null && t["junction"] in RING
+        }
+        var start = listOf(at, at + 1, at - 1).firstOrNull { ring(it) } ?: return null
+        while (start > 0 && ring(start - 1)) start--
+        var end = start
+        while (end < n - 1 && ring(end)) end++
+        if (start == 0 || end >= n - 1) return null
+        var i = start
+        while (i > 0 && Geo.haversineM(coords[i], coords[start]) < APPROACH_M) i--
+        var k = end
+        while (k < n - 1 && Geo.haversineM(coords[end], coords[k]) < APPROACH_M) k++
+        val lat = coords[start][1]
+        val turn = bearing(coords[end], coords[k], lat) - bearing(coords[i], coords[start], lat)
+        // Python's float %, which takes the divisor's sign.
+        val m = (turn + 180.0) % 360.0
+        return round((if (m < 0) m + 360.0 else m) - 180.0).toInt()
+    }
+
+    private fun bearing(a: List<Double>, b: List<Double>, lat: Double): Double {
+        val c = kotlin.math.cos(Geo.radians(lat))
+        return Geo.degrees(kotlin.math.atan2((b[0] - a[0]) * c, b[1] - a[1]))
     }
 
     /** BRouter's `messages` table: a header row, then one row per stretch. */

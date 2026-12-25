@@ -74,7 +74,11 @@ data class Maneuver(
     val exit: Int? = null,
     /** A roundabout driven clockwise (left-hand traffic). */
     val clockwise: Boolean? = null,
-    /** BRouter's turn angle, degrees; negative is left. */
+    /**
+     * The turn, degrees; negative is left. BRouter's for a turn; for a
+     * roundabout, the road out against the road in, measured on the route
+     * (BRouter's own is the turning round the ring). Null when not known.
+     */
     val angle: Int? = null,
 )
 

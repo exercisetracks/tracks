@@ -97,6 +97,56 @@ HANDMADE = {
     }],
 }
 
+
+
+def _ring_route(clockwise: bool) -> dict:
+    """Straight on through a roundabout, as BRouter answers it: the second
+    exit, the hint on the ring's first point, the angle BRouter really gives
+    there (the turning round the ring, about -180, not the 0 of the road) and,
+    for a ring driven clockwise, the exit number negative. Open ocean."""
+    lat0, lng0, r = 40.0, -150.0, 15.0
+    m_per_deg = 6371000.0 * math.pi / 180
+    cos = math.cos(math.radians(lat0))
+
+    def at(east: float, north: float) -> list[float]:
+        return [round(lng0 + east / (m_per_deg * cos), 7), round(lat0 + north / m_per_deg, 7), 100.0]
+
+    road_in = [at(0, -120), at(0, -60), at(0, -r)]
+    # From the south point round to the north: anticlockwise (by the east)
+    # for traffic on the right, clockwise (by the west) for the left.
+    side = -1 if clockwise else 1
+    ring = [at(side * r * math.sin(math.radians(a)), -r * math.cos(math.radians(a))) for a in range(30, 181, 30)]
+    road_out = [at(0, 60), at(0, 120)]
+    coords = road_in + ring + road_out
+    entry, leave = len(road_in) - 1, len(road_in) + len(ring) - 1
+
+    def row(i: int, tags: str) -> list[str]:
+        c = coords[i]
+        return [str(round(c[0] * 1e6)), str(round(c[1] * 1e6)), "100", "0", "1000", "0", "0", "0", "0", tags, "", "0", "0"]
+
+    command, exit_number = (14, -2) if clockwise else (13, 2)
+    return {"type": "FeatureCollection", "features": [{
+        "type": "Feature",
+        "properties": {
+            "track-length": "300", "filtered ascend": "0", "total-time": "30",
+            "voicehints": [[entry, command, exit_number, 60.0, 180 if clockwise else -180]],
+            "messages": [
+                ["Longitude", "Latitude", "Elevation", "Distance", "CostPerKm", "ElevCost",
+                 "TurnCost", "NodeCost", "InitialCost", "WayTags", "NodeTags", "Time", "Energy"],
+                row(entry, "highway=primary"),
+                row(leave, "highway=primary junction=roundabout oneway=yes"),
+                row(len(coords) - 1, "highway=primary"),
+            ],
+        },
+        "geometry": {"type": "LineString", "coordinates": coords},
+    }]}
+
+
+RINGS = {
+    "straight on through a roundabout": _ring_route(clockwise=False),
+    "straight on through a roundabout driven clockwise": _ring_route(clockwise=True),
+}
+
 NAMED = ("car over a pass, through a roundabout", "cycling off the main road")
 M_PER_DEG = 6371000.0 * math.pi / 180
 
@@ -282,6 +332,8 @@ def main() -> None:
                       "expected": build_document(brouter, mode)})
     cases.append({"name": "hand-made edge rules", "mode": "car", "brouter": HANDMADE,
                   "expected": build_document(HANDMADE, "car")})
+    for name, brouter in RINGS.items():
+        cases.append({"name": name, "mode": "car", "brouter": brouter, "expected": build_document(brouter, "car")})
     named = [_named(c) for c in cases if c["name"] in NAMED]
     by_name = {c["name"]: c for c in cases}
     paced = [_paced(by_name[name], model) for name, model in PACED]
