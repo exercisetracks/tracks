@@ -96,24 +96,26 @@ class CarScreenTest {
         val t = template()
         assertNull(t.navigationInfo)
         assertNull(t.destinationTravelEstimate)
-        // No End, and the view switch is at the map's edge: the top strip,
-        // which the template requires, holds only the app's icon.
-        assertEquals(listOf(Action.APP_ICON), t.actionStrip!!.actions, "only the app's icon at the top")
-        // Following: zoom in, zoom out and the view, with no recentre.
+        // No End: the top strip holds the view switch alone, and no app icon.
+        val top = t.actionStrip!!.actions
+        assertEquals(listOf(R.drawable.ic_car_north_up), top.map { it.icon!!.icon!!.resId })
+        assertTrue(top.none { it == Action.APP_ICON })
+        // The map's edge: zoom in over zoom out.
         val icons = t.mapActionStrip!!.actions.map { it.icon!!.icon!!.resId }
-        assertEquals(listOf(R.drawable.ic_car_zoom_in, R.drawable.ic_car_zoom_out, R.drawable.ic_car_north_up), icons)
+        assertEquals(listOf(R.drawable.ic_car_zoom_in, R.drawable.ic_car_zoom_out), icons)
     }
 
     /**
-     * Four buttons (with re-centre and the host's pan) split into two
-     * columns on a short screen, one of them a pan button that looked like a
-     * menu. The column stays the same three however the map is moved.
+     * On a short screen four buttons (with re-centre and the host's pan)
+     * split into two columns, one a pan button that looked like a menu, and
+     * three still made a grid. Two stand in one column under the top strip's
+     * view button, however the map is moved.
      */
     @Test
-    fun the_map_s_edge_keeps_three_buttons_and_no_pan_button_when_panned() {
+    fun the_map_s_edge_keeps_two_buttons_and_no_pan_button_when_panned() {
         renderer.onPanMode(true)
         val map = template().mapActionStrip!!.actions
-        assertEquals(3, map.size)
+        assertEquals(2, map.size)
         assertTrue(map.none { it.type == Action.TYPE_PAN })
     }
 
@@ -134,9 +136,13 @@ class CarScreenTest {
         assertNull(navigator.state.value)
     }
 
-    private fun tapView() = template().mapActionStrip!!.actions.last().onClickDelegate!!.sendClick(TestCallback)
+    private val viewIcons = setOf(R.drawable.ic_car_heading_up, R.drawable.ic_car_north_up, R.drawable.ic_car_overview)
 
-    private fun viewIcon(): Int = template().mapActionStrip!!.actions.last().icon!!.icon!!.resId
+    private fun viewButton() = template().actionStrip!!.actions.single { it.icon?.icon?.resId in viewIcons }
+
+    private fun tapView() = viewButton().onClickDelegate!!.sendClick(TestCallback)
+
+    private fun viewIcon(): Int = viewButton().icon!!.icon!!.resId
 
     @Test
     fun with_no_route_the_view_button_turns_heading_up_to_north_up_and_back() {
@@ -181,7 +187,7 @@ class CarScreenTest {
         assertFalse(renderer.following)
         tapView()
         assertTrue(renderer.following)
-        assertEquals(3, template().mapActionStrip!!.actions.size, "no recentre: the map holds its view again")
+        assertEquals(2, template().mapActionStrip!!.actions.size, "the column is unchanged")
     }
 
     @Test
@@ -286,7 +292,7 @@ class CarScreenTest {
         assertFalse(renderer.following)
         // Re-centre is drawn on the map, not added to the column (tapsReachMap).
         assertTrue(renderer.tapsReachMap)
-        assertEquals(3, template().mapActionStrip!!.actions.size, "the column is unchanged")
+        assertEquals(2, template().mapActionStrip!!.actions.size, "the column is unchanged")
     }
 
     @Test

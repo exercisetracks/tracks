@@ -82,7 +82,7 @@ import kotlin.math.ln
  *   ([padding]). On a car, the puck was seen centred under the card.
  * - *The visible area* is larger: it grows when the map buttons fade out
  *   after a few seconds. Centring on it would make the map lurch every time
- *   the buttons came and went, so it places only the map's attribution,
+ *   the buttons came and went, so it places only the re-centre button,
  *   which may sit wherever is uncovered right now.
  * - *A new surface* (the car's layout changed, or the app came back to the
  *   front) moves the same map onto it rather than building a new one: the
@@ -169,7 +169,6 @@ internal class CarMapRenderer(
     private var surfaceH = 0
     private var presentation: Presentation? = null
     private var root: FrameLayout? = null
-    private var attribution: TextView? = null
     private var recentre: TextView? = null
     private var mapView: MapView? = null
     private var map: MapLibreMap? = null
@@ -253,14 +252,9 @@ internal class CarMapRenderer(
         // A car screen is a video stream, at 30 frames a second on most head
         // units: drawing the map faster is heat and battery nobody sees.
         v.setMaximumFps(MAX_FPS)
-        val label = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, ATTRIBUTION_SP)
-            setPadding(dp(ctx, 4), dp(ctx, 1), dp(ctx, 4), dp(ctx, 1))
-        }
         val back = if (tapsReachMap) recentreButton(ctx) else null
         val frame = FrameLayout(ctx).apply {
             addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(label, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
             back?.let { addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)) }
         }
         val shown = runCatching { show(vd, frame) }.onFailure { Log.w(TAG, "could not show the map on the car's display", it) }.isSuccess
@@ -273,18 +267,24 @@ internal class CarMapRenderer(
         v.onStart()
         v.onResume()
         root = frame
-        attribution = label
         recentre = back
         placeRecentre()
         mapView = v
-        placeAttribution()
         v.getMapAsync { m ->
             map = m
             m.uiSettings.apply {
                 // Nothing on the car's map is touched directly; the host's
-                // buttons stand in for MapLibre's own, and the attribution is
-                // drawn as plain text, since nothing on a car screen can be
-                // tapped to open it.
+                // buttons stand in for MapLibre's own.
+                //
+                // No credits on the car's map. The maintainer's decision
+                // (2026-12-24): a line of small print along the foot of a
+                // windscreen-height display is unreadable at a glance and
+                // takes map from a driver, and the same map's credits are in
+                // the app, on the phone's map (MapLibre's credit button, left
+                // on there). OpenStreetMap's attribution guidelines allow
+                // credit away from the map where showing it beside the map is
+                // not practical; a car screen, where Google's review also
+                // limits what may be drawn, is that case.
                 isCompassEnabled = false
                 isLogoEnabled = false
                 isAttributionEnabled = false
@@ -312,7 +312,6 @@ internal class CarMapRenderer(
 
     override fun onVisibleAreaChanged(visibleArea: Rect) {
         visible = Rect(visibleArea)
-        placeAttribution()
         placeRecentre()
     }
 
@@ -424,7 +423,6 @@ internal class CarMapRenderer(
         display?.release()
         mapView = null
         root = null
-        attribution = null
         display = null
         map = null
         style = null
@@ -469,8 +467,6 @@ internal class CarMapRenderer(
                 onState(navigator.state.value)
                 applyCamera(animate = false)
             }
-            attributionText(day)?.let { attribution?.text = it }
-            styleAttribution()
             if (day == null) {
                 // No style yet (a phone that never cached one, out of
                 // signal): the plain ground stays up, and the server is asked
@@ -479,43 +475,6 @@ internal class CarMapRenderer(
                 loadStyle()
             }
         }
-    }
-
-    /**
-     * The sources' credits, as plain text: OpenStreetMap's licence asks for
-     * its credit wherever its map is shown, a car's screen included.
-     */
-    private fun attributionText(style: String?): String? {
-        style ?: return null
-        val sources = runCatching { JSONObject(style).optJSONObject("sources") }.getOrNull() ?: return null
-        val credits = LinkedHashSet<String>()
-        for (key in sources.keys()) {
-            val raw = sources.optJSONObject(key)?.optString("attribution").orEmpty()
-            val plain = android.text.Html.fromHtml(raw, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim()
-            if (plain.isNotEmpty()) credits += plain
-        }
-        return credits.joinToString(" · ").takeIf { it.isNotEmpty() }
-    }
-
-    private fun styleAttribution() {
-        attribution?.apply {
-            setTextColor(if (night) ATTRIBUTION_NIGHT else ATTRIBUTION_DAY)
-            setBackgroundColor(if (night) ATTRIBUTION_NIGHT_BG else ATTRIBUTION_DAY_BG)
-        }
-    }
-
-    /** In the bottom corner of whatever is uncovered right now. */
-    private fun placeAttribution() {
-        val label = attribution ?: return
-        val area = visible ?: return
-        val lp = label.layoutParams as? FrameLayout.LayoutParams ?: return
-        val inset = dp(label.context, 4)
-        val left = area.left + inset
-        val bottom = (surfaceH - area.bottom).coerceAtLeast(0) + inset
-        if (lp.leftMargin == left && lp.bottomMargin == bottom) return
-        lp.leftMargin = left
-        lp.bottomMargin = bottom
-        label.layoutParams = lp
     }
 
     // ── Gestures, from the host ──────────────────────────────────────────────
@@ -987,11 +946,6 @@ internal class CarMapRenderer(
         private const val PARK_MS = 120_000L
         private const val STYLE_WAIT_MS = 8_000L
         private const val STYLE_RETRY_MS = 30_000L
-        private const val ATTRIBUTION_SP = 9f
-        private val ATTRIBUTION_DAY = Color.argb(200, 40, 40, 40)
-        private val ATTRIBUTION_DAY_BG = Color.argb(110, 255, 255, 255)
-        private val ATTRIBUTION_NIGHT = Color.argb(200, 200, 200, 200)
-        private val ATTRIBUTION_NIGHT_BG = Color.argb(110, 0, 0, 0)
 
         /** A plain ground, for a phone that has never had a style to cache. */
         private const val BLANK_DAY =
